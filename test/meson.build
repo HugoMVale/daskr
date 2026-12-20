@@ -15,3 +15,29 @@ foreach t : tests
     test(t, exe, suite: 'unit')
   endif
 endforeach
+
+# Reference cases: data generated with the original solver (`scripts/make_reference.sh`).
+# One test per case, so that they run in parallel. They must run from the root of the
+# repository, where `test/reference` is. `DASKR_STRICT=1` compares also the counters.
+fs = import('fs')
+reference_cases = fs.read('reference/cases.txt').strip().split('\n')
+
+reference_exe = executable(
+  'test-reference',
+  sources: files('reference_cases.f90', 'test_reference.f90'),
+  link_with: daskr_lib,
+)
+
+foreach c : reference_cases
+  if use_valgrind
+    test(
+      'ref_' + c, valgrind, args: valgrind_args + [reference_exe, c],
+      suite: 'reference', workdir: meson.project_source_root(), timeout: 300,
+    )
+  else
+    test(
+      'ref_' + c, reference_exe, args: [c],
+      suite: 'reference', workdir: meson.project_source_root(),
+    )
+  endif
+endforeach
