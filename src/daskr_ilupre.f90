@@ -50,10 +50,9 @@ module daskr_ilupre
 !!    | 7      | `ireorder`   | Reordering flag. `=0` means no reordering of \(J\) rows/columns before incomplete factorization. `=1` means reverse Cuthill-McKee (RCM) reordering is performed. |
 !!    | 8      | `isrnorm`    | Row norm flag. `=1` means compute and use row norms as scalings in the preconditioner system \(P x = b\). `=0` means no row norm scaling. |
 !!    | 9      | `normtype`   | Type of row norm scaling for `isrnorm`. `=0` means max-norm. `=1` means 1-norm. `=2` means 2-norm. |
-!!    | 10     | `jacout`     | Output Jacobian flag. `=1` means write \(J\) and initial residual \(G\) to a file (logical unit in `ipar(29)`). Integration halts with `ires = -2`. `=0` means no output. Storage format is Boeing-Harwell. |
+!!    | 10     | —            | Reserved, must be 0. |
 !!    | 11     | `jscalcol`   | Flag for scaling \(J\) columns by the inverses of elements in the `ewt` array. `=0` means no scaling. `=1` means perform scaling. |
 !!    | 21:28  | —            | Used to hold pointer information.                                |
-!!    | 29     | `jacout_unit`| Logical unit number for matrix output file. Used only if `jacout = 1`. |
 !!    | 30     | `rescalls`   | On return from [[daskr]], holds the number of calls to the `res` routine used in preconditioner evaluations. |
 !!
 !! * Dimension the array `rpar` to have length at least 2, and load the parameters shown in the
@@ -90,7 +89,6 @@ module daskr_ilupre
 
    use daskr_kinds, only: dp, zero, one
    use daskr_problem, only: res_t
-   use daskr_messages, only: xerrwd
    implicit none
    private
 
@@ -115,8 +113,8 @@ contains
          !! User integer workspace.
       integer, intent(out) :: ierr
          !! Error flag (0 means success, else failure):
-         !! `1 <= ierr <= 11` means there's an illegal value for `ipar(ierr)`;
-         !! `ierr = 12` means `ipar(29)` is illegal;
+         !! `1 <= ierr <= 11` means there's an illegal value for `ipar(ierr)`
+         !! (`ipar(10)` must be 0);
          !! `ierr = 21` means `rpar(1)` is illegal;
          !! `ierr = 22` means `rpar(2)` is illegal;
          !! `ierr = 30` means more `wp` length is needed;
@@ -132,7 +130,6 @@ contains
       integer :: isrnorm  ! =1 causes row normalization of JAC.
       integer :: normtype ! =0,1,2 for max-norm, 1-norm, or 2-norm row scaling
       integer :: ireorder ! =1 causes row and column reordering of JAC.
-      integer :: jacout   ! =1 causes the Jacobian matrix and SAVR to be written to a file and then exit with ierr = 1 to signal a stop to daskr.
       integer :: jscalcol ! =1 causes the columns of the Jacobian matrix to be scaled by EWT-inverse
       real(dp)  :: tolilut, permtol
 
@@ -191,8 +188,7 @@ contains
          return
       end if
 
-      jacout = ipar(10)    ! JACOUT must be 0 or 1
-      if ((jacout < 0) .or. (jacout > 1)) then
+      if (ipar(10) /= 0) then  ! IPAR(10) is reserved, must be 0
          ierr = 10
          return
       end if
@@ -201,13 +197,6 @@ contains
       if ((jscalcol < 0) .or. (jscalcol > 1)) then
          ierr = 11
          return
-      end if
-
-      if (jacout == 1) then  ! IPAR(29) must be > 0
-         if (ipar(29) <= 0) then
-            ierr = 12
-            return
-         end if
       end if
 
       tolilut = rpar(1)    ! TOLILUT must be >= 0.0
@@ -281,7 +270,7 @@ contains
    !! format, and then performs an incomplete LU decomposition using either [[ilut]] or
    !! [[ilutp]] from SPARSKIT.
 
-      use daskr_sparskit, only: amudia, dvperm, prtmt, roscal
+      use daskr_sparskit, only: amudia, roscal
 
       procedure(res_t) :: res
          !! User-defined residuals routine.
@@ -310,7 +299,13 @@ contains
       integer, intent(inout) :: iwp(*)
          !! Array indices for elements of ILU.
       integer, intent(inout) :: ierr_pjac
-         !! Error flag (0 means success, else failure).
+         !! Error flag (0 means success, else failure):
+         !! `ierr_pjac = 1` means that the Jacobian has more than `lenpfac*neq` nonzeros
+         !! (increase `lenpfac`; `ierr_res = -2`); if `isrnorm = 1`, `ierr_pjac = j > 0`
+         !! means that row `j` of the Jacobian is zero; otherwise, it is the error flag of
+         !! [[ilut]] or [[ilutp]], whose values are described there (`ierr_pjac = -2` or
+         !! `-3` means that `lenplufac` must be increased, or `lfililut` decreased;
+         !! `ierr_res = -2`).
       real(dp), intent(inout) :: rpar(*)
          !! Real array used for communication between the calling program and user routines.
       integer, intent(inout) :: ipar(*)
@@ -320,18 +315,14 @@ contains
       character(len=8), parameter :: PMETH(4) = [character(len=8) :: 'ILUT', 'ILUTP', 'ILU0', 'MILU0']
       real(dp) :: tolilut, permtol, sqrtn
       integer :: i, lbw, ubw, lenplumx, ljac, ljaci, ljacj, liperm, lrownrms, lrwk1, &
-                 liwk1, ifmt, lenpfac, lenplufac, lfililut, ipremeth, neqp1, nnzmx, lplu, &
+                 liwk1, lenpfac, lenplufac, lfililut, ipremeth, neqp1, nnzmx, lplu, &
                  lju, ljlu, lperm, lqperm, llevels, lmask
       integer :: isrnorm  ! =1 causes row normalization of JAC.
       integer :: normtype ! =0,1,2 for max-norm, 1-norm, or 2-norm row scaling
       integer :: ireorder ! =1 causes row and column reordering of JAC.
-      integer :: jacout   ! =1 causes the Jacobian matrix and SAVR to be written to a file and then exit with IRES = -2 to signal a stop to DDASPK.
-      integer :: iunit    ! logical unit number to use when JACOUT == 1
       integer :: jscalcol ! =1 causes the columns of the Jacobian matrix to be scaled by REWT-inverse
       integer :: nre      ! number of RES calls needed to evaluate Jacobian. NRE is returned in IPAR(30).
       character(len=8) :: premeth
-      character(len=72) :: title
-      character(len=80) :: msg
 
       ! Zero out NRE counter (number of RES calls needed to evaluate Jacobian)
       nre = 0
@@ -346,7 +337,6 @@ contains
       ireorder = ipar(7)
       isrnorm = ipar(8)
       normtype = ipar(9)
-      jacout = ipar(10)
       jscalcol = ipar(11)
       tolilut = rpar(1)
       permtol = rpar(2)
@@ -428,26 +418,6 @@ contains
                      rwp(ljac), iwp(ljacj), iwp(ljaci), &
                      rwp(lplu), iwp(ljlu), iwp(lju), &
                      iwp(lperm), iwp(lqperm), iwp(llevels), iwp(lmask))
-      end if
-
-      ! Write matrix JAC and scaled RES to file if JACOUT == 1.
-      if (jacout == 1) then
-         iunit = ipar(29)
-         if (isrnorm == 1) then
-            do i = 1, neq
-               savr(i) = savr(i)*rwp(lrownrms + i - 1)
-            end do
-         end if
-         if (ireorder /= 0) call dvperm(neq, savr, iwp(lperm))
-         title = 'DASPK Test Matrix '
-         ifmt = 15
-         call prtmt(neq, neq, rwp(ljac), iwp(ljacj), iwp(ljaci), savr, &
-                    title, 'SPARSKIT', 'RUA', ifmt, iunit)
-         msg = 'DJACILU -- Jacobian Matrix written to file.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         ierr_pjac = 1
-         ierr_res = -2
-         return
       end if
 
       ! Compute ILU decomposition.
@@ -604,16 +574,16 @@ contains
       real(dp), intent(inout) :: rpar(*)
          !! User real workspace.
       integer, intent(out) :: ierr_res
-         !! Error flag for `res` routine.
+         !! Error flag for `res` routine; `-2` if `ierr_pjac = 1`.
       integer, intent(inout) :: nre
          !! Number of calls to `res`.
       integer, intent(out) :: ierr_pjac
-         !! Error flag.
+         !! Error flag: 0 means success; 1 means that the Jacobian has more than `nnzmx`
+         !! nonzeros.
 
 
       integer :: nnz, i, i1, i2, j, jj, mba, meband, meb1, mband
       real(dp) :: jacelem, sqrt_uround, del, delinv
-      character(len=80) :: msg
 
       ! Set band parameters.
       nnz = 1
@@ -664,12 +634,6 @@ contains
                jacelem = (r1(i) - r0(i))*delinv
                if (jacelem /= zero) then
                   if (nnz > nnzmx) then
-                     msg = 'DJCALC -- More storage needed for Jacobian.'
-                     call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-                     msg = 'DJCALC -- Increase LENPFAC.'
-                     call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-                     msg = 'DJCALC -- Storage exceeded at (I,J) = (I1,I2)'
-                     call xerrwd(msg, 80, 0, 0, 2, i, jj, 0, 0.0_dp, 0.0_dp)
                      ierr_pjac = 1
                      ierr_res = -2
                      return
@@ -722,7 +686,8 @@ contains
       real(dp), intent(in) :: tolilut
          !! Tolerance for ILU decomposition.
       integer, intent(in) :: lfililut
-         !! @todo: find description
+         !! Fill-in parameter: the largest `lfililut` elements per row of the L and U
+         !! factors are kept, in addition to the original nonzeros.
       real(dp), intent(in) :: permtol
          !! Tolerance for permutation.
       character(len=8), intent(in) :: premeth
@@ -730,63 +695,17 @@ contains
       integer, intent(inout) :: iperm(2*neq)
          !! Integer work space.
       integer, intent(out) :: ierr
-         !! Error flag (0 means success, else failure).
+         !! Error flag of [[ilut]] or [[ilutp]] (0 means success, else failure); see
+         !! those procedures for the meaning of the values.
 
-
-      character(len=80) :: msg
-      logical :: err
-
-      err = .false.
+      ierr = 0
 
       if (premeth == 'ILUT') then
-         ! Use incomplete factorization routine ILUT from SparsKit.
          call ilut(neq, jac, ja, ia, lfililut, tolilut, plu, jlu, ju, lenplumx, &
                    rwk1, iwk1, ierr)
-         if (ierr /= 0) then
-            msg = 'DJILU -- Error return from ILUT: IERR = (I1)'
-            call xerrwd(msg, 80, 0, 0, 1, ierr, 0, 0, 0.0_dp, 0.0_dp)
-            err = .true.
-         end if
-      elseif (premeth == 'ILUTP') then
-         ! Use incomplete factorization routine ILUTP from SparsKit.
+      else if (premeth == 'ILUTP') then
          call ilutp(neq, jac, ja, ia, lfililut, tolilut, permtol, neq, plu, jlu, ju, &
                     lenplumx, rwk1, iwk1, iperm, ierr)
-         if (ierr /= 0) then
-            msg = 'DJILU -- Error return from ILUTP: IERR = (I1)'
-            call xerrwd(msg, 80, 0, 0, 1, ierr, 0, 0, 0.0_dp, 0.0_dp)
-            err = .true.
-         end if
-      end if
-
-      ! Put in other options here for incomplete factorizations.
-      ! @todo: refactor this
-      if (err) then
-         msg = 'DJILU -- IERR /= 0 means one of the following has occurred:'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '    IERR >  0   --> Zero pivot encountered at step number IERR.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '    IERR = -1   --> Error. input matrix may be wrong.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '                     (The elimination process has generated a'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '                     row in L or U with length > NEQ.)'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '    IERR = -2   --> Matrix L overflows.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '    IERR = -3   --> Matrix U overflows.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '    IERR = -4   --> Illegal value for LFILILUT.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '    IERR = -5   --> Zero row encountered.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '    '
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '    For IERR = -2 or -3, increase the value of LENPLUFAC or'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '    decrease the value of LFILILUT if LENPLUFAC cannot be'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
-         msg = '    increased.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
       end if
 
    end subroutine jilu

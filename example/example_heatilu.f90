@@ -173,11 +173,11 @@ program example_heatilu
 
    integer, parameter :: m = 10, neq = (m + 2)**2
    integer, parameter :: lenpfac = 5, lenplufac = 5, ipremeth = 1, lfililut = 5, &
-                         ireorder = 1, isrnorm = 1, normtype = 2, jacout = 0, jscalcol = 1
+                         ireorder = 1, isrnorm = 1, normtype = 2, jscalcol = 1
 
    real(dp), parameter :: permtol = 0.01_dp, tolilut = 0.001_dp
 
-   integer :: idid, ierr, iout, lout, liwork, liwp, liwp_min, lrwork, lrwp, lrwp_min, &
+   integer :: idid, ierr, iout, liwork, liwp, liwp_min, lrwork, lrwp, lrwp_min, &
               ml, mu, ncfl, ncfn, nli, nni, nout, npe, nps, nqu, nre, nrte, nst
    integer :: info(20), ipar(lipar), jroot(nrt)
    integer, allocatable :: iwork(:)
@@ -185,12 +185,6 @@ program example_heatilu
    real(dp) :: atol(1), avdim, coeff, dx, hu, rtol(1), t, tout, umax
    real(dp) :: rpar(lrpar), u(neq), udot(neq)
    real(dp), allocatable :: rwork(:)
-
-   ! Open matrix output file if JACOUT==1
-   if (jacout == 1) then
-      ipar(29) = 1
-      open (newunit=lout, file='Heat_Test_Matrix.dat', status='unknown')
-   end if
 
    ! Set parameters for the problem being solved. Use RPAR and IPAR to communicate these
    ! to the other routines.
@@ -214,7 +208,7 @@ program example_heatilu
    ipar(7) = ireorder
    ipar(8) = isrnorm
    ipar(9) = normtype
-   ipar(10) = jacout
+   ipar(10) = 0
    ipar(11) = jscalcol
    ipar(30) = 0
    rpar(1) = tolilut
@@ -367,8 +361,5 @@ program example_heatilu
    write (stdout, '(a, f8.4)') 'Average Krylov subspace dimension =', avdim
    write (stdout, '(i5, 1x, a, i5, 1x, a)') ncfn, 'nonlinear conv. failures,', ncfl, 'linear conv. failures'
    write (stdout, '(a, i7, 1x, i7)') 'Minimum lengths for work arrays WP and IWP: ', lrwp_min, liwp_min
-
-   ! Close matrix output file if JACOUT==1
-   if (jacout == 1) close (unit=lout)
 
 end program example_heatilu

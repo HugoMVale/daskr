@@ -25,7 +25,6 @@ module daskr_sparskit
    private
 
    public :: amudia, roscal, dvperm, lusol, coocsr, ilut, ilutp, atob, bfs, rversp, dperm
-   public :: prtmt
 
 contains
 
@@ -155,163 +154,6 @@ contains
       call diamua(nrow, a, ia, diag)
 
    end subroutine roscal
-
-   subroutine prtmt(nrow, ncol, a, ja, ia, rhs, title, key, type, ifmt, iounit)
-   !! Writes a matrix and one right-hand side, in Harwell-Boeing format, to a file.
-   !!
-   !! The matrix is assumed to be stored in compressed sparse column format. The values
-   !! are
-   !! written with the `D` edit descriptor. The code packs as many elements as possible in
-   !! each 80-character line.
-   !!
-   !! Author: Youcef Saad, September 1989, updated October 1989. In SPARSKIT, the routine
-   !! can also write only the structure, several right-hand sides, initial guesses, exact
-   !! solutions, and values with the `F` edit descriptor; only the case used by
-   !! [[daskr_ilupre]] is kept here (`job = 3`, `guesol = 'NN'`, `ifmt < 100`).
-
-      integer, intent(in) :: nrow
-         !! Number of rows of the matrix.
-      integer, intent(in) :: ncol
-         !! Number of columns of the matrix.
-      real(dp), intent(in) :: a(*)
-         !! Values of the matrix, stored columnwise.
-      integer, intent(in) :: ja(*)
-         !! Indices of the elements of `a` (row indices if the matrix is stored
-         !! columnwise).
-      integer, intent(in) :: ia(*)
-         !! Pointers to the beginning of each column in `a` and `ja` (`ncol + 1` values).
-      real(dp), intent(in) :: rhs(*)
-         !! Right-hand side (`nrow` values).
-      character(len=72), intent(in) :: title
-         !! Title of the matrix.
-      character(len=8), intent(in) :: key
-         !! Key of the matrix.
-      character(len=3), intent(in) :: type
-         !! Type of the matrix.
-      integer, intent(in) :: ifmt
-         !! Format of the real values: the `D` descriptor is used, `Dd.m`, where `m =
-         !! ifmt` is
-         !! the length of the mantissa and `d = ifmt + 6`. For example, `ifmt = 4` gives
-         !! `D10.4`. The format of `ja` and `ia` is computed internally. Must be `< 100`.
-      integer, intent(in) :: iounit
-         !! Logical unit of the file, which must be open.
-
-      integer :: totcrd, ptrcrd, indcrd, valcrd, rhscrd, nnz, nrhs, len, nperli, nrwindx
-      integer :: i
-      character(len=16) :: ptrfmt, indfmt
-      character(len=20) :: valfmt
-      character(len=3) :: rhstyp
-
-      ! Pointer format. The length of the integers is computed in single precision, as in
-      ! SPARSKIT.
-      nnz = ia(ncol + 1) - 1
-      len = int(log10(0.1 + real(nnz + 1))) + 1
-      nperli = 80/len
-      ptrcrd = ncol/nperli + 1
-      ptrfmt = ' '
-      ptrfmt(1:1) = '('
-      call put_int(ptrfmt, 2, nperli, 2)
-      ptrfmt(4:4) = 'I'
-      if (len > 9) then
-         call put_int(ptrfmt, 5, len, 2)
-         ptrfmt(7:7) = ')'
-      else
-         call put_int(ptrfmt, 5, len, 1)
-         ptrfmt(6:6) = ')'
-      end if
-
-      ! Row index format.
-      len = int(log10(0.1 + real(nrow))) + 1
-      nperli = min(80/len, nnz)
-      indcrd = (nnz - 1)/nperli + 1
-      indfmt = ' '
-      indfmt(1:1) = '('
-      call put_int(indfmt, 2, nperli, 2)
-      indfmt(4:4) = 'I'
-      call put_int(indfmt, 5, len, 1)
-      indfmt(6:6) = ')'
-
-      ! Values and right-hand side format (the same for both).
-      len = ifmt + 6
-      nperli = 80/len
-      valfmt = ' '
-      valfmt(1:1) = '('
-      i = 2
-      if (nperli <= 9) then
-         call put_int(valfmt, i, nperli, 1)
-         i = i + 1
-      else
-         call put_int(valfmt, i, nperli, 2)
-         i = i + 2
-      end if
-      valfmt(i:i) = 'D'
-      i = i + 1
-      if (len <= 9) then
-         call put_int(valfmt, i, len, 1)
-         i = i + 1
-      else
-         call put_int(valfmt, i, len, 2)
-         i = i + 2
-      end if
-      valfmt(i:i) = '.'
-      i = i + 1
-      if (ifmt <= 9) then
-         call put_int(valfmt, i, ifmt, 1)
-         i = i + 1
-      else
-         call put_int(valfmt, i, ifmt, 2)
-         i = i + 2
-      end if
-      valfmt(i:i) = ')'
-
-      valcrd = (nnz - 1)/nperli + 1
-      nrhs = 1
-      rhscrd = (nrhs*nrow - 1)/nperli + 1
-      rhstyp = 'FNN'
-
-      totcrd = ptrcrd + indcrd + valcrd + rhscrd
-      nrwindx = 0
-
-      ! Header.
-      write (iounit, '(a72, a8 / 5i14 / a3, 11x, 4i14 / 2a16, 2a20)') &
-         title, key, totcrd, ptrcrd, indcrd, valcrd, rhscrd, type, nrow, ncol, nnz, &
-         nrhs, ptrfmt, indfmt, valfmt, valfmt
-      write (iounit, '(a3, 11x, i14, i14)') rhstyp, nrhs, nrwindx
-
-      ! Data.
-      write (iounit, ptrfmt) (ia(i), i=1, ncol + 1)
-      write (iounit, indfmt) (ja(i), i=1, nnz)
-      write (iounit, valfmt) (a(i), i=1, nnz)
-      write (iounit, valfmt) (rhs(i), i=1, nrow*nrhs)
-
-   end subroutine prtmt
-
-   pure subroutine put_int(str, pos, val, width)
-   !! Writes a non-negative integer, right-justified in `width` characters, into `str`,
-   !! starting at `pos`. Used to build edit descriptors without internal I/O.
-
-      character(len=*), intent(inout) :: str
-         !! String to modify.
-      integer, intent(in) :: pos
-         !! Position of the first character.
-      integer, intent(in) :: val
-         !! Value to write (`val >= 0`).
-      integer, intent(in) :: width
-         !! Number of characters.
-
-      integer :: k, v
-
-      v = val
-      do k = pos + width - 1, pos, -1
-         if (v > 0 .or. k == pos + width - 1) then
-            str(k:k) = achar(iachar('0') + mod(v, 10))
-            v = v/10
-         else
-            str(k:k) = ' '
-         end if
-      end do
-
-   end subroutine put_int
 
    subroutine coocsr(nrow, nnz, a, ir, jc, ao, jao, iao)
    !! Converts a matrix from coordinate format to compressed sparse row format.
@@ -609,6 +451,9 @@ contains
          !! - `-3`: the matrix U overflows the array `alu`.
          !! - `-4`: illegal value of `lfil`.
          !! - `-5`: zero row encountered.
+         !!
+         !! For `-2` and `-3`, increase `iwk`, or decrease `lfil` if `iwk` cannot be
+         !! increased.
 
       integer :: ju0, k, j1, j2, j, ii, i, lenl, lenu, jj, jrow, jpos, nlen
       real(dp) :: tnorm, t, s, fact
@@ -878,6 +723,9 @@ contains
          !! - `-3`: the matrix U overflows the array `alu`.
          !! - `-4`: illegal value of `lfil`.
          !! - `-5`: zero row encountered.
+         !!
+         !! For `-2` and `-3`, increase `iwk`, or decrease `lfil` if `iwk` cannot be
+         !! increased.
 
       integer :: k, i, j, jrow, ju0, ii, j1, j2, jpos, nlen, imax, lenu, lenl, jj, icut
       real(dp) :: s, tmp, tnorm, xmax, xmax0, fact, t

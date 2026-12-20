@@ -162,7 +162,6 @@ program test_sparskit
    call test_dvperm()
    call test_scaling()
    call test_bfs()
-   call test_prtmt()
    call test_ilupre()
 
    if (nfail > 0) then
@@ -596,51 +595,6 @@ contains
          end do
       end do
    end function adjacent
-
-   subroutine test_prtmt()
-   !! Harwell-Boeing output: write to a scratch file, read it back.
-      integer, parameter :: n = 5
-      real(dp), allocatable :: a(:)
-      integer, allocatable :: ja(:), ia(:)
-      real(dp) :: rhs(n), arow(100), rrow(n)
-      integer :: u, nnz, i, ptrcrd, indcrd, valcrd, rhscrd, totcrd, nr, nc, nz, nrhs
-      integer, allocatable :: ia2(:), ja2(:)
-      character(len=80) :: line
-      character(len=72) :: title, ttl = 'Test matrix'
-      character(len=3) :: type
-
-      call test_matrix(n, 1, a, ja, ia, 3.0_dp)
-      nnz = ia(n + 1) - 1
-      rhs = [(0.5_dp*i, i=1, n)]
-      open (newunit=u, status='scratch', form='formatted')
-      call prtmt(n, n, a, ja, ia, rhs, ttl, 'KEY     ', 'RUA', 15, u)
-      rewind (u)
-      read (u, '(a72)') title
-      call check(title(1:11) == 'Test matrix', 'prtmt: title')
-      rewind (u)
-      read (u, '(a80)') line
-      call check(line(73:80) == 'KEY     ', 'prtmt: key')
-      read (u, '(5i14)') totcrd, ptrcrd, indcrd, valcrd, rhscrd
-      read (u, '(a3, 11x, 4i14)') type, nr, nc, nz, nrhs
-      call check(type == 'RUA' .and. nr == n .and. nc == n, 'prtmt: type and size')
-      call check(nz == nnz .and. nrhs == 1, 'prtmt: nnz and nrhs')
-      call check(totcrd == ptrcrd + indcrd + valcrd + rhscrd, 'prtmt: card count')
-      read (u, '(a80)') line
-      call check(index(line, '(40I2)') == 1 .and. index(line, '(13I1)') == 17 .and. &
-                 index(line, '(3D21.15)') == 33, 'prtmt: formats')
-      read (u, '(a80)') line
-      call check(line(1:3) == 'FNN', 'prtmt: rhs type')
-      allocate (ia2(n + 1), ja2(nnz))
-      read (u, '(40i2)') ia2
-      read (u, '(13i1)') ja2
-      read (u, '(3d21.15)') arow(1:nnz)
-      read (u, '(3d21.15)') rrow
-      call check(all(ia2 == ia(1:n + 1)) .and. all(ja2 == ja(1:nnz)), 'prtmt: structure')
-      call check(all(abs(arow(1:nnz) - a(1:nnz)) <= 1e-14_dp*abs(a(1:nnz))), &
-         'prtmt: values')
-      call check(all(rrow == rhs), 'prtmt: rhs')
-      close (u)
-   end subroutine test_prtmt
 
    subroutine test_ilupre()
    !! The preconditioner solves exactly a linear system with a banded Jacobian, with and
