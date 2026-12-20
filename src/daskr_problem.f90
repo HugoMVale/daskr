@@ -13,6 +13,8 @@ module daskr_problem
    private
 
    public :: res_t, jac_t, jack_t, psol_t, rt_t
+   public :: dae_problem
+   public :: residual_t, jacobian_t, psetup_t, psolve_t, roots_t
 
    abstract interface
 
@@ -152,6 +154,94 @@ module daskr_problem
          integer, intent(inout) :: ipar(*)
             !! User integer parameters.
       end subroutine rt_t
+
+   end interface
+
+   type, abstract :: dae_problem
+   !! What the solver needs from the user's problem, whatever the form of the callbacks:
+   !! the legacy driver and the Fortran API extend this type. All arrays have the length
+   !! `neq`, except where stated otherwise.
+      integer :: neq = 0
+         !! Problem size.
+      integer :: nrt = 0
+         !! Number of root functions.
+   contains
+      procedure(residual_t), deferred :: residual
+      procedure(jacobian_t), deferred :: jacobian
+      procedure(psetup_t), deferred :: psetup
+      procedure(psolve_t), deferred :: psolve
+      procedure(roots_t), deferred :: roots
+   end type dae_problem
+
+   abstract interface
+
+      subroutine residual_t(self, t, y, ydot, cj, delta, ires)
+      !! Residual \(G(t, y, \dot{y})\), as `res` of [[res_t]].
+         import :: dae_problem, dp
+         class(dae_problem), intent(inout) :: self
+         real(dp), intent(in) :: t
+         real(dp), intent(in) :: y(self%neq)
+         real(dp), intent(in) :: ydot(self%neq)
+         real(dp), intent(in) :: cj
+         real(dp), intent(out) :: delta(self%neq)
+         integer, intent(inout) :: ires
+      end subroutine residual_t
+
+      subroutine jacobian_t(self, t, y, ydot, cj, npd, pd)
+      !! Iteration matrix of the direct methods, as `jac` of [[jac_t]]; `npd` is the
+      !! length of `pd`.
+         import :: dae_problem, dp
+         class(dae_problem), intent(inout) :: self
+         real(dp), intent(in) :: t
+         real(dp), intent(in) :: y(self%neq)
+         real(dp), intent(in) :: ydot(self%neq)
+         real(dp), intent(in) :: cj
+         integer, intent(in) :: npd
+         real(dp), intent(inout) :: pd(npd)
+      end subroutine jacobian_t
+
+      subroutine psetup_t(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
+      !! Preconditioner setup of the Krylov method, as `jac` of [[jack_t]]. The data of
+      !! the preconditioner belong to the problem.
+         import :: dae_problem, dp
+         class(dae_problem), intent(inout) :: self
+         real(dp), intent(in) :: t
+         real(dp), intent(inout) :: y(self%neq)
+         real(dp), intent(inout) :: ydot(self%neq)
+         real(dp), intent(in) :: wt(self%neq)
+         real(dp), intent(inout) :: savr(self%neq)
+         real(dp), intent(inout) :: wk(self%neq)
+         real(dp), intent(in) :: h
+         real(dp), intent(in) :: cj
+         integer, intent(inout) :: ires
+         integer, intent(inout) :: ierr
+      end subroutine psetup_t
+
+      subroutine psolve_t(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
+      !! Preconditioner solve of the Krylov method, as `psol` of [[psol_t]].
+         import :: dae_problem, dp
+         class(dae_problem), intent(inout) :: self
+         real(dp), intent(in) :: t
+         real(dp), intent(in) :: y(self%neq)
+         real(dp), intent(in) :: ydot(self%neq)
+         real(dp), intent(in) :: savr(self%neq)
+         real(dp), intent(inout) :: wk(self%neq)
+         real(dp), intent(in) :: cj
+         real(dp), intent(in) :: wt(self%neq)
+         real(dp), intent(inout) :: b(self%neq)
+         real(dp), intent(in) :: epslin
+         integer, intent(inout) :: ierr
+      end subroutine psolve_t
+
+      subroutine roots_t(self, t, y, ydot, rval)
+      !! Root functions, as `rt` of [[rt_t]]; `rval` has the length `nrt`.
+         import :: dae_problem, dp
+         class(dae_problem), intent(inout) :: self
+         real(dp), intent(in) :: t
+         real(dp), intent(in) :: y(self%neq)
+         real(dp), intent(in) :: ydot(self%neq)
+         real(dp), intent(out) :: rval(self%nrt)
+      end subroutine roots_t
 
    end interface
 

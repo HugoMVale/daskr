@@ -105,6 +105,8 @@ daskr_source = files(
   'src/daskr_linpack.f90',
   'src/daskr_sparskit.f90',
   'src/daskr_problem.f90',
+  'src/daskr_statistics.f90',
+  'src/daskr_legacy.f90',
   'src/daskr_status_codes.f90',
   'src/daskr_workspace.f90',
   'src/daskr_norms.f90',
