@@ -22,6 +22,11 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-20: task 0.5 done: 109 reference cases. They detect all the errors inserted before,
+  except those that are equivalent to the original code (`hmax` on continuation, type 2 constraints,
+  `kdiff == 1`), or that only matter at thresholds that no reasonable case reaches (`dorth`
+  reorthogonalization, `rate > 0.9` in `dnsk`, `slpi` in `dlinsd`, `rho < rnorm` in `dspigm`):
+  be careful when changing those lines.
 - 2026-12-20: tasks 1.1 and 1.2 done: no `save` is left in the solver. `lid`, `lenid` and `nonneg`
   are in `iwork(38:40)`. `test_interleaved` fails with the old driver. The driver has local copies
   of the index constants, and `external` arguments, because it cannot use a module with its own

@@ -49,6 +49,8 @@ module reference_cases
       integer, allocatable :: counts(:, :)         ! (ncount, nret)
       real(dp), allocatable :: t(:)                ! (nret)
       real(dp), allocatable :: y(:, :), ydot(:, :) ! (nc, nret)
+      integer :: nx = 0         ! number of extra integers per return (0 or 2)
+      integer, allocatable :: extra(:, :)          ! (nx, nret): iwork(17), iwork(18)
    end type record_t
 
    type :: cfg_t
@@ -60,13 +62,19 @@ module reference_cases
       real(dp) :: rw_v(24) = 0
       integer :: ml = 0, mu = 0, maxcont = 0, ilu_meth = 1, nxg = 0, nyg = 0
       real(dp) :: t0 = 0
+      real(dp) :: rsgn = 1, rootc = 0     ! p_atan: sign of the root; p_expo: root offset
+      real(dp) :: conv = 0                ! p_heat: speed of convection (nonsymmetric)
+      logical :: exact = .false.          ! lrw, liw: documented minimum (+ dlrw, dliw)
+      integer :: dlrw = 0, dliw = 0
+      logical :: rec_sizes = .false.      ! also record iwork(17), iwork(18)
       real(dp), allocatable :: y0(:), yd0(:), touts(:), rtol(:), atol(:)
       integer, allocatable :: icnstr(:), id(:)
    end type cfg_t
 
    ! Problems
    integer, parameter :: p_krdem1 = 1, p_vdp = 2, p_rob = 3, p_heat = 4, p_web = 5, &
-                         p_singular = 6, p_zeroatol = 7, p_icfail = 8, p_expo = 9
+                         p_singular = 6, p_zeroatol = 7, p_icfail = 8, p_expo = 9, &
+                         p_atan = 10, p_neg = 11, p_osc = 12
 
    ! Preconditioners
    integer, parameter :: pre_none = 0, pre_ban = 1, pre_ilu = 2, pre_diag = 3, &
@@ -93,7 +101,21 @@ module reference_cases
       'fail_nsteps', 'fail_toomuch', 'fail_zeroatol', 'fail_singular', 'fail_errtest', &
       'fail_badjac', 'fail_ires1', 'fail_ires2', 'fail_icfail', 'fail_jac5', &
       'fail_psol13', 'fail_psol14', 'fail_ires_some', 'fail_illegal_tout', &
-      'fail_illegal_rtol']
+      'fail_illegal_rtol', &
+      'expo_hmax', 'expo_hmax_h0', 'expo_tstop_first_h0', 'expo_tstop_first_inter', &
+      'expo_tstop_mid', 'expo_tstop_mid_inter', 'expo_root_t0', &
+      'ic_con1_dir', 'ic_con2_dir', 'ic_con2_kry', 'ic_conm1_dir', 'ic_conm1_kry', &
+      'ic_conm2_dir', 'ic_conm2_kry', 'fail_con1_zero', 'fail_conm1_zero', &
+      'fail_con0_1', 'fail_con0_2', 'fail_con0_m1', 'fail_con0_m2', &
+      'neg_dir', 'neg_kry', &
+      'heat_kry_np_kmp', 'heat_kry_np_rs', 'heat_conv_kmp', 'heat_conv_kmp_rs', &
+      'heat_conv_kmp_f', 'osc_tight', &
+      'size_dense', 'size_dense_m1r', 'size_dense_m1i', &
+      'size_dense_id', 'size_dense_id_m1r', 'size_dense_id_m1i', &
+      'size_band_fd', 'size_band_fd_m1r', 'size_band_fd_m1i', &
+      'size_band_jac', 'size_band_jac_m1r', 'size_band_jac_m1i', &
+      'size_kry', 'size_kry_m1r', 'size_kry_m1i', &
+      'size_kry_kmp', 'size_kry_kmp_m1r', 'size_kry_kmp_m1i']
 
    integer, parameter :: ncases = size(names)
 
@@ -102,6 +124,7 @@ module reference_cases
    type(cfg_t) :: cfg
    integer :: ncall = 0
    integer :: hm = 0                       ! heat: interior points per direction
+   integer :: heat_m = 6                   ! heat: value of `hm` set by `set_prob`
    real(dp) :: hcoef = 0
    logical :: jband = .false.             ! the user Jacobian is banded
    integer :: jml = 0, jmu = 0
@@ -329,7 +352,8 @@ contains
                i = m2*k + j + 1
                temx = y(i - 1) + y(i + 1)
                temy = y(i - m2) + y(i + m2)
-               delta(i) = yd(i) - (temx + temy - 4*y(i))*hcoef
+               delta(i) = yd(i) - (temx + temy - 4*y(i))*hcoef &
+                          - cfg%conv*(m + 1)*(y(i + 1) - y(i - 1))/2
             end do
          end do
       case (p_web)
@@ -359,6 +383,15 @@ contains
          delta(2) = y(2)**2 + 1
       case (p_expo)
          delta(1) = yd(1) + y(1)
+      case (p_atan)
+         delta(1) = yd(1) + y(1)
+         delta(2) = atan(cfg%rsgn*y(2) - 1)
+      case (p_neg)
+         delta(1) = yd(1) + 50*(y(1) + 1e-4_dp)
+         delta(2) = yd(2) + y(2)
+      case (p_osc)
+         delta(1) = yd(1) - y(2)
+         delta(2) = yd(2) + y(1)
       end select
 
       select case (cfg%fmode)
@@ -413,6 +446,11 @@ contains
          pd(pdindex(3, 1)) = 1
          pd(pdindex(3, 2)) = 1
          pd(pdindex(3, 3)) = 1
+      case (p_atan)
+         pd(pdindex(1, 1)) = cj + 1
+         pd(pdindex(1, 2)) = 0
+         pd(pdindex(2, 1)) = 0
+         pd(pdindex(2, 2)) = cfg%rsgn/(1 + (cfg%rsgn*y(2) - 1)**2)
       case (p_heat)
          m = hm
          m2 = m + 2
@@ -526,6 +564,12 @@ contains
          rval(2) = maxval(y) - 0.01_dp
       case (p_web)
          rval(1) = web_c1_average(y) - web_rootval
+      case (p_expo)
+         if (cfg%fmode == 101) then
+            rval(1) = (t - cfg%t0)*(t - cfg%t0 - cfg%rootc)
+         else
+            rval(1:nrt) = 1
+         end if
       case default
          rval(1:nrt) = 1
       end select
@@ -774,7 +818,7 @@ contains
          c%ml = 2
          c%mu = 2
       case (p_heat)
-         hm = 6
+         hm = heat_m
          hcoef = (hm + 1)**2
          c%neq = (hm + 2)**2
          c%nrt = 2
@@ -821,6 +865,34 @@ contains
          c%touts = [1.0_dp, 2.0_dp, 3.0_dp]
          c%rtol = [1e-6_dp]
          c%atol = [1e-8_dp]
+      case (p_atan)
+         ! y1 differential; y2 algebraic: atan(rsgn*y2 - 1) = 0, root y2 = rsgn. The first
+         ! Newton step from y2 = 3*rsgn overshoots and violates a constraint.
+         c%neq = 2
+         c%y0 = [1.0_dp, 3.0_dp]
+         c%yd0 = [0.0_dp, 0.0_dp]
+         c%touts = [1.0_dp, 2.0_dp]
+         c%rtol = [1e-6_dp]
+         c%atol = [1e-8_dp]
+         c%id = [1, -1]
+         c%icnstr = [0, 0]
+         c%info(11) = 1
+         c%info(14) = 1
+      case (p_neg)
+         ! y1 decays to the equilibrium -1e-4, which is below zero by less than atol
+         c%neq = 2
+         c%y0 = [1.0_dp, 1.0_dp]
+         c%yd0 = [-50*(1 + 1e-4_dp), -1.0_dp]
+         c%touts = [0.5_dp, 1.0_dp, 2.0_dp, 4.0_dp]
+         c%rtol = [0.0_dp]
+         c%atol = [1e-3_dp]
+      case (p_osc)
+         c%neq = 2
+         c%y0 = [0.0_dp, 1.0_dp]
+         c%yd0 = [1.0_dp, 0.0_dp]
+         c%touts = [10.0_dp, 20.0_dp, 30.0_dp]
+         c%rtol = [1e-9_dp]
+         c%atol = [1e-10_dp]
       end select
    end subroutine set_prob
 
@@ -896,10 +968,13 @@ contains
          call setr(c, 1, 3.0_dp)
          c%touts = [2.0_dp, 3.0_dp, 3.5_dp]
       case ('kr1_hmax')
+         ! hmax (0.005) cuts the first step (h0 = 0.01) and the following ones
          call set_prob(c, p_krdem1)
          c%info(7) = 1
-         call setr(c, 2, 0.05_dp)
-         c%touts = [2.0_dp, 3.0_dp]
+         call setr(c, 2, 0.005_dp)
+         c%info(8) = 1
+         call setr(c, 3, 0.01_dp)
+         c%touts = [1.5_dp, 2.0_dp]
       case ('kr1_h0')
          call set_prob(c, p_krdem1)
          c%info(8) = 1
@@ -1164,10 +1239,241 @@ contains
       case ('fail_illegal_rtol')
          call set_prob(c, p_expo)
          c%rtol = [-1.0_dp]
+      ! --- hmax, tstop and root at t0 (loose tolerances: the steps would be large)
+      case ('expo_hmax')
+         call loose_expo(c)
+         c%info(7) = 1
+         call setr(c, 2, 0.003_dp)
+         c%touts = [4.0_dp, 5.0_dp]
+         c%maxcont = 6
+      case ('expo_hmax_h0')
+         call loose_expo(c)
+         c%info(7) = 1
+         call setr(c, 2, 0.007_dp)
+         c%info(8) = 1
+         call setr(c, 3, 0.01_dp)
+         c%touts = [3.0_dp]
+         c%maxcont = 4
+      case ('expo_tstop_first_h0')
+         ! The user's first step (0.5) goes beyond tstop = tout (0.1)
+         call loose_expo(c)
+         c%info(4) = 1
+         call setr(c, 1, 0.1_dp)
+         c%info(8) = 1
+         call setr(c, 3, 0.5_dp)
+         c%touts = [0.1_dp, 5.0_dp]
+      case ('expo_tstop_first_inter')
+         call loose_expo(c)
+         c%info(3) = 1
+         c%info(4) = 1
+         call setr(c, 1, 0.1_dp)
+         c%info(8) = 1
+         call setr(c, 3, 0.5_dp)
+         c%touts = [0.1_dp, 5.0_dp]
+      case ('expo_tstop_mid')
+         ! tstop after the last tout: the last steps are cut to reach it
+         call loose_expo(c)
+         c%info(4) = 1
+         call setr(c, 1, 3.3_dp)
+         c%touts = [1.0_dp, 2.0_dp, 3.0_dp]
+      case ('expo_tstop_mid_inter')
+         call loose_expo(c)
+         c%info(3) = 1
+         c%info(4) = 1
+         call setr(c, 1, 3.3_dp)
+         c%touts = [1.0_dp, 2.0_dp, 3.0_dp]
+      case ('expo_root_t0')
+         ! The root function is zero at t0 and at 0.15 times the first step
+         call loose_expo(c)
+         c%nrt = 1
+         c%fmode = 101
+         c%rootc = 0.0015_dp
+         c%info(8) = 1
+         call setr(c, 3, 0.01_dp)
+         c%touts = [1.0_dp]
+      ! --- constraints in the calculation of the initial conditions
+      case ('ic_con1_dir')
+         call atan_con(c, 1.0_dp, 1, .false.)
+      case ('ic_con2_dir')
+         call atan_con(c, 1.0_dp, 2, .false.)
+      case ('ic_con2_kry')
+         call atan_con(c, 1.0_dp, 2, .true.)
+      case ('ic_conm1_dir')
+         call atan_con(c, -1.0_dp, -1, .false.)
+      case ('ic_conm1_kry')
+         call atan_con(c, -1.0_dp, -1, .true.)
+      case ('ic_conm2_dir')
+         call atan_con(c, -1.0_dp, -2, .false.)
+      case ('ic_conm2_kry')
+         call atan_con(c, -1.0_dp, -2, .true.)
+      case ('fail_con1_zero')       ! y = 0 satisfies the constraint y >= 0
+         call atan_con(c, 1.0_dp, 1, .false.)
+         c%y0(2) = 0
+         c%info(5) = 1
+      case ('fail_conm1_zero')      ! y = 0 satisfies the constraint y <= 0
+         call atan_con(c, -1.0_dp, -1, .false.)
+         c%y0(2) = 0
+         c%info(5) = 1
+      ! --- initial values that violate a constraint: illegal input
+      case ('fail_con0_1')
+         call atan_con(c, 1.0_dp, 1, .false.)
+         c%y0(2) = -1e-3_dp
+      case ('fail_con0_2')
+         call atan_con(c, 1.0_dp, 2, .false.)
+         c%y0(2) = 0
+      case ('fail_con0_m1')
+         call atan_con(c, -1.0_dp, -1, .false.)
+         c%y0(2) = 1e-3_dp
+      case ('fail_con0_m2')
+         call atan_con(c, -1.0_dp, -2, .false.)
+         c%y0(2) = 0
+      ! --- non-negativity during the integration, with small negative values
+      case ('neg_dir')
+         call set_prob(c, p_neg)
+         c%info(10) = 2
+      case ('neg_kry')
+         call set_prob(c, p_neg)
+         c%info(10) = 2
+         call krylov(c, pre_ban)
+         c%ml = 1
+         c%mu = 1
+      ! --- Krylov without preconditioner: many linear iterations, kmp < maxl, restarts
+      case ('heat_kry_np_kmp')
+         call heat_np(c, 12, 10, 3, 0, 0.001_dp)
+      case ('heat_kry_np_rs')
+         call heat_np(c, 12, 6, 6, 4, 0.001_dp)
+      case ('osc_tight')
+         call set_prob(c, p_osc)
+      case ('heat_conv_kmp')
+         call heat_np(c, 8, 8, 2, 0, 0.01_dp)
+         c%conv = 30
+      case ('heat_conv_kmp_rs')
+         call heat_np(c, 8, 5, 2, 3, 0.01_dp)
+         c%conv = 100
+      case ('heat_conv_kmp_f')
+         call heat_np(c, 8, 4, 2, 0, 0.01_dp)
+         c%conv = 100
+      ! --- work array lengths: documented minimum, and one less
+      case ('size_dense')
+         call set_prob(c, p_rob)
+         call sized(c, 0, 0)
+      case ('size_dense_m1r')
+         call set_prob(c, p_rob)
+         call sized(c, -1, 0)
+      case ('size_dense_m1i')
+         call set_prob(c, p_rob)
+         call sized(c, 0, -1)
+      case ('size_dense_id')
+         call set_prob(c, p_rob)
+         call loose(c)
+         call ic1(c)
+         c%info(10) = 1
+         c%info(16) = 1
+         call sized(c, 0, 0)
+      case ('size_dense_id_m1r')
+         call set_prob(c, p_rob)
+         call loose(c)
+         call ic1(c)
+         c%info(10) = 1
+         c%info(16) = 1
+         call sized(c, -1, 0)
+      case ('size_dense_id_m1i')
+         call set_prob(c, p_rob)
+         call loose(c)
+         call ic1(c)
+         c%info(10) = 1
+         c%info(16) = 1
+         call sized(c, 0, -1)
+      case ('size_band_fd', 'size_band_fd_m1r', 'size_band_fd_m1i', 'size_band_jac', &
+            'size_band_jac_m1r', 'size_band_jac_m1i')
+         call set_prob(c, p_heat)
+         c%info(6) = 1
+         if (index(name, '_jac') > 0) c%info(5) = 1
+         call seti(c, 1, hm + 2)
+         call seti(c, 2, hm + 2)
+         call sized(c, merge(-1, 0, name(len_trim(name):) == 'r'), &
+                    merge(-1, 0, name(len_trim(name):) == 'i'))
+      case ('size_kry', 'size_kry_m1r', 'size_kry_m1i')
+         call set_prob(c, p_heat)
+         call krylov(c, pre_ban)
+         c%ml = 1
+         c%mu = 1
+         call sized(c, merge(-1, 0, name(len_trim(name):) == 'r'), &
+                    merge(-1, 0, name(len_trim(name):) == 'i'))
+      case ('size_kry_kmp', 'size_kry_kmp_m1r', 'size_kry_kmp_m1i')
+         call set_prob(c, p_heat)
+         call krylov(c, pre_ban)
+         c%ml = 1
+         c%mu = 1
+         c%info(13) = 1
+         call seti(c, 24, 4)
+         call seti(c, 25, 2)
+         call seti(c, 26, 3)
+         call setr(c, 10, 0.1_dp)
+         call sized(c, merge(-1, 0, name(len_trim(name):) == 'r'), &
+                    merge(-1, 0, name(len_trim(name):) == 'i'))
       case default
          found = .false.
       end select
    end subroutine define_case
+
+   subroutine loose_expo(c)
+   !! y' = -y with loose tolerances: large steps, and a large first step.
+      type(cfg_t), intent(inout) :: c
+      call set_prob(c, p_expo)
+      c%rtol = [1e-2_dp]
+      c%atol = [1.0_dp]
+      c%touts = [10.0_dp]
+   end subroutine loose_expo
+
+   subroutine atan_con(c, sgn, ctype, kry)
+   !! Calculation of initial conditions with a constraint of type `ctype` on `y(2)`.
+      type(cfg_t), intent(inout) :: c
+      real(dp), intent(in) :: sgn
+      integer, intent(in) :: ctype
+      logical, intent(in) :: kry
+
+      call set_prob(c, p_atan)
+      c%rsgn = sgn
+      c%y0(2) = 3*sgn
+      c%icnstr = [0, ctype]
+      c%info(10) = 1
+      if (kry) then
+         call krylov(c, pre_ban)
+         c%ml = 1
+         c%mu = 1
+      end if
+   end subroutine atan_con
+
+   subroutine heat_np(c, m, maxl, kmp, nrmax, epli)
+   !! Heat equation with `m` interior points per direction, Krylov method without
+   !! preconditioner.
+      type(cfg_t), intent(inout) :: c
+      integer, intent(in) :: m, maxl, kmp, nrmax
+      real(dp), intent(in) :: epli
+
+      heat_m = m
+      call set_prob(c, p_heat)
+      heat_m = 6
+      call krylov(c, pre_none)
+      c%info(15) = 0
+      c%info(13) = 1
+      call seti(c, 24, maxl)
+      call seti(c, 25, kmp)
+      call seti(c, 26, nrmax)
+      call setr(c, 10, epli)
+   end subroutine heat_np
+
+   subroutine sized(c, dlrw, dliw)
+   !! Lengths of the work arrays: the documented minimum plus an offset; record
+   !! `iwork(17)` and `iwork(18)`.
+      type(cfg_t), intent(inout) :: c
+      integer, intent(in) :: dlrw, dliw
+      c%exact = .true.
+      c%dlrw = dlrw
+      c%dliw = dliw
+      c%rec_sizes = .true.
+   end subroutine sized
 
    subroutine set_prob_web2(c)
       type(cfg_t), intent(inout) :: c
@@ -1213,6 +1519,45 @@ contains
    !--------------------------------------------------------------------------------------
    ! Running a case
    !--------------------------------------------------------------------------------------
+
+   subroutine min_sizes(neq, nrt, info, niw, iw_i, iw_v, ml, mu, lenwp, leniwp, lrw, liw)
+   !! Minimum lengths of `rwork` and `iwork`, as documented in the driver (`lrw`, `liw`).
+      integer, intent(in) :: neq, nrt, info(20), niw, iw_i(:), iw_v(:), ml, mu, lenwp, &
+                             leniwp
+      integer, intent(out) :: lrw, liw
+
+      integer :: i, maxord, maxl, kmp
+
+      maxord = 5
+      maxl = min(5, neq)
+      kmp = maxl
+      do i = 1, niw
+         if (iw_i(i) == 3 .and. info(9) == 1) maxord = iw_v(i)
+         if (iw_i(i) == 24 .and. info(13) == 1) maxl = iw_v(i)
+      end do
+      kmp = maxl
+      do i = 1, niw
+         if (iw_i(i) == 25 .and. info(13) == 1) kmp = iw_v(i)
+      end do
+
+      if (info(12) == 0) then
+         lrw = 60 + max(maxord + 4, 7)*neq + 3*nrt
+         if (info(6) == 0) then
+            lrw = lrw + neq**2
+         else
+            lrw = lrw + (2*ml + mu + 1)*neq
+            if (info(5) == 0) lrw = lrw + 2*(neq/(ml + mu + 1) + 1)
+         end if
+         liw = 40 + neq
+      else
+         lrw = 60 + (maxord + 5)*neq + 3*nrt + (maxl + 3 + min(1, maxl - kmp))*neq &
+               + (maxl + 3)*maxl + 1 + lenwp
+         liw = 40 + leniwp
+      end if
+      if (info(16) == 1) lrw = lrw + neq
+      if (info(10) == 1 .or. info(10) == 3) liw = liw + neq
+      if (info(11) == 1 .or. info(16) == 1) liw = liw + neq
+   end subroutine min_sizes
 
    subroutine run_case(name, procs, rec, ok)
    !! Runs the case `name` with the procedures `procs`.
@@ -1287,6 +1632,14 @@ contains
          end if
       end if
       liw = 200 + 3*neq + liwp
+
+      if (cfg%exact) then
+         ! Documented minimum (comments of the driver), plus the offsets of the case
+         call min_sizes(neq, nrt, info, cfg%niw, cfg%iw_i, cfg%iw_v, ml, mu, lrwp, liwp, &
+                        lrw, liw)
+         lrw = lrw + cfg%dlrw
+         liw = liw + cfg%dliw
+      end if
 
       allocate (rwork(lrw), iwork(liw), rpar(max(neq, 16)), ipar(64), jroot(max(nrt, 1)))
       rwork = 0
@@ -1366,6 +1719,8 @@ contains
       rec%nrt = nrt
       rec%t0 = t
       rec%tend = cfg%touts(size(cfg%touts))
+      if (cfg%rec_sizes) rec%nx = 2
+      allocate (rec%extra(rec%nx, maxret))
       allocate (rec%rtol(nc), rec%atol(nc))
       do i = 1, nc
          if (sel(i) == 0) then
@@ -1422,6 +1777,7 @@ contains
          rec%idid(n) = idid
          if (nrt > 0) rec%jroot(:, n) = jroot(1:nrt)
          rec%counts(:, n) = iwork(count_index)
+         if (rec%nx > 0) rec%extra(:, n) = iwork([17, 18])
          rec%t(n) = t
          do k = 1, nc
             if (sel(k) == 0) then
@@ -1444,13 +1800,23 @@ contains
       type(record_t), intent(in) :: rec
       integer, intent(in) :: unit
       integer :: n
-      write (unit, '(a,3(1x,i0),2es25.16e3,a)') trim(rec%name), rec%nc, rec%nrt, &
-         rec%nret, rec%t0, rec%tend, &
-         '  ! name nc nrt nret t0 tend; then rtol, atol; per return: idid jroot(nrt) '// &
-         'nst nre nje netf ncfn ncfl nni nli nps nrte / t y(nc) ydot(nc)'
+      ! Extra integers (iwork(17), iwork(18)): `nx` after `tend`, only if nx > 0
+      if (rec%nx > 0) then
+         write (unit, '(a,3(1x,i0),2es25.16e3,1x,i0,a)') trim(rec%name), rec%nc, &
+            rec%nrt, rec%nret, rec%t0, rec%tend, rec%nx, &
+            '  ! name nc nrt nret t0 tend nx; then rtol, atol; per return: idid '// &
+            'jroot(nrt) nst nre nje netf ncfn ncfl nni nli nps nrte extra(nx) / t '// &
+            'y(nc) ydot(nc)'
+      else
+         write (unit, '(a,3(1x,i0),2es25.16e3,a)') trim(rec%name), rec%nc, rec%nrt, &
+            rec%nret, rec%t0, rec%tend, &
+            '  ! name nc nrt nret t0 tend; then rtol, atol; per return: idid jroot(nrt) '// &
+            'nst nre nje netf ncfn ncfl nni nli nps nrte / t y(nc) ydot(nc)'
+      end if
       write (unit, '(*(es25.16e3))') rec%rtol, rec%atol
       do n = 1, rec%nret
-         write (unit, '(*(i0,1x))') rec%idid(n), rec%jroot(:, n), rec%counts(:, n)
+         write (unit, '(*(i0,1x))') rec%idid(n), rec%jroot(:, n), rec%counts(:, n), &
+            rec%extra(:, n)
          write (unit, '(*(es25.16e3))') rec%t(n), rec%y(:, n), rec%ydot(:, n)
       end do
    end subroutine write_record
@@ -1459,19 +1825,34 @@ contains
       integer, intent(in) :: unit
       type(record_t), intent(out) :: rec
       logical, intent(out) :: ok
-      integer :: n, ios
-      read (unit, *, iostat=ios) rec%name, rec%nc, rec%nrt, rec%nret, rec%t0, rec%tend
+      integer :: n, ios, k
+      character(len=512) :: line
+      read (unit, '(a)', iostat=ios) line
+      ok = (ios == 0)
+      if (.not. ok) return
+      k = index(line, '!')
+      if (k == 0) k = len(line) + 1
+      ! (`nx` is optional: it is not in the files with only the standard data)
+      read (line(1:k - 1), *, iostat=ios) rec%name, rec%nc, rec%nrt, rec%nret, rec%t0, &
+         rec%tend, rec%nx
+      if (ios /= 0) then
+         rec%nx = 0
+         read (line(1:k - 1), *, iostat=ios) rec%name, rec%nc, rec%nrt, rec%nret, &
+            rec%t0, rec%tend
+      end if
       ok = (ios == 0)
       if (.not. ok) return
       allocate (rec%rtol(rec%nc), rec%atol(rec%nc))
       allocate (rec%idid(rec%nret), rec%jroot(rec%nrt, rec%nret))
       allocate (rec%counts(ncount, rec%nret), rec%t(rec%nret))
+      allocate (rec%extra(rec%nx, rec%nret))
       allocate (rec%y(rec%nc, rec%nret), rec%ydot(rec%nc, rec%nret))
       read (unit, *, iostat=ios) rec%rtol, rec%atol
       ok = (ios == 0)
       if (.not. ok) return
       do n = 1, rec%nret
-         read (unit, *, iostat=ios) rec%idid(n), rec%jroot(:, n), rec%counts(:, n)
+         read (unit, *, iostat=ios) rec%idid(n), rec%jroot(:, n), rec%counts(:, n), &
+            rec%extra(:, n)
          if (ios /= 0) exit
          read (unit, *, iostat=ios) rec%t(n), rec%y(:, n), rec%ydot(:, n)
          if (ios /= 0) exit

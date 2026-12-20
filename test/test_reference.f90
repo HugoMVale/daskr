@@ -11,6 +11,7 @@ module reference_compare
    real(dp), parameter :: mult = 100.0_dp       ! default level: multiple of tolerances
    real(dp), parameter :: strict_tol = 1e-10_dp ! strict level: relative tolerance
    integer, parameter :: max_report = 8         ! differences reported per case
+   character(len=*), parameter :: names_extra(2) = [character(len=7) :: 'leniw', 'lenrw']
    character(len=*), parameter :: names_cnt(10) = [character(len=5) :: 'nst', 'nre', &
       'nje', 'netf', 'ncfn', 'ncfl', 'nni', 'nli', 'nps', 'nrte']
 
@@ -107,6 +108,17 @@ contains
                call diff_int(trim(lbl), n, ref%jroot(j, kr), got%jroot(j, kg))
             end if
          end do
+
+         ! Lengths of the work arrays (`iwork(17)`, `iwork(18)`), if the case records them
+         if (ref%nx /= got%nx) then
+            call diff_int('number of extra values', n, ref%nx, got%nx)
+         else
+            do j = 1, ref%nx
+               if (ref%extra(j, kr) /= got%extra(j, kg)) &
+                  call diff_int(trim(names_extra(j)), n, ref%extra(j, kr), &
+                                got%extra(j, kg))
+            end do
+         end if
 
          ! Differences are tested with `.not. x <= tol`, which is also true if x is NaN
          tscale = max(abs(ref%tend - ref%t0), tiny(1.0_dp))
