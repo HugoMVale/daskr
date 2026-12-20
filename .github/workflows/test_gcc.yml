@@ -69,3 +69,38 @@ jobs:
           ./build_release/example/example_heat
           ./build_release/example/example_heatilu
           ./build_release/example/example_web
+
+  # Coverage of the tests (meson), uploaded to Codecov
+  coverage:
+    runs-on: ubuntu-latest
+    needs: test_quick
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran gcc meson ninja-build
+          pip install gcovr==8.6
+
+      - name: Test with Coverage
+        run: |
+          meson setup build_coverage --buildtype=debug -Dblas_option=refblas -Db_coverage=true \
+            -Dfortran_args=-fprofile-abs-path -Dc_args=-fprofile-abs-path \
+            -Dbuild_tests=true -Dbuild_examples=true
+          meson compile -C build_coverage
+          meson test -C build_coverage --print-errorlogs
+          ./build_coverage/example/example_heat
+          ./build_coverage/example/example_heatilu
+          ./build_coverage/example/example_web
+          gcovr --filter src --gcov-ignore-parse-errors=negative_hits.warn \
+            --print-summary --cobertura-pretty --output coverage.xml
+
+      - name: Upload Coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml
+          verbose: false
