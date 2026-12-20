@@ -1,0 +1,4 @@
+jump_nef3 1 0 1  0.0000000000000000E+000  3.0000000000000000E+000  ! name nc nrt nret t0 tend; then rtol, atol; per return: idid jroot(nrt) nst nre nje netf ncfn ncfl nni nli nps nrte / t y(nc) ydot(nc)
+  1.0000000000000000E-003  9.9999999999999995E-007
+-9 15 65 21 9 10 0 34 0 0 0
+  1.9994975000000001E-001  8.1865161374874584E-001 -8.1885637558164093E-001

@@ -19,6 +19,14 @@ module reference_cases
    integer, parameter :: ncount = 10
    integer, parameter :: count_index(ncount) = [11, 12, 13, 14, 15, 16, 19, 20, 21, 36]
    integer, parameter :: maxret = 4000
+   ! State recorded at each return, if the case asks for it (`rec_state`): `iwork(32:35)`
+   ! (controls of the initial condition calculation), and `rtol(1)`, `atol(1)` (changed
+   ! if too much accuracy is requested), `rwork(3)` (stepsize of the next step),
+   ! `rwork(4)` (`tn`), `rwork(7)` (stepsize of the last step), `rwork(14)`, `rwork(15)`
+   ! (controls of the initial condition calculation).
+   integer, parameter :: nstate_i = 4, nstate_r = 7
+   integer, parameter :: state_i(nstate_i) = [32, 33, 34, 35]
+   integer, parameter :: state_r(5) = [3, 4, 7, 14, 15]
 
    type :: procs_t
    !! Procedures that differ between the original code and the library.
@@ -51,6 +59,10 @@ module reference_cases
       real(dp), allocatable :: y(:, :), ydot(:, :) ! (nc, nret)
       integer :: nx = 0         ! number of extra integers per return (0 or 2)
       integer, allocatable :: extra(:, :)          ! (nx, nret): iwork(17), iwork(18)
+      integer :: ny = 0         ! number of state integers per return (0 or nstate_i)
+      integer :: nz = 0         ! number of state reals per return (0 or nstate_r)
+      integer, allocatable :: xi(:, :)             ! (ny, nret): see `store`
+      real(dp), allocatable :: xr(:, :)            ! (nz, nret): see `store`
    end type record_t
 
    type :: cfg_t
@@ -67,7 +79,17 @@ module reference_cases
       logical :: exact = .false.          ! lrw, liw: documented minimum (+ dlrw, dliw)
       integer :: dlrw = 0, dliw = 0
       integer :: maxord2 = 0              ! maximum order after the first `tout`
+      integer :: kpow = 6                 ! p_pow: exponent
       logical :: rec_sizes = .false.      ! also record iwork(17), iwork(18)
+      logical :: rec_state = .false.      ! also record the state of `store`
+      integer :: failcall = 0, failn = 1, failires = -1  ! res: `ires = failires` at the
+                                                          ! calls failcall, ..., +failn-1
+      integer :: noisecall = 0            ! res: noise in the residual from this call on
+      integer :: ev = 0                   ! after the return that sets `tout` number `ev`:
+      logical :: ev_tstop = .false.       !   tstop = tn, to within roundoff; tout = tstop
+      real(dp) :: ev_hmax = 0             !   hmax = ev_hmax (if > 0) for this call only
+      logical :: restart = .false.        ! after the last tout: a second first call,
+      logical :: restart_nrt0 = .false.   !   without root functions
       real(dp), allocatable :: y0(:), yd0(:), touts(:), rtol(:), atol(:)
       integer, allocatable :: icnstr(:), id(:)
    end type cfg_t
@@ -75,7 +97,7 @@ module reference_cases
    ! Problems
    integer, parameter :: p_krdem1 = 1, p_vdp = 2, p_rob = 3, p_heat = 4, p_web = 5, &
                          p_singular = 6, p_zeroatol = 7, p_icfail = 8, p_expo = 9, &
-                         p_atan = 10, p_neg = 11, p_osc = 12
+                         p_atan = 10, p_neg = 11, p_osc = 12, p_pow = 13, p_jump = 14
 
    ! Preconditioners
    integer, parameter :: pre_none = 0, pre_ban = 1, pre_ilu = 2, pre_diag = 3, &
@@ -117,7 +139,12 @@ module reference_cases
       'size_band_jac', 'size_band_jac_m1r', 'size_band_jac_m1i', &
       'size_kry', 'size_kry_m1r', 'size_kry_m1i', &
       'size_kry_kmp', 'size_kry_kmp_m1r', 'size_kry_kmp_m1i', &
-      'vdp_maxord_change', 'heat_kry_maxord_change']
+      'vdp_maxord_change', 'heat_kry_maxord_change', &
+      'ic_tstop_first', 'ic_state_dir', 'ic_state_kry', 'expo_event', 'expo_h0_tout', &
+      'toomuch_scalar', 'kr1_restart', 'heat_kry_resfail', 'jump_nef3', &
+      'ic_tscale_dir', 'ic_tscale_kry', 'ic_ires2_dir', 'ic_nols_dir', 'ic_nols_kry', &
+      'ic_nj_dir', 'ic_mult_kry', 'ic_nojac_kry', 'ic_ratio_dir', &
+      'size_dense_con3', 'size_dense_con3_m1i']
 
    integer, parameter :: ncases = size(names)
 
@@ -394,6 +421,12 @@ contains
       case (p_osc)
          delta(1) = yd(1) - y(2)
          delta(2) = yd(2) + y(1)
+      case (p_pow)
+         delta(1) = yd(1) + y(1)
+         delta(2) = (y(2) - 1)**cfg%kpow
+      case (p_jump)
+         delta(1) = yd(1) + y(1)
+         if (t > cfg%rootc) delta(1) = delta(1) - cfg%conv
       end select
 
       select case (cfg%fmode)
@@ -404,6 +437,18 @@ contains
       case (fm_ires_some)
          if (mod(ncall, 17) == 0) ires = -1
       end select
+
+      if (cfg%failcall > 0) then
+         if (ncall >= cfg%failcall .and. ncall < cfg%failcall + cfg%failn) &
+            ires = cfg%failires
+      end if
+      if (cfg%noisecall > 0) then
+         if (ncall >= cfg%noisecall) then
+            do i = 1, cfg%neq
+               delta(i) = delta(i) + 1e3_dp*sin(1.7_dp*ncall + i)
+            end do
+         end if
+      end if
    end subroutine res_gen
 
    integer function pdindex(i, j)
@@ -888,6 +933,29 @@ contains
          c%touts = [0.5_dp, 1.0_dp, 2.0_dp, 4.0_dp]
          c%rtol = [0.0_dp]
          c%atol = [1e-3_dp]
+      case (p_pow)
+         ! y1 differential; y2 algebraic: (y2 - 1)**kpow = 0, a root of multiplicity kpow,
+         ! where Newton converges linearly, with the rate (kpow - 1)/kpow.
+         c%neq = 2
+         c%y0 = [1.0_dp, 3.0_dp]
+         c%yd0 = [0.0_dp, 0.0_dp]
+         c%touts = [1.0_dp, 2.0_dp]
+         c%rtol = [1e-6_dp]
+         c%atol = [1e-8_dp]
+         c%id = [1, -1]
+         c%icnstr = [0, 0]
+         c%info(11) = 1
+         c%info(14) = 1
+      case (p_jump)
+         ! y' = -y, plus a jump `conv` of the right hand side at t = `rootc`
+         c%neq = 1
+         c%y0 = [1.0_dp]
+         c%yd0 = [-1.0_dp]
+         c%touts = [3.0_dp]
+         c%rtol = [1e-3_dp]
+         c%atol = [1e-6_dp]
+         c%conv = 100
+         c%rootc = 1
       case (p_osc)
          c%neq = 2
          c%y0 = [0.0_dp, 1.0_dp]
@@ -1428,6 +1496,141 @@ contains
          call setr(c, 10, 0.1_dp)
          call sized(c, merge(-1, 0, name(len_trim(name):) == 'r'), &
                     merge(-1, 0, name(len_trim(name):) == 'i'))
+      ! --- calls of the solver that begin at special points
+      case ('ic_tstop_first')
+         ! The first step, after the calculation of the initial conditions, is limited by
+         ! `tstop`: the stepsize that the user gave is taken again
+         call set_prob(c, p_rob)
+         call ic1(c)
+         c%info(4) = 1
+         call setr(c, 1, 1e-4_dp)
+         c%info(8) = 1
+         call setr(c, 3, 1e-3_dp)
+         c%touts = [1e-4_dp, 0.4_dp, 4.0_dp]
+      case ('ic_state_dir', 'ic_state_kry')
+         ! Default controls of the calculation of the initial conditions (`iwork(32:35)`,
+         ! `rwork(14:15)`) and the stepsize `hold` after it (`idid = 4`)
+         call set_prob(c, p_rob)
+         call ic1(c)
+         c%info(14) = 1
+         c%touts = [0.4_dp, 4.0_dp]
+         c%rec_state = .true.
+         if (name == 'ic_state_kry') call krylov(c, pre_ban)
+      case ('expo_event')
+         ! After `tout = 1` the call is a continuation one, that starts at `tn`, a little
+         ! after `tout`. Now `tstop` is `tn` to within roundoff, and `tout = tstop`: the
+         ! return is at `tstop`, with `idid = 2`. `hmax` is much smaller than the stepsize
+         ! of the last step, and reduces the one that is saved.
+         call loose_expo(c)
+         c%touts = [1.0_dp, 2.0_dp, 5.0_dp]
+         c%ev = 2
+         c%ev_tstop = .true.
+         c%ev_hmax = 1e-3_dp
+         c%rec_state = .true.
+      case ('expo_h0_tout')
+         ! The first step ends exactly at `tout`
+         call loose_expo(c)
+         c%info(8) = 1
+         call setr(c, 3, 1.0_dp)
+         c%touts = [1.0_dp, 3.0_dp]
+         c%rec_state = .true.
+      case ('toomuch_scalar')
+         ! Too much accuracy, scalar tolerances: both are scaled
+         call set_prob(c, p_expo)
+         c%rtol = [1e-14_dp]
+         c%atol = [1e-14_dp]
+         c%touts = [1.0_dp]
+         c%rec_state = .true.
+      case ('kr1_restart')
+         ! A new first call, with the same arrays and no root function: the counter of
+         ! its evaluations (`iwork(36)`) begins again at zero
+         call set_prob(c, p_krdem1)
+         c%touts = [2.0_dp, 3.0_dp]
+         c%restart = .true.
+         c%restart_nrt0 = .true.
+      ! --- failures inside the solvers
+      case ('heat_kry_resfail')
+         ! `res` returns `ires = -1` once, probably in the linear iteration
+         call set_prob(c, p_heat)
+         call krylov(c, pre_ban)
+         c%ml = 1
+         c%mu = 1
+         c%touts = c%touts(1:2)
+         c%failcall = 5
+      case ('jump_nef3')
+         ! Three error test failures when the step meets the jump of the right hand side
+         ! at t = 0.2; then `res` fails (ires = -1) for good, in the next attempt
+         call set_prob(c, p_jump)
+         c%rootc = 0.2_dp
+         c%failcall = 56
+         c%failn = 100000
+      ! --- internals of the calculation of the initial conditions
+      case ('ic_tscale_dir', 'ic_tscale_kry')
+         ! All variables are differential: `tscale > 0`. The error of `ydot` is
+         ! detected only if the norm is multiplied by `tscale*cj`.
+         call loose_expo(c)
+         c%id = [1]
+         c%icnstr = [0]
+         c%info(11) = 1
+         c%info(14) = 1
+         c%yd0 = [-1.0_dp + 0.1_dp]
+         c%touts = [1.0_dp, 2.0_dp]
+         if (name == 'ic_tscale_kry') then
+            call krylov(c, pre_ban)
+            c%ml = 0
+            c%mu = 0
+         end if
+      case ('ic_ires2_dir')
+         ! `res` returns `ires = -2` at the first call: the failure is not recoverable
+         call set_prob(c, p_atan)
+         c%info(10) = 0
+         c%failcall = 1
+         c%failires = -2
+      case ('ic_nols_dir', 'ic_nols_kry')
+         ! Newton for atan from far away diverges without linesearch
+         call set_prob(c, p_atan)
+         call ic_ctrl(c, 5, 6, 5, 1)
+         if (name == 'ic_nols_kry') then
+            call krylov(c, pre_ban)
+            c%ml = 1
+            c%mu = 1
+         end if
+      case ('ic_nj_dir')
+         ! Not converged after 2 iterations, and only one Jacobian is allowed
+         call set_prob(c, p_atan)
+         call ic_ctrl(c, 2, 1, 5, 0)
+      case ('ic_mult_kry')
+         ! A root of multiplicity 2: the convergence is linear, with a rate near 0.5 in
+         ! the Newton iterations, and the linear iteration fails to converge too
+         call set_prob(c, p_pow)
+         c%kpow = 2
+         c%y0(2) = 2
+         call krylov(c, pre_ban)
+         c%ml = 1
+         c%mu = 1
+         call ic_ctrl(c, 3, 6, 5, 0)
+         call kry_ctrl(c, 1, 1, 0, 0.05_dp)
+      case ('ic_nojac_kry')
+         ! No Jacobian (preconditioner) routine, and the iteration does not converge
+         call set_prob(c, p_pow)
+         c%kpow = 4
+         c%y0(2) = 2
+         call krylov(c, pre_none)
+         c%info(15) = 0
+         call ic_ctrl(c, 2, 1, 5, 0)
+      case ('ic_ratio_dir')
+         ! Constraint `y2 <= 0`, and a Newton step that goes to the other side from very
+         ! near the boundary: the step is shortened many times
+         call set_prob(c, p_atan)
+         c%y0(2) = -1e-4_dp
+         c%icnstr = [0, -1]
+         c%info(10) = 1
+      case ('size_dense_con3', 'size_dense_con3_m1i')
+         call set_prob(c, p_rob)
+         call loose(c)
+         call ic1(c)
+         c%info(10) = 3
+         call sized(c, 0, merge(-1, 0, name(len_trim(name):) == 'i'))
       case default
          found = .false.
       end select
@@ -1520,6 +1723,31 @@ contains
       c%yd0 = [0.0_dp, -2.0_dp]
    end subroutine ic2
 
+   subroutine ic_ctrl(c, mxnit, mxnj, mxnh, lsoff)
+   !! Own controls of the calculation of the initial conditions.
+      type(cfg_t), intent(inout) :: c
+      integer, intent(in) :: mxnit, mxnj, mxnh, lsoff
+      c%info(17) = 1
+      call seti(c, 32, mxnit)
+      call seti(c, 33, mxnj)
+      call seti(c, 34, mxnh)
+      call seti(c, 35, lsoff)
+      call setr(c, 14, 3.7e-11_dp)
+      call setr(c, 15, 0.01_dp)
+   end subroutine ic_ctrl
+
+   subroutine kry_ctrl(c, maxl, kmp, nrmax, epli)
+   !! Own controls of the Krylov method.
+      type(cfg_t), intent(inout) :: c
+      integer, intent(in) :: maxl, kmp, nrmax
+      real(dp), intent(in) :: epli
+      c%info(13) = 1
+      call seti(c, 24, maxl)
+      call seti(c, 25, kmp)
+      call seti(c, 26, nrmax)
+      call setr(c, 10, epli)
+   end subroutine kry_ctrl
+
    subroutine own_ic(c, lsoff)
       type(cfg_t), intent(inout) :: c
       integer, intent(in) :: lsoff
@@ -1587,7 +1815,8 @@ contains
       integer :: info(20)
       integer, allocatable :: iwork(:), ipar(:), jroot(:), sel(:)
       real(dp), allocatable :: rwork(:), rpar(:), y(:), yd(:), rtol(:), atol(:)
-      real(dp) :: t, tout
+      real(dp) :: t, tout, hmax_cfg
+      logical :: event_hmax
       procedure(), pointer :: jacp
 
       lib = procs
@@ -1736,7 +1965,12 @@ contains
       rec%t0 = t
       rec%tend = cfg%touts(size(cfg%touts))
       if (cfg%rec_sizes) rec%nx = 2
+      if (cfg%rec_state) then
+         rec%ny = nstate_i
+         rec%nz = nstate_r
+      end if
       allocate (rec%extra(rec%nx, maxret))
+      allocate (rec%xi(rec%ny, maxret), rec%xr(rec%nz, maxret))
       allocate (rec%rtol(nc), rec%atol(nc))
       do i = 1, nc
          if (sel(i) == 0) then
@@ -1759,6 +1993,8 @@ contains
       itout = 1
       ncont = 0
       tout = cfg%touts(itout)
+      event_hmax = .false.
+      hmax_cfg = 0
       do while (rec%nret < maxret)
          call lib%solver(res_gen, neq, t, y, yd, tout, info, rtol, atol, idid, rwork, &
                          lrw, iwork, liw, rpar, ipar, jacp, psol_gen, root_gen, nrt, &
@@ -1769,10 +2005,44 @@ contains
             cycle
          case (2, 3)
             if (idid == 2) info(4) = 0
+            if (event_hmax) then
+               ! (the value of `rwork(2)` before the event is kept)
+               info(7) = cfg%info(7)
+               rwork(2) = hmax_cfg
+               event_hmax = .false.
+            end if
             itout = itout + 1
-            if (itout > size(cfg%touts)) exit
+            if (itout > size(cfg%touts)) then
+               if (.not. cfg%restart) exit
+               ! A second first call, with the same arrays
+               cfg%restart = .false.
+               if (cfg%restart_nrt0) nrt = 0
+               itout = 1
+               info = cfg%info
+               t = cfg%t0
+               y = cfg%y0
+               yd = cfg%yd0
+               rtol = cfg%rtol
+               atol = cfg%atol
+               tout = cfg%touts(itout)
+               cycle
+            end if
             tout = cfg%touts(itout)
             if (cfg%maxord2 > 0) iwork(3) = cfg%maxord2
+            if (cfg%ev == itout) then
+               ! The next call is a continuation call that begins at `tn`
+               if (cfg%ev_hmax > 0) then
+                  hmax_cfg = rwork(2)
+                  rwork(2) = cfg%ev_hmax
+                  info(7) = 1
+                  event_hmax = .true.
+               end if
+               if (cfg%ev_tstop) then
+                  info(4) = 1
+                  rwork(1) = rwork(4) + 10*epsilon(1.0_dp)*abs(rwork(4))
+                  tout = rwork(1)
+               end if
+            end if
          case (4)
             info(11) = 0
          case (-1, -2)
@@ -1792,9 +2062,15 @@ contains
          rec%nret = rec%nret + 1
          n = rec%nret
          rec%idid(n) = idid
+         rec%jroot(:, n) = 0
          if (nrt > 0) rec%jroot(:, n) = jroot(1:nrt)
          rec%counts(:, n) = iwork(count_index)
          if (rec%nx > 0) rec%extra(:, n) = iwork([17, 18])
+         if (rec%ny > 0) then
+            rec%xi(:, n) = iwork(state_i)
+            rec%xr(1:2, n) = [rtol(1), atol(1)]
+            rec%xr(3:7, n) = rwork(state_r)
+         end if
          rec%t(n) = t
          do k = 1, nc
             if (sel(k) == 0) then
@@ -1818,7 +2094,15 @@ contains
       integer, intent(in) :: unit
       integer :: n
       ! Extra integers (iwork(17), iwork(18)): `nx` after `tend`, only if nx > 0
-      if (rec%nx > 0) then
+      if (rec%ny > 0) then
+         write (unit, '(a,3(1x,i0),2es25.16e3,3(1x,i0),a)') trim(rec%name), rec%nc, &
+            rec%nrt, rec%nret, rec%t0, rec%tend, rec%nx, rec%ny, rec%nz, &
+            '  ! name nc nrt nret t0 tend nx ny nz; then rtol, atol; per return: '// &
+            'idid '// &
+            'jroot(nrt) nst nre nje netf ncfn ncfl nni nli nps nrte extra(nx) '// &
+            'iwork(32:35) / t y(nc) ydot(nc) rtol(1) atol(1) rwork(3) rwork(4) '// &
+            'rwork(7) rwork(14) rwork(15)'
+      else if (rec%nx > 0) then
          write (unit, '(a,3(1x,i0),2es25.16e3,1x,i0,a)') trim(rec%name), rec%nc, &
             rec%nrt, rec%nret, rec%t0, rec%tend, rec%nx, &
             '  ! name nc nrt nret t0 tend nx; then rtol, atol; per return: idid '// &
@@ -1833,8 +2117,9 @@ contains
       write (unit, '(*(es25.16e3))') rec%rtol, rec%atol
       do n = 1, rec%nret
          write (unit, '(*(i0,1x))') rec%idid(n), rec%jroot(:, n), rec%counts(:, n), &
-            rec%extra(:, n)
-         write (unit, '(*(es25.16e3))') rec%t(n), rec%y(:, n), rec%ydot(:, n)
+            rec%extra(:, n), rec%xi(:, n)
+         write (unit, '(*(es25.16e3))') rec%t(n), rec%y(:, n), rec%ydot(:, n), &
+            rec%xr(:, n)
       end do
    end subroutine write_record
 
@@ -1851,7 +2136,13 @@ contains
       if (k == 0) k = len(line) + 1
       ! (`nx` is optional: it is not in the files with only the standard data)
       read (line(1:k - 1), *, iostat=ios) rec%name, rec%nc, rec%nrt, rec%nret, rec%t0, &
-         rec%tend, rec%nx
+         rec%tend, rec%nx, rec%ny, rec%nz
+      if (ios /= 0) then
+         rec%ny = 0
+         rec%nz = 0
+         read (line(1:k - 1), *, iostat=ios) rec%name, rec%nc, rec%nrt, rec%nret, &
+            rec%t0, rec%tend, rec%nx
+      end if
       if (ios /= 0) then
          rec%nx = 0
          read (line(1:k - 1), *, iostat=ios) rec%name, rec%nc, rec%nrt, rec%nret, &
@@ -1863,15 +2154,16 @@ contains
       allocate (rec%idid(rec%nret), rec%jroot(rec%nrt, rec%nret))
       allocate (rec%counts(ncount, rec%nret), rec%t(rec%nret))
       allocate (rec%extra(rec%nx, rec%nret))
+      allocate (rec%xi(rec%ny, rec%nret), rec%xr(rec%nz, rec%nret))
       allocate (rec%y(rec%nc, rec%nret), rec%ydot(rec%nc, rec%nret))
       read (unit, *, iostat=ios) rec%rtol, rec%atol
       ok = (ios == 0)
       if (.not. ok) return
       do n = 1, rec%nret
          read (unit, *, iostat=ios) rec%idid(n), rec%jroot(:, n), rec%counts(:, n), &
-            rec%extra(:, n)
+            rec%extra(:, n), rec%xi(:, n)
          if (ios /= 0) exit
-         read (unit, *, iostat=ios) rec%t(n), rec%y(:, n), rec%ydot(:, n)
+         read (unit, *, iostat=ios) rec%t(n), rec%y(:, n), rec%ydot(:, n), rec%xr(:, n)
          if (ios /= 0) exit
       end do
       ok = (ios == 0)

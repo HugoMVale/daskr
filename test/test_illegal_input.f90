@@ -11,7 +11,7 @@ module illegal_input_m
    private
 
    integer, parameter :: nrw = 400, niw = 200
-   integer, parameter :: ncases = 36
+   integer, parameter :: ncases = 48
 
    type :: state_t
       integer :: neq = 3
@@ -126,6 +126,17 @@ contains
       s%tout = one
       s%info(1) = 1
    end subroutine fresh_continuation
+
+   subroutine ic_controls(s)
+   !! Valid input of the calculation of the initial conditions, with its own controls
+   !! (`info(17) = 1`): `y1` and `y2` are given, `y3` is computed.
+      type(state_t), intent(inout) :: s
+      s%info(11) = 1
+      s%info(17) = 1
+      s%iwork(41:43) = [1, 1, -1]
+      s%iwork(32:35) = [5, 6, 5, 0]
+      s%rwork(14:15) = [1.0e-10_dp, 0.01_dp]
+   end subroutine ic_controls
 
    subroutine run_case(k, label, code, ok)
    !! Runs case `k`: returns its description, the expected code, and whether it passes.
@@ -324,6 +335,86 @@ contains
          s%nrt = 2
          s%rpar(1) = one
 
+      ! Further limits of the options (first call)
+      case (37)
+         label = 'first: stptol = 0'
+         code = illegal_ic_controls
+         call fresh(s)
+         call ic_controls(s)
+         s%rwork(14) = zero
+      case (38)
+         label = 'first: epinit = 0'
+         code = illegal_ic_controls
+         call fresh(s)
+         call ic_controls(s)
+         s%rwork(15) = zero
+      case (39)
+         label = 'first: lsoff = 2'
+         code = illegal_ic_controls
+         call fresh(s)
+         call ic_controls(s)
+         s%iwork(35) = 2
+      case (40)
+         label = 'first: kmp = 0'
+         code = illegal_kmp
+         call fresh(s)
+         s%info(12) = 1
+         s%info(13) = 1
+         s%iwork(24) = 2
+         s%iwork(25) = 0
+         s%iwork(26) = 1
+         s%rwork(10) = 0.05_dp
+      case (41)
+         label = 'first: maxl = neq + 1'
+         code = illegal_maxl
+         call fresh(s)
+         s%info(12) = 1
+         s%info(13) = 1
+         s%iwork(24) = 4
+         s%iwork(25) = 2
+         s%iwork(26) = 1
+         s%rwork(10) = 0.05_dp
+      case (42)
+         label = 'first: ml = neq'
+         code = illegal_ml
+         call fresh(s)
+         s%info(6) = 1
+         s%iwork(1) = 3
+         s%iwork(2) = 0
+      case (43)
+         label = 'first: mu = -1'
+         code = illegal_mu
+         call fresh(s)
+         s%info(6) = 1
+         s%iwork(1) = 1
+         s%iwork(2) = -1
+      case (44)
+         label = 'first: info(10) = 4'
+         code = illegal_info
+         call fresh(s)
+         s%info(10) = 4
+      case (45)
+         label = 'first: info(11) = 3'
+         code = illegal_info
+         call fresh(s)
+         s%info(11) = 3
+         s%iwork(41:43) = [1, 1, -1]
+      case (46)
+         label = 'first: info(17) = 2'
+         code = illegal_info
+         call fresh(s)
+         s%info(17) = 2
+      case (47)
+         label = 'first: info(12) = 2'
+         code = illegal_info
+         call fresh(s)
+         s%info(12) = 2
+      case (48)
+         label = 'first: info(18) = 3'
+         code = illegal_info
+         call fresh(s)
+         s%info(18) = 3
+
       ! Continuation
       case (29)
          label = 'continuation: info(1) = 2'
@@ -426,7 +517,102 @@ contains
          print '(a)', 'FAIL: second call after -2 changed something'
          ok = .false.
       end if
+
+      call legal_banded(1, 0, ok)
+      call legal_banded(0, 0, ok)
+      call legal_banded(0, 1, ok)
+      call legal_banded(2, 2, ok)
+      call short_arrays(ok)
    end subroutine run_others
+
+   subroutine legal_banded(ml, mu, ok)
+   !! A banded problem with these half bandwidths (`0 <= ml, mu < neq`) is legal.
+      integer, intent(in) :: ml, mu
+      logical, intent(inout) :: ok
+      type(state_t) :: s
+      call fresh(s)
+      s%info(6) = 1
+      s%iwork(1) = ml
+      s%iwork(2) = mu
+      call solve(s)
+      if (s%idid /= idid_tout_reached .or. s%iwork(31) /= 0) then
+         print '(a, 2i3, a, i0)', 'FAIL: banded problem, ml, mu =', ml, mu, &
+            ', idid = ', s%idid
+         ok = .false.
+      end if
+   end subroutine legal_banded
+
+   subroutine short_arrays(ok)
+   !! Work arrays that are really shorter than the minimum of `ddaskr` (60 and 40): the
+   !! call is rejected, and `iwork(31)` is stored only if `liw >= 31`.
+      logical, intent(inout) :: ok
+
+      real(dp) :: rw(59), rw60(60)
+      integer :: iw(39), iw30(30), iw40(40), idid, info(20), jroot(1)
+      real(dp) :: t, y(3), ydot(3), rtol(1), atol(1), rpar(1)
+      integer :: ipar(1)
+
+      ! lrw = 59: illegal, with a long enough iwork
+      call start()
+      iw = 99
+      call ddaskr(res, 3, t, y, ydot, 0.5_dp, info, rtol, atol, idid, rw, 59, iw40, 40, &
+                  rpar, ipar, jdum, psdum, rt, 0, jroot)
+      call check('lrw = 59', illegal_lrw, iw40(31))
+
+      ! liw = 39
+      call start()
+      iw = 99
+      rw60 = zero
+      call ddaskr(res, 3, t, y, ydot, 0.5_dp, info, rtol, atol, idid, rw60, 60, iw, 39, &
+                  rpar, ipar, jdum, psdum, rt, 0, jroot)
+      call check('liw = 39', illegal_liw, iw(31))
+
+      ! liw = 30: nothing can be stored in iwork(31)
+      call start()
+      iw30 = 99
+      call ddaskr(res, 3, t, y, ydot, 0.5_dp, info, rtol, atol, idid, rw60, 60, iw30, &
+                  30, rpar, ipar, jdum, psdum, rt, 0, jroot)
+      call check('liw = 30', -1, -1)
+      if (any(iw30 /= 99)) then
+         print '(a)', 'FAIL: liw = 30, iwork changed'
+         ok = .false.
+      end if
+
+      ! lrw = 59 and liw = 30
+      call start()
+      iw30 = 99
+      call ddaskr(res, 3, t, y, ydot, 0.5_dp, info, rtol, atol, idid, rw, 59, iw30, 30, &
+                  rpar, ipar, jdum, psdum, rt, 0, jroot)
+      call check('lrw = 59, liw = 30', -1, -1)
+
+   contains
+
+      subroutine start()
+         t = zero
+         y = one
+         ydot = [-1.0_dp, -2.0_dp, -3.0_dp]
+         rtol = 1.0e-6_dp
+         atol = 1.0e-6_dp
+         rpar = zero
+         ipar = 0
+         jroot = 0
+         info = 0
+         idid = 0
+         rw = zero
+         iw40 = 99
+      end subroutine start
+
+      subroutine check(label, code, found)
+         character(len=*), intent(in) :: label
+         integer, intent(in) :: code, found
+         if (idid /= idid_illegal_input .or. info(1) /= -1 .or. found /= code) then
+            print '(2a, 3(a, i0))', 'FAIL: ', label, ': idid = ', idid, ', info(1) = ', &
+               info(1), ', iwork(31) = ', found
+            ok = .false.
+         end if
+      end subroutine check
+
+   end subroutine short_arrays
 
 end module illegal_input_m
 

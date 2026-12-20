@@ -12,6 +12,10 @@ module reference_compare
    real(dp), parameter :: strict_tol = 1e-10_dp ! strict level: relative tolerance
    integer, parameter :: max_report = 8         ! differences reported per case
    character(len=*), parameter :: names_extra(2) = [character(len=7) :: 'leniw', 'lenrw']
+   character(len=*), parameter :: names_state_i(4) = [character(len=6) :: 'mxnit', &
+      'mxnj', 'mxnh', 'lsoff']
+   character(len=*), parameter :: names_state_r(7) = [character(len=6) :: 'rtol1', &
+      'atol1', 'h', 'tn', 'hold', 'stptol', 'epinit']
    character(len=*), parameter :: names_cnt(10) = [character(len=5) :: 'nst', 'nre', &
       'nje', 'netf', 'ncfn', 'ncfl', 'nni', 'nli', 'nps', 'nrte']
 
@@ -117,6 +121,25 @@ contains
                if (ref%extra(j, kr) /= got%extra(j, kg)) &
                   call diff_int(trim(names_extra(j)), n, ref%extra(j, kr), &
                                 got%extra(j, kg))
+            end do
+         end if
+
+         ! State (`iwork(32:35)`, `rtol(1)`, ...), if the case records it: the controls
+         ! and the tolerances at all levels; the stepsizes and `tn` only at the strict
+         ! one.
+         if (ref%ny /= got%ny .or. ref%nz /= got%nz) then
+            call diff_int('number of state values', n, ref%ny, got%ny)
+         else
+            do j = 1, ref%ny
+               if (ref%xi(j, kr) /= got%xi(j, kg)) &
+                  call diff_int(trim(names_state_i(j)), n, ref%xi(j, kr), got%xi(j, kg))
+            end do
+            do j = 1, ref%nz
+               if (j >= 3 .and. j <= 5 .and. .not. strict) cycle
+               if (.not. abs(ref%xr(j, kr) - got%xr(j, kg)) &
+                   <= 1e-9_dp*abs(ref%xr(j, kr))) &
+                  call diff_real(trim(names_state_r(j)), n, ref%xr(j, kr), &
+                                 got%xr(j, kg), 1e-9_dp*abs(ref%xr(j, kr)))
             end do
          end if
 
