@@ -71,7 +71,7 @@ contains
       integer, intent(inout) :: ipar(*)
          !! User integer workspace.
 
-      integer, save :: irst = 1 ! @todo: move this to iwork, to get rid of save
+      integer, parameter :: irst = 1
       integer :: i, iflag, kmp, ldl, lhes, lgmr, liwp, lq, lr, lv, lwk, lrwp, lz, &
                  maxl, maxlp1, miter, ncfl, nli, nps, npsol, nre, nres, nrmax, nrsts
 

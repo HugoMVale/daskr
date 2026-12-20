@@ -15,7 +15,7 @@ module daskr_workspace
              iwloc_nni, iwloc_nli, iwloc_nps, iwloc_npd, iwloc_miter, iwloc_maxl, &
              iwloc_kmp, iwloc_nrmax, iwloc_lenwp, iwloc_leniwp, iwloc_lrwp, iwloc_liwp, &
              iwloc_kprint, iwloc_mxnit, iwloc_mxnj, iwloc_mxnh, iwloc_lsoff, &
-             iwloc_nrtfn, iwloc_irfnd, iwloc_lid, iwloc_lenid, iwloc_nonneg, &
+             iwloc_nrtfn, iwloc_irfnd, iwloc_lid, iwloc_ncphi, iwloc_nonneg, &
              iwloc_icns, rwloc_tstop, rwloc_hmax, rwloc_h, rwloc_tn, rwloc_cj, &
              rwloc_cjold, rwloc_hold, rwloc_s, rwloc_round, rwloc_epli, rwloc_sqrn, &
              rwloc_rsqrn, rwloc_epcon, rwloc_stol, rwloc_epin, rwloc_alpha, rwloc_beta, &
@@ -105,8 +105,8 @@ module daskr_workspace
       !! flag that tells whether a root was found at the last return (root finding)
    integer, parameter :: iwloc_lid = 38
       !! position of the `id` array in `iwork` (kept between calls)
-   integer, parameter :: iwloc_lenid = 39
-      !! length of the `id` array in `iwork` (kept between calls)
+   integer, parameter :: iwloc_ncphi = 39
+      !! number of columns of `phi` in `rwork` (kept between calls)
    integer, parameter :: iwloc_nonneg = 40
       !! non-negativity flag (kept between calls)
    integer, parameter :: iwloc_icns = 41

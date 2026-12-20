@@ -8,11 +8,11 @@ module daskr_driver
    use daskr_kinds, only: dp, zero, one
    use daskr_problem, only: psol_t, res_t, rt_t
    use daskr_workspace, only: iwloc_icns, iwloc_irfnd, iwloc_jcalc, iwloc_k, &
-          iwloc_kmp, iwloc_kold, iwloc_kprint, iwloc_lenid, iwloc_leniw, iwloc_leniwp, &
+          iwloc_kmp, iwloc_kold, iwloc_kprint, iwloc_leniw, iwloc_leniwp, &
           iwloc_lenrw, iwloc_lenwp, iwloc_lid, iwloc_liwp, iwloc_lrwp, iwloc_lsoff, &
           iwloc_maxl, iwloc_miter, iwloc_ml, iwloc_mtype, iwloc_mu, iwloc_mxnh, &
           iwloc_mxnit, iwloc_mxnj, iwloc_mxord, iwloc_ncfl, iwloc_ncfn, iwloc_netf, &
-          iwloc_nje, iwloc_nli, iwloc_nni, iwloc_nonneg, iwloc_npd, iwloc_nps, &
+          iwloc_ncphi, iwloc_nje, iwloc_nli, iwloc_nni, iwloc_nonneg, iwloc_npd, iwloc_nps, &
           iwloc_nre, iwloc_nrmax, iwloc_nrtfn, iwloc_ns, iwloc_nst, iwloc_nstl, &
           iwloc_phase, rwloc_alpha, rwloc_beta, rwloc_cj, rwloc_cjold, rwloc_delta, &
           rwloc_epcon, rwloc_epin, rwloc_epli, rwloc_gamma, rwloc_h, rwloc_hmax, &
@@ -533,7 +533,7 @@ contains
    !! | `iwork(28)` | `leniwp` | Input: length of the integer work space `iwp` of `jac` and `psol`. |
    !! | `iwork(32:35)` | `mxnit`, `mxnj`, `mxnh`, `lsoff` | Input: heuristic controls of the initial condition calculation (`info(17) = 1`). |
    !! | `iwork(36)` | `nrte` | The total number of calls to the constraint function routine `rt` so far. |
-   !! | `iwork(38:40)` | | Internal: position of the `id` array, its length, and the non-negativity flag, which are kept between calls. |
+   !! | `iwork(38:40)` | | Internal: position of the `id` array, number of columns of the history array, and the non-negativity flag, which are kept between calls. |
    !! | `iwork(41:)` | | Input: constraint types (`info(10) = 1` or `3`) and the `id` array (`info(11) = 1` or `info(16) = 1`), see above. |
    !!
    !! Note: the various counters in `iwork` do not include counts during a prior call made
@@ -571,7 +571,9 @@ contains
    !!
    !! Do not change `info(5)`, `info(6)`, `info(12:17)` or their associated
    !! `iwork`/`rwork` locations unless you are going to restart the code. The value of
-   !! `info(12)` and of the maximum order are used on every call.
+   !! `info(12)` is used on every call. The maximum order, `iwork(3)`, can be lowered
+   !! between calls, but not below the current order, `iwork(7)`, and it cannot be raised:
+   !! this is not checked, and violates the bounds of the work arrays.
    !!
    !! ### Following a completed task
    !!
@@ -1156,7 +1158,8 @@ contains
 
          ! Save the values that are needed in the calls that follow.
          iwork(iwloc_lid) = lid
-         iwork(iwloc_lenid) = lenid
+         iwork(iwloc_liwp) = lid + lenid
+         iwork(iwloc_ncphi) = ncphi
          iwork(iwloc_nonneg) = nonneg
 
          ! Check ICNSTR for legality.
@@ -1229,16 +1232,12 @@ contains
             return
          end if
 
-         ! Recover the values kept from the initial call. `ncphi` depends only on the
-         ! maximum order and on INFO(12), which must not change between calls.
+         ! Recover the values kept from the initial call. `ncphi` must not be
+         ! recomputed: it sets the layout of RWORK, and the caller can lower the maximum
+         ! order between calls.
          lid = iwork(iwloc_lid)
-         lenid = iwork(iwloc_lenid)
+         ncphi = iwork(iwloc_ncphi)
          nonneg = iwork(iwloc_nonneg)
-         if (info(12) == 0) then
-            ncphi = max(iwork(iwloc_mxord) + 1, 4)
-         else
-            ncphi = iwork(iwloc_mxord) + 1
-         end if
 
       end if
 
@@ -1271,7 +1270,6 @@ contains
       if (nzflg == 0) goto 708
 
       ! Set pointers to RWORK and IWORK segments. For direct methods, SAVR is not used.
-      iwork(iwloc_liwp) = lid + lenid
       lsavr = rwloc_delta
       if (info(12) /= 0) lsavr = rwloc_delta + neq
       le = lsavr + neq

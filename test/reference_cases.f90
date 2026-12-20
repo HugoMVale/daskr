@@ -66,6 +66,7 @@ module reference_cases
       real(dp) :: conv = 0                ! p_heat: speed of convection (nonsymmetric)
       logical :: exact = .false.          ! lrw, liw: documented minimum (+ dlrw, dliw)
       integer :: dlrw = 0, dliw = 0
+      integer :: maxord2 = 0              ! maximum order after the first `tout`
       logical :: rec_sizes = .false.      ! also record iwork(17), iwork(18)
       real(dp), allocatable :: y0(:), yd0(:), touts(:), rtol(:), atol(:)
       integer, allocatable :: icnstr(:), id(:)
@@ -115,7 +116,8 @@ module reference_cases
       'size_band_fd', 'size_band_fd_m1r', 'size_band_fd_m1i', &
       'size_band_jac', 'size_band_jac_m1r', 'size_band_jac_m1i', &
       'size_kry', 'size_kry_m1r', 'size_kry_m1i', &
-      'size_kry_kmp', 'size_kry_kmp_m1r', 'size_kry_kmp_m1i']
+      'size_kry_kmp', 'size_kry_kmp_m1r', 'size_kry_kmp_m1i', &
+      'vdp_maxord_change', 'heat_kry_maxord_change']
 
    integer, parameter :: ncases = size(names)
 
@@ -1003,6 +1005,12 @@ contains
          c%info(5) = 1
          call setr(c, 3, 1e-6_dp)
          c%touts = [20.0_dp, 60.0_dp]
+      case ('vdp_maxord_change')
+         ! Lower the maximum order between calls: the layout of rwork must not change
+         call set_prob(c, p_vdp)
+         c%info(9) = 1
+         call seti(c, 3, 5)
+         c%maxord2 = 4
       ! --- Robertson DAE
       case ('rob_fd')
          call set_prob(c, p_rob)
@@ -1113,6 +1121,14 @@ contains
          call krylov(c, pre_ban)
          c%ml = 1
          c%mu = 1
+      case ('heat_kry_maxord_change')
+         call set_prob(c, p_heat)
+         call krylov(c, pre_ban)
+         c%ml = 1
+         c%mu = 1
+         c%info(9) = 1
+         call seti(c, 3, 5)
+         c%maxord2 = 4
       case ('heat_kry_ban0')
          call set_prob(c, p_heat)
          call krylov(c, pre_ban)
@@ -1756,6 +1772,7 @@ contains
             itout = itout + 1
             if (itout > size(cfg%touts)) exit
             tout = cfg%touts(itout)
+            if (cfg%maxord2 > 0) iwork(3) = cfg%maxord2
          case (4)
             info(11) = 0
          case (-1, -2)

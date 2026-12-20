@@ -107,3 +107,5 @@ size_kry_m1i
 size_kry_kmp
 size_kry_kmp_m1r
 size_kry_kmp_m1i
+vdp_maxord_change
+heat_kry_maxord_change

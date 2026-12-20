@@ -11,7 +11,7 @@ To resume the work, read [Status](#status), then the section of the current wave
 | Wave | Content                                   | Status      |
 |:----:|-------------------------------------------|-------------|
 |  0   | Safety net: reference tests, known errors | done        |
-|  1   | Complete the translation to free form     | in progress |
+|  1   | Complete the translation to free form     | done        |
 |  2   | Remove `goto`, share duplicated code      | to do       |
 |  3   | State types instead of `rwork`/`iwork`    | to do       |
 |  4   | Fortran API                               | to do       |
@@ -22,6 +22,15 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-20: independent review of wave 1: one difference from the original, corrected. `ncphi`
+  (number of columns of `phi`) was recomputed on continuation calls, so that lowering `iwork(3)`
+  between calls moved the data in `rwork`. It is now kept in `iwork(39)`; `lenid` follows from
+  `iwork(30)`. Two new cases (111 in total) detect the error. For wave 4: the maximum order must
+  be fixed by `start`, because a value below the current order violates array bounds, also in
+  the original. For wave 3: compute the array lengths without integer overflow (`neq**2` for
+  `neq > 46340`), and check `lrw` before the first write to `rwork`; both as in the original.
+  For wave 6: the shared library exports the symbols of the vendored BLAS (`link_whole`). Not
+  tested: Windows, macOS, and the gfortran versions of the CI other than 15.
 - 2026-12-20: tasks 1.3 and 1.5 done: all procedures are in modules, and the code is compiled with
   `-std=f2018`. The explicit interfaces revealed no mismatched arguments in the solver. The
   statements are unchanged (compared automatically). `implicit-external` stays true in `fpm.toml`
@@ -33,7 +42,7 @@ Newest first. One entry per finished task, with what the next session needs to k
   reorthogonalization, `rate > 0.9` in `dnsk`, `slpi` in `dlinsd`, `rho < rnorm` in `dspigm`):
   be careful when changing those lines.
 - 2026-12-20: tasks 1.1 and 1.2 done: no `save` is left in the solver. `lid`, `lenid` and `nonneg`
-  are in `iwork(38:40)`. `test_interleaved` fails with the old driver. The driver has local copies
+  are in `iwork(38:40)` (later changed, see the review of wave 1). `test_interleaved` fails with the old driver. The driver has local copies
   of the index constants, and `external` arguments, because it cannot use a module with its own
   name; task 1.3 removes them. `d1mach` is no longer used.
 - 2026-12-20: task 1.4 done: `daskr_sparskit` replaces `dsparskit.f`; bitwise identical to the old
