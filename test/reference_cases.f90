@@ -1335,6 +1335,8 @@ contains
       case (pre_rbg)
          ipar(1) = 3
          ipar(2) = 1
+         ! Twice, because the setup must be repeatable
+         call lib%rbgset(mx, my, ns, np, cfg%nxg, cfg%nyg, 40, iwork)
          call lib%rbgset(mx, my, ns, np, cfg%nxg, cfg%nyg, 40, iwork)
       end select
 

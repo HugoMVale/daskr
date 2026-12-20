@@ -151,6 +151,7 @@ contains
       ngrp = ngx*ngy
 
       maxm = max(meshx, meshy)
+      if (allocated(jgx)) deallocate (jgx, jgy, jigx, jigy, jxr, jyr)
       allocate (jgx(maxm + 1), jgy(maxm + 1), jigx(maxm), jigy(maxm), jxr(maxm), jyr(maxm))
 
       ! Call set_grouping for each mesh direction to load grouping arrays.
@@ -171,8 +172,8 @@ contains
             end do
             do i = mpd + 1, mp
                iwork(i0 + i) = -1
-               i0 = i0 + mp
             end do
+            i0 = i0 + mp
          end do
       end do
 
