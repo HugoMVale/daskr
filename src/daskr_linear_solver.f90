@@ -3,7 +3,9 @@
 !-----------------------------------------------------------------------------------------
 
 module daskr_linear_solver
-!! Iteration matrix and linear solver for the direct methods (dense and banded).
+!! The linear solvers of the Newton iterations: the abstract type [[linear_solver]],
+!! and the iteration matrix and linear solver for the direct methods (dense and
+!! banded).
 
    use daskr_kinds, only: dp, zero
    use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
@@ -13,7 +15,114 @@ module daskr_linear_solver
    implicit none
    private
 
+   public :: linear_solver, setup_t, solve_t, precondition_t
    public :: dmatd, dslvd
+
+   type, abstract :: linear_solver
+      !! Linear solver of the Newton iterations, for the systems with the iteration
+      !! matrix `dG/dy + cj*dG/dydot`: a direct method that factorizes the matrix, or a
+      !! Krylov method with a preconditioner. The solver keeps the matrix or the work
+      !! arrays between the calls; the preconditioner is part of the [[dae_problem]].
+      integer :: neq = 0
+         !! Size of the problem.
+      logical :: iterative = .false.
+         !! `.true.` for a Krylov method.
+      logical :: has_setup = .true.
+         !! `.true.` if `setup` must be called before `solve`: always for a direct
+         !! method; for a Krylov method, if the preconditioner has a setup
+         !! (`info(15) = 1`).
+      real(dp) :: cj_setup = zero
+         !! Value of `cj` at the last call of `setup` (`cjold` in DASKR). Set by the
+         !! caller.
+   contains
+      procedure(setup_t), deferred :: setup
+      procedure(solve_t), deferred :: solve
+      procedure(precondition_t), deferred :: precondition
+   end type linear_solver
+
+   abstract interface
+
+      subroutine setup_t(self, problem, stats, t, y, ydot, delta, wt, wk, cj, h, uround, &
+                         ires, ierr)
+         !! Evaluate and factorize the iteration matrix, or set up the preconditioner.
+         !! Counts one evaluation of the matrix (`stats%nje`), and the residuals it
+         !! evaluates.
+         import :: linear_solver, dae_problem, solver_statistics, dp
+         class(linear_solver), intent(inout) :: self
+         class(dae_problem), intent(inout) :: problem
+         type(solver_statistics), intent(inout) :: stats
+         real(dp), intent(in) :: t
+         real(dp), intent(inout) :: y(self%neq)
+            !! Changed during the call, restored at the end.
+         real(dp), intent(inout) :: ydot(self%neq)
+            !! Changed during the call, restored at the end.
+         real(dp), intent(inout) :: delta(self%neq)
+            !! Residual at `(t, y, ydot)`.
+         real(dp), intent(inout) :: wt(self%neq)
+            !! Error weights.
+         real(dp), intent(inout) :: wk(self%neq)
+            !! Work array.
+         real(dp), intent(in) :: cj
+         real(dp), intent(in) :: h
+         real(dp), intent(in) :: uround
+         integer, intent(inout) :: ires
+            !! Error flag of the residual: negative if it failed.
+         integer, intent(out) :: ierr
+            !! `0`: success; nonzero: the matrix is singular, or the setup failed.
+      end subroutine setup_t
+
+      subroutine solve_t(self, problem, stats, t, y, ydot, savr, x, wt, cj, epslin, &
+                         ires, ierr)
+         !! Solve the linear system of a Newton iteration. Counts the linear iterations,
+         !! the calls of the preconditioner and the residuals that the solver evaluates.
+         import :: linear_solver, dae_problem, solver_statistics, dp
+         class(linear_solver), intent(inout) :: self
+         class(dae_problem), intent(inout) :: problem
+         type(solver_statistics), intent(inout) :: stats
+         real(dp), intent(in) :: t
+         real(dp), intent(in) :: y(self%neq)
+         real(dp), intent(in) :: ydot(self%neq)
+         real(dp), intent(in) :: savr(self%neq)
+            !! Residual at `(t, y, ydot)`. Not used by a direct method.
+         real(dp), intent(inout) :: x(self%neq)
+            !! On entry, the residual; on exit, the Newton step.
+         real(dp), intent(inout) :: wt(self%neq)
+            !! Error weights. A Krylov method scales them during the call.
+         real(dp), intent(in) :: cj
+         real(dp), intent(in) :: epslin
+            !! Tolerance of a Krylov method.
+         integer, intent(out) :: ires
+            !! Error flag of the residual: negative if it failed.
+         integer, intent(out) :: ierr
+            !! `0`: success; `1`: recoverable failure; `-1`: unrecoverable failure.
+      end subroutine solve_t
+
+      subroutine precondition_t(self, problem, t, y, ydot, savr, wk, cj, wt, r, epslin, &
+                                ierr)
+         !! Apply the inverse of the iteration matrix (direct method) or of the left
+         !! preconditioner (Krylov method) to `r`. Used by the line search of the initial
+         !! condition calculation. Counts nothing.
+         import :: linear_solver, dae_problem, dp
+         class(linear_solver), intent(inout) :: self
+         class(dae_problem), intent(inout) :: problem
+         real(dp), intent(in) :: t
+         real(dp), intent(in) :: y(self%neq)
+         real(dp), intent(in) :: ydot(self%neq)
+         real(dp), intent(in) :: savr(self%neq)
+            !! Residual at `(t, y, ydot)`.
+         real(dp), intent(inout) :: wk(self%neq)
+            !! Work array.
+         real(dp), intent(in) :: cj
+         real(dp), intent(inout) :: wt(self%neq)
+            !! Error weights. A Krylov method scales them during the call.
+         real(dp), intent(inout) :: r(self%neq)
+            !! On entry, the vector; on exit, the result.
+         real(dp), intent(in) :: epslin
+         integer, intent(out) :: ierr
+            !! `0`: success; nonzero: the preconditioner failed.
+      end subroutine precondition_t
+
+   end interface
 
 contains
 
