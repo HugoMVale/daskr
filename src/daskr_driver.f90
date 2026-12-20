@@ -567,7 +567,7 @@ contains
    !! Note: the various counters in `iwork` do not include counts during a prior call made
    !! with `info(11) > 0` and `info(14) = 1`.
    !!
-   !! Codes of `iwork(31)`, when `idid = -33`. The same codes apply to illegal input
+   !! Codes of `iwork(31)`, when `idid = -33` (not stored if `liw < 31`). The same codes apply to illegal input
    !! detected on a continuation call. If several inputs are illegal, the first check that
    !! fails decides.
    !!
@@ -673,7 +673,7 @@ contains
    !! ### Following a terminated task
    !!
    !! If `idid = -33`, you cannot continue the solution of this problem. The code sets
-   !! `info(1) = -1` and stores the cause in `iwork(31)`. Correct the input and call the
+   !! `info(1) = -1` and stores the cause in `iwork(31)` (if `liw >= 31`). Correct the input and call the
    !! code again with `info(1) = 0` or `1`, as appropriate (see the table of `iwork(31)`).
    !! If you call it again with `info(1) = -1`, it returns at once, with nothing changed
    !! (neither `idid` nor `iwork(31)`). The calling program must therefore test `idid`.
@@ -1125,6 +1125,17 @@ contains
 
       call check_info(info, ierr)
       if (ierr /= 0) return
+
+      ! Minimum lengths for any options: the next checks already write to the first
+      ! elements of `rwork` and `iwork`.
+      if (lrw < 60) then
+         ierr = illegal_lrw
+         return
+      end if
+      if (liw < 40) then
+         ierr = illegal_liw
+         return
+      end if
 
       call check_options(neq, info, rwork, iwork, ierr)
       if (ierr /= 0) return

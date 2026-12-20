@@ -38,9 +38,9 @@ The first version of the library, named DASSL [^1], solved the linear systems ar
 
 `daskr` is a modernization of the DASKR code [4], intended to make the library easier to use and maintain. The main changes include:
 
-* [ ] Conversion from fixed-form (`.f`) to free-form (`.f90`).
-* [ ] Conversion from upper case to lower case.
-* [ ] Modularization.
+* [x] Conversion from fixed-form (`.f`) to free-form (`.f90`).
+* [x] Conversion from upper case to lower case.
+* [x] Modularization.
 * [x] Removal of `DATA` statements, labeled do loops, and `goto`s.
 * [ ] Addition of `intent(in/out)` to all procedures.
 * [ ] Addition of explicit interfaces to BLAS routines.

@@ -570,7 +570,7 @@ contains
          ! Call the nonlinear Newton solver.
          call dnsk(t, y, ydot, neq, res, psol, wt, rpar, ipar, savr, &
                    delta, e, rwm, iwm, cj, sqrtn, rsqrtn, epslin, epscon, &
-                   s, temp1, tolnew, muldel, maxit, ires, iersl, iernew)
+                   s, one, tolnew, muldel, maxit, ires, iersl, iernew)
 
          if (.not. (iernew > 0 .and. jcalc /= 0)) exit
 

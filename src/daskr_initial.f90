@@ -68,8 +68,9 @@ contains
          !! convergence.
       real(dp), intent(in) :: tscale
          !! Scale factor in `t`, used for stopping tests if nonzero.
-      real(dp), intent(in) :: wt(*)
-         !! Vector of weights for the error criterion.
+      real(dp), intent(inout) :: wt(*)
+         !! Vector of weights for the error criterion. The Krylov solver scales it, and
+         !! undoes the scaling.
       integer, intent(in) :: nic
          !! Input number of initial condition calculation call (`1` or `2`).
       integer, intent(out) :: idid
@@ -1366,6 +1367,8 @@ contains
          !! User integer workspace.
 
 
+      ierr = 0
+
       ! Call RES routine if IRIN = 0.
       if (irin == 0) then
          ires = 0
@@ -1378,7 +1381,6 @@ contains
       ! First scale WT array by 1/sqrt(N), and undo scaling afterward.
       call dcopy(neq, savr, 1, r, 1)
       call dscal(neq, rsqrtn, wght, 1)
-      ierr = 0
       call psol(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, r, epslin, ierr, &
                 rpar, ipar)
       ! The call to `psol` is counted by the caller ([[dnsik]] or [[dlinsk]]).

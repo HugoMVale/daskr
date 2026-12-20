@@ -6,7 +6,7 @@ module daskr_bdf
 !! One step of the variable-order BDF method, and interpolation of the solution.
 
    use daskr_kinds, only: dp, zero, one, two
-   use daskr_problem, only: jack_t, psol_t, res_t
+   use daskr_problem, only: psol_t, res_t
    use daskr_workspace, only: iwloc_mxord, iwloc_ncfn, iwloc_netf, iwloc_nst
    use daskr_norms, only: ddwnrm
    implicit none
@@ -42,7 +42,7 @@ contains
       procedure(res_t) :: res
          !! User-defined residuals routine.
       ! `jac` has two possible interfaces, depending on the method: [[jac_t]] (direct) or
-      ! [[jack_t]] (Krylov). It remains an `external` dummy argument until wave 3.
+      ! `jack_t` (Krylov). It remains an `external` dummy argument until wave 3.
       external :: jac
          !! User-defined Jacobian or preconditioner setup routine.
       procedure(psol_t) :: psol
