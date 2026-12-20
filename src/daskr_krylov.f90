@@ -7,15 +7,241 @@ module daskr_krylov
 
    use daskr_kinds, only: dp, zero, one
    use daskr_blas_interfaces, only: daxpy, dcopy, ddot, dnrm2, dscal
+   use daskr_linear_solver, only: linear_solver
    use daskr_problem, only: dae_problem
    use daskr_statistics, only: solver_statistics
    use daskr_workspace, only: iwloc_kmp, iwloc_maxl, iwloc_miter, iwloc_nrmax
    implicit none
    private
 
+   public :: krylov_solver
    public :: dslvk, dspigm, datv, dorth, dheqr, dhels
 
+   type, extends(linear_solver) :: krylov_solver
+      !! Preconditioned GMRES with restarts, as linear solver of the Newton iterations.
+      !! The Krylov basis and the other work arrays are components, which [[init]]
+      !! allocates; the preconditioner belongs to the [[dae_problem]].
+      integer :: maxl = 0
+         !! Maximum dimension of the Krylov subspace (`iwork(27)`).
+      integer :: kmp = 0
+         !! Number of vectors against which the new Krylov vector is orthogonalized
+         !! (`iwork(28)`); `kmp == maxl` is full orthogonalization.
+      integer :: nrmax = 0
+         !! Maximum number of restarts of GMRES (`iwork(30)`).
+      real(dp) :: sqrtn = zero
+         !! Square root of `neq`.
+      real(dp) :: rsqrtn = zero
+         !! Reciprocal of the square root of `neq`.
+      real(dp), allocatable :: v(:, :)
+         !! Orthonormal basis of the Krylov subspace, `(neq, maxl + 1)`. In [[dslvk]],
+         !! the last column is `rwm(lr)`, which overlaps `r`; this is harmless there,
+         !! because `r` is only work space after the first column is formed.
+      real(dp), allocatable :: r(:)
+         !! Right-hand side of the system being solved by GMRES, `(neq + 1)`.
+      real(dp), allocatable :: hes(:, :)
+         !! Hessenberg matrix, `(maxl + 1, maxl)`.
+      real(dp), allocatable :: q(:)
+         !! Givens rotations, `(2*maxl)`.
+      real(dp), allocatable :: wk(:)
+         !! Work array, `(neq)`: the incomplete orthogonalization, and the temporary
+         !! vector of [[datv]] and the preconditioner. In [[dslvk]] it is `rwm(lwk)`,
+         !! of length `min(1, maxl - kmp)*neq`, which overlaps `dl` if `kmp == maxl`;
+         !! this is harmless there, because `dl` is not used while `wk` is.
+      real(dp), allocatable :: dl(:)
+         !! Residual of the restarts, `(neq)`.
+      real(dp), allocatable :: z(:)
+         !! Solution of GMRES for the current restart, `(neq)`.
+   contains
+      procedure :: init => krylov_solver_init
+      procedure :: setup => krylov_solver_setup
+      procedure :: solve => krylov_solver_solve
+      procedure :: precondition => krylov_solver_precondition
+   end type krylov_solver
+
 contains
+
+   subroutine krylov_solver_init(self, neq, maxl, kmp, nrmax, has_setup)
+   !! Set the parameters of the solver and allocate its work arrays. The arguments
+   !! are not checked: the driver does it.
+      class(krylov_solver), intent(out) :: self
+         !! The solver.
+      integer, intent(in) :: neq
+         !! Problem size.
+      integer, intent(in) :: maxl
+         !! Maximum dimension of the Krylov subspace.
+      integer, intent(in) :: kmp
+         !! Number of vectors for the orthogonalization, `kmp <= maxl`.
+      integer, intent(in) :: nrmax
+         !! Maximum number of restarts.
+      logical, intent(in) :: has_setup
+         !! `.true.` if the preconditioner has a setup (`info(15) = 1`).
+
+      self%neq = neq
+      self%iterative = .true.
+      self%has_setup = has_setup
+      self%maxl = maxl
+      self%kmp = kmp
+      self%nrmax = nrmax
+      self%sqrtn = sqrt(real(neq, dp))
+      self%rsqrtn = 1.0_dp/self%sqrtn
+      allocate (self%v(neq, maxl + 1), self%r(neq + 1), self%hes(maxl + 1, maxl))
+      allocate (self%q(2*maxl), self%wk(neq))
+      allocate (self%dl(neq), self%z(neq))
+
+   end subroutine krylov_solver_init
+
+   subroutine krylov_solver_setup(self, problem, stats, t, y, ydot, delta, wt, wk, cj, &
+                                  h, uround, ires, ierr)
+   !! Set up the preconditioner, with `problem%psetup`. Counts one evaluation of the
+   !! matrix (`stats%nje`).
+      class(krylov_solver), intent(inout) :: self
+         !! The solver.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: preconditioner setup.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters; `nje` is updated.
+      real(dp), intent(in) :: t
+         !! Independent variable.
+      real(dp), intent(inout) :: y(self%neq)
+         !! Solution vector.
+      real(dp), intent(inout) :: ydot(self%neq)
+         !! Derivative of the solution vector.
+      real(dp), intent(inout) :: delta(self%neq)
+         !! Residual at `(t, y, ydot)`.
+      real(dp), intent(inout) :: wt(self%neq)
+         !! Error weights.
+      real(dp), intent(inout) :: wk(self%neq)
+         !! Work array.
+      real(dp), intent(in) :: cj
+         !! Scalar used in forming the system Jacobian.
+      real(dp), intent(in) :: h
+         !! Current step size.
+      real(dp), intent(in) :: uround
+         !! Unit roundoff error. Not used.
+      integer, intent(inout) :: ires
+         !! Error flag of the residual.
+      integer, intent(out) :: ierr
+         !! Error flag of the preconditioner setup: `0` on success.
+
+      ierr = 0
+      call problem%psetup(t, y, ydot, wt, delta, wk, h, cj, ires, ierr)
+      stats%nje = stats%nje + 1
+
+   end subroutine krylov_solver_setup
+
+   subroutine krylov_solver_solve(self, problem, stats, t, y, ydot, savr, x, wt, cj, &
+                                  epslin, ires, ierr)
+   !! Solve the linear system of a Newton iteration with GMRES and restarts, as
+   !! [[dslvk]]. The weights `wt` are scaled by `1/sqrt(neq)` during the call, which
+   !! changes their last bits.
+      class(krylov_solver), intent(inout) :: self
+         !! The solver.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual and preconditioner solve.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters; `nli`, `nps`, `ncfl` and `nre` are updated.
+      real(dp), intent(in) :: t
+         !! Independent variable.
+      real(dp), intent(in) :: y(self%neq)
+         !! Solution vector.
+      real(dp), intent(in) :: ydot(self%neq)
+         !! Derivative of the solution vector.
+      real(dp), intent(in) :: savr(self%neq)
+         !! Residual at `(t, y, ydot)`.
+      real(dp), intent(inout) :: x(self%neq)
+         !! On entry, the right-hand side; on exit, the solution.
+      real(dp), intent(inout) :: wt(self%neq)
+         !! Error weights.
+      real(dp), intent(in) :: cj
+         !! Scalar used in forming the system Jacobian.
+      real(dp), intent(in) :: epslin
+         !! Tolerance of the linear system solver.
+      integer, intent(out) :: ires
+         !! Error flag of the residual: negative if it failed.
+      integer, intent(out) :: ierr
+         !! `0`: success (or `ires < 0`); `1`: GMRES did not converge; `-1`:
+         !! unrecoverable error of GMRES.
+
+      integer, parameter :: irst = 1
+      integer :: i, iflag, lgmr, neq, npsol, nres, nrsts
+      real(dp) :: rhok
+
+      neq = self%neq
+      ierr = 0
+      ires = 0
+
+      ! Restart strategy for P*X = -F, with zero as initial guess for X.
+      call dscal(neq, self%rsqrtn, wt, 1)
+      call dcopy(neq, x, 1, self%r, 1)
+      x = zero
+
+      ! The first pass approximates X and sets up a transformed system for the
+      ! restarts. If convergence is not achieved after nrmax restarts, the linear
+      ! solver has failed.
+      iflag = 1
+      nrsts = -1
+      do while ((iflag == 1) .and. (nrsts < self%nrmax) .and. (ires == 0))
+         nrsts = nrsts + 1
+         if (nrsts > 0) call dcopy(neq, self%dl, 1, self%r, 1)
+         call dspigm(neq, t, y, ydot, savr, self%r, wt, self%maxl, &
+                     self%kmp, epslin, cj, problem, ires, nres, npsol, self%z, self%v, &
+                     self%hes, self%q, lgmr, self%wk, &
+                     self%dl, rhok, iflag, irst, nrsts)
+         stats%nli = stats%nli + lgmr
+         stats%nps = stats%nps + npsol
+         stats%nre = stats%nre + nres
+         do i = 1, neq
+            x(i) = x(i) + self%z(i)
+         end do
+      end do
+
+      if (ires < 0) then
+         stats%ncfl = stats%ncfl + 1
+      elseif (iflag /= 0) then
+         stats%ncfl = stats%ncfl + 1
+         if (iflag > 0) ierr = 1
+         if (iflag < 0) ierr = -1
+      end if
+
+      call dscal(neq, self%sqrtn, wt, 1)
+
+   end subroutine krylov_solver_solve
+
+   subroutine krylov_solver_precondition(self, problem, t, y, ydot, savr, wk, cj, wt, r, &
+                                         epslin, ierr)
+   !! Apply the inverse of the left preconditioner to `r`, with `problem%psolve`. The
+   !! weights `wt` are scaled by `1/sqrt(neq)` during the call.
+      class(krylov_solver), intent(inout) :: self
+         !! The solver.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: preconditioner solve.
+      real(dp), intent(in) :: t
+         !! Independent variable.
+      real(dp), intent(in) :: y(self%neq)
+         !! Solution vector.
+      real(dp), intent(in) :: ydot(self%neq)
+         !! Derivative of the solution vector.
+      real(dp), intent(in) :: savr(self%neq)
+         !! Residual at `(t, y, ydot)`.
+      real(dp), intent(inout) :: wk(self%neq)
+         !! Work array.
+      real(dp), intent(in) :: cj
+         !! Scalar used in forming the system Jacobian.
+      real(dp), intent(inout) :: wt(self%neq)
+         !! Error weights.
+      real(dp), intent(inout) :: r(self%neq)
+         !! On entry, the vector; on exit, the result.
+      real(dp), intent(in) :: epslin
+         !! Tolerance of the preconditioner solve.
+      integer, intent(out) :: ierr
+         !! Error flag of the preconditioner: `0` on success.
+
+      ierr = 0
+      call dscal(self%neq, self%rsqrtn, wt, 1)
+      call problem%psolve(t, y, ydot, savr, wk, cj, wt, r, epslin, ierr)
+      call dscal(self%neq, self%sqrtn, wt, 1)
+
+   end subroutine krylov_solver_precondition
 
    subroutine dslvk( &
       neq, y, t, ydot, savr, x, ewt, rwm, iwm, problem, stats, ires, &

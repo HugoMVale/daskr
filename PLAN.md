@@ -22,6 +22,13 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: tasks 3.2a and 3.2b done: the abstract `linear_solver` and the types
+  `direct_solver` (`daskr_linear_solver`) and `krylov_solver` (`daskr_krylov`), not used yet.
+  `setup` counts `nje` itself; the callers set `cj_setup`. The unit tests compare them bit by bit
+  with `dmatd`/`dslvd` and `dslvk`. The work array of `dslvk` has two overlaps that the separate
+  arrays remove: `datv` writes column `maxl + 1` of `v` (in `rwm`, the start of `r`), and `dspigm`
+  uses `wk` also if `kmp = maxl` (in `rwm`, length 0, followed by `dl`). So `v(neq, maxl + 1)`
+  and `wk(neq)`. The function for the Newton tolerance is left to 3.3a.
 - 2026-12-20: task 3.1 done. All internal procedures take `problem` (`class(dae_problem)`) and
   `stats` (`solver_statistics`) instead of the callbacks, `rpar`, `ipar`, `rwp`, `iwp` and the
   counters in `iwork`. Abstract interfaces `nls_t` and `nlsic_t` in `daskr_nonlinear`. The driver

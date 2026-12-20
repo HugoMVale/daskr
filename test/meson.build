@@ -5,6 +5,7 @@ tests = [
   'interleaved',
   'illegal_input',
   'direct_solver',
+  'krylov_solver',
 ]
 
 foreach t : tests
