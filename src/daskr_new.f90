@@ -1620,6 +1620,7 @@ subroutine dnedd( &
    delnorm = ddwnrm(neq, delta, wt, rpar, ipar)
    if (delnorm .gt. epscon) goto 380
    e = e - delta
+   goto 390
 
    ! Exits from nonlinear solver.
    ! No convergence with current iteration matrix, or singular iteration matrix.
