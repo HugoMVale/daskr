@@ -101,7 +101,9 @@ daskr_source = files(
   'src/daskr_rbdpre.f90',
   'src/daskr_rbgpre.f90',
   'src/daux.f',
-  'src/daskr.f',
+  'src/daskr_driver.f90',
+  'src/daskr_roots.f90',
+  'src/daskr_initial.f90',
   'src/daskr_new.f90',
   'src/daskr_sparskit.f90',
 )

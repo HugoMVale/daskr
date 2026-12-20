@@ -1,7 +1,8 @@
 tests = [
   'krdem1',
   'krdem2',
-  'sparskit'
+  'sparskit',
+  'interleaved',
 ]
 
 foreach t : tests

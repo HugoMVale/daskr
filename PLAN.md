@@ -22,6 +22,10 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-20: tasks 1.1 and 1.2 done: no `save` is left in the solver. `lid`, `lenid` and `nonneg`
+  are in `iwork(38:40)`. `test_interleaved` fails with the old driver. The driver has local copies
+  of the index constants, and `external` arguments, because it cannot use a module with its own
+  name; task 1.3 removes them. `d1mach` is no longer used.
 - 2026-12-20: task 1.4 done: `daskr_sparskit` replaces `dsparskit.f`; bitwise identical to the old
   code on 20000 random matrices. Scaling is now done in place. The only I/O is `prtmt`, for
   `jacout = 1` (to decide in 2.3). Open: `example_heatilu` with `jacout = 1` writes to `fort.N`
@@ -68,7 +72,7 @@ Newest first. One entry per finished task, with what the next session needs to k
 | `psol_ilupre`, `jreord` (`src/daskr_ilupre.f90`) | Arguments that are written are declared `intent(in)`: `wk`; `jac`, `ja`, `ia`. | fixed |
 | `dgbfa`, `dgbsl` (`src/linpack.f90`) | Subscript out of bounds (zero-length access) if `ml = 0`; visible only with bounds checking. | fixed |
 | `daskr_rbdpre`, `daskr_rbgpre` | Module variables hold the mesh: one configuration at a time, not thread-safe. | wave 4 |
-| `daskr`, `droots` | `save` variables carry state between calls: two interleaved integrations corrupt each other. | wave 1 |
+| `daskr`, `droots` | `save` variables carry state between calls: two interleaved integrations corrupt each other. | fixed |
 | `example_web` | Output paths are relative to the root of the repository; it fails elsewhere. | fixed |
 
 ## Starting point
