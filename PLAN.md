@@ -12,7 +12,7 @@ To resume the work, read [Status](#status), then the section of the current wave
 |:----:|-------------------------------------------|-------------|
 |  0   | Safety net: reference tests, known errors | done        |
 |  1   | Complete the translation to free form     | done        |
-|  2   | Remove `goto`, share duplicated code      | to do       |
+|  2   | Remove `goto` and messages                | in progress |
 |  3   | State types instead of `rwork`/`iwork`    | to do       |
 |  4   | Fortran API                               | to do       |
 |  5   | C API                                     | to do       |
@@ -228,6 +228,24 @@ they remain `external` dummy arguments until wave 3.
 - **2.2** Remove `goto` from `ddstp` and the nonlinear and Krylov solvers.
 - **2.3** Remove the messages (`xerrwd`, `xsetf`, `xsetun`, `ixsav`) and `error stop`.
 - **2.4** Small items: integer flags to `logical`, `@todo` notes, unused arguments.
+
+**Decisions.**
+
+- *Illegal input.* The message numbers of the original (1 to 31) become named constants in
+  `daskr_status_codes`. `ddaskr` returns `idid = -33` as before, and the code in `iwork(31)`, whose
+  former content (`info(18)`, printing) disappears. Without the messages, this is the only way to
+  know the cause; wave 4 moves it to the status object.
+- *Warnings* about poor Krylov performance are removed; the counters in `iwork` contain the same
+  information.
+- *`jacout`* (`daskr_ilupre`): writing the Jacobian to a file is removed, with `prtmt`. A nonzero
+  `ipar(10)` is an illegal value.
+- `info(18)` is ignored (but still checked).
+- The argument lists of `nls` and `nlsic` (`dnedd`, `dnedk`, `ddasid`, `ddasik`) do not change in
+  this wave: wave 3 replaces them. This includes their unused arguments and `jstart`.
+
+**Work in parallel**, one task per group of files: driver; `ddstp`; the nonlinear, linear, Krylov
+and initial condition modules; `daskr_ilupre` with `daskr_sparskit`. `daskr_messages` is deleted
+after the merge.
 
 ### Wave 3 — State types
 
