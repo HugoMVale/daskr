@@ -1,0 +1,79 @@
+# AGENTS.md — Project instructions for AI agents
+
+`daskr` is a Fortran library for solving systems of differential-algebraic equations,
+`G(t, y, ydot) = 0`, with variable-order BDF methods, direct or Krylov linear solvers, and
+root finding. It is a modernization of the FORTRAN 77 code DASKR.
+
+**The modernization is in progress.** The target design, the waves of work and their status
+are in [PLAN.md](PLAN.md). Read the section of your task there before changing anything.
+
+## Environment
+
+Activate the environment before running any command; it provides `gfortran`, `flang`, `fpm`,
+`meson`, `ford` and `gcovr`:
+
+```sh
+export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"   # or: micromamba activate fortran
+```
+
+## Source layout
+
+```
+src/        — library source files
+test/       — tests (test_*.f90)
+example/    — example programs
+external/   — vendored reference BLAS subset (fallback)
+scripts/    — installation and development scripts
+original/   — untouched DASKR distribution: the reference for the numerical behavior
+```
+
+## Building and testing
+
+```sh
+meson setup builddir --buildtype=debug -Dblas_option=refblas -Dbuild_tests=true -Dbuild_examples=true
+meson compile -C builddir
+meson test -C builddir
+```
+
+With fpm, `fpm @test` runs the tests with the required flags (see `fpm.rsp`).
+
+- Run slow commands that do not depend on each other at the same time, in separate build
+  directories. Agents that work in parallel must not share a build directory.
+- Both `gfortran` and `flang` must compile the library and pass the tests.
+
+## Rules
+
+- **Preserve the numerical behavior.** Refactoring must not change results, step counts or
+  evaluation counts. A change of behavior needs its own commit, with the reason.
+- **`original/solver/ddaskr.f` decides what is correct**, not the current code: parts of `src/`
+  were translated without sufficient tests, and errors have been found. If you find a difference,
+  report it; do not adapt a test to it.
+- Do not change reference data to make a test pass.
+- Stay within the files that your task names. Report other problems instead of fixing them.
+- Do not edit `original/`, `external/`, or generated directories (`_site/`, `build*/`).
+- Unless you are the orchestrator, do not commit, push, or switch branches.
+- Report failures and skipped steps as they are, with the output.
+
+## Code conventions
+
+These apply to new and modified code; not all existing code complies yet.
+
+- **Standard**: Fortran 2018, free form, lower case, at most 90 columns, 3-space indentation.
+- **Modules**: all procedures are in modules named `daskr` or `daskr_*`, with `implicit none`,
+  `private` by default, and `use ..., only:`.
+- **Control flow**: no `goto`, labels or `data`. Prefer early returns and small procedures to
+  flags that only replace a `goto`.
+- **Operators**: `<`, `==`, `/=`, not `.lt.`, `.eq.`, `.ne.`.
+- **Arguments**: `intent` on all of them. Beware of `intent(out)` on an array that is only read
+  or partly set. Use `logical` for flags in internal code.
+- **Precision**: kinds and constants from `daskr_kinds`.
+- **BLAS**: explicit interfaces, from `daskr_blas_interfaces`.
+- **Names**: `ydot` for the derivative, `neq` for the problem size, `ierr` for error flags. The
+  suffix `_t` is for abstract interfaces of procedures (`res_t`), not for derived types.
+- **Type-bound procedures**: `procedure :: binding => typename_binding`.
+- **Thread safety**: no `save`, no module variables that change, no `common`. No Fortran I/O in
+  `src/`, not even an internal `write`, and no functions with a `character(len=:), allocatable`
+  result: both have data races in gfortran.
+- **Errors**: the library never stops the program; it returns a status.
+- **Documentation**: FORD syntax (`!!` after the entity). `[[name]]` links only resolve to public
+  entities; use backticks for others.

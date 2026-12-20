@@ -1,0 +1,253 @@
+# Modernization plan
+
+Goal: a Fortran 2018 library with a modular structure, a clean Fortran API, a clean C API
+(the base of future Python bindings, which are out of scope), and no shared state, so that
+different solver objects can be used from different threads.
+
+To resume the work, read [Status](#status), then the section of the current wave.
+
+## Status
+
+| Wave | Content                                   | Status      |
+|:----:|-------------------------------------------|-------------|
+|  0   | Safety net: reference tests, known errors | in progress |
+|  1   | Complete the translation to free form     | to do       |
+|  2   | Remove `goto`, share duplicated code      | to do       |
+|  3   | State types instead of `rwork`/`iwork`    | to do       |
+|  4   | Fortran API                               | to do       |
+|  5   | C API                                     | to do       |
+|  6   | Removal of legacy code, docs, release     | to do       |
+
+### Log
+
+Newest first. One entry per finished task, with what the next session needs to know.
+
+- 2026-12-20: plan approved by the maintainer, including the draft of the API and the removal of
+  the legacy interface at the end. Still open: LAPACK instead of LINPACK (6.2).
+- 2026-12-20: audit of the Krylov path done; no errors in the logic. For wave 3: in `ddasic` with
+  Krylov methods, `yic`, `ypic` and `pwk` overlap the Krylov basis in `rwm`, and in `dslvk`, `wk`
+  and `dl` overlap if `kmp = maxl`; both are safe only because of the order of use.
+- 2026-12-20: audit of the direct path done; no errors in the logic other than that of `dnedd`.
+  `daskr.f` and `daux.f` are identical to the original, except for the name of the driver. For
+  wave 1: the driver passes the same storage twice (`savr`/`delta` for direct methods, `vt`/`wt`
+  if `info(16) = 0`, `ypic`/`pwk` in `ddasic`); unused so far, but not valid with `intent(out)`.
+- 2026-12-20: audit of the preconditioners and LINPACK done; see the known errors. Not an error:
+  `heatilu` prints 423 residual evaluations and the original example 351, because the latter uses
+  the variable `MBAND` without setting it. For task 1.4: of `dsparskit.f`, `daskr_ilupre` needs
+  only `amudia`, `roscal`, `rnrms`, `diamua`, `dvperm`, `lusol`, `coocsr`, `ilut`, `ilutp`,
+  `qsplit`, `atob`, `bfs`, `add_lvst`, `rversp`, `dperm`, `rperm`, `cperm`, and `prtmt` (which
+  does I/O; only for `jacout = 1`).
+- 2026-12-20: plan written. Baseline: the direct path (`krdem1`, `krdem2`) and the Krylov path
+  (`heat`, `heatilu`) reproduce the original step and evaluation counts.
+
+### Known errors in the current code
+
+| Where | Error | Status |
+|-------|-------|--------|
+| `dnedd` (`src/daskr_new.f90`) | With non-negativity constraints (`info(10)=2, 3`), a converged step falls through to the failure exit; the original has `GO TO 390`. The integration fails at the first step. | open |
+| `dnsid`, `dlinsd`, `ddasid`, `ddasik` | `icnstr` is input, but declared `intent(out)`. | open |
+| `ddstp`, `dnedd`, `dnsd`, `dmatd` | Arguments that keep their value between calls, or on some paths, are declared `intent(out)`: `alpha`, `beta`, `gama`, `sigma`, `cjold`, `hold`, `s`, `jcalc` (`ddstp`); `idid`, `cjold`, `s`, `jcalc` (`dnedd`); `ires` (`dnsd`, `dmatd`). It works with gfortran, but is undefined behavior. | open |
+| `dnedk`, `dnsk`, `dlinsk`, `dnsik`, `dspigm`, `dheqr` | As above: `idid`, `cjold`, `s`, `jcalc` (`dnedk`); `s` (`dnsk`); `icnstr` (`dnsik`, `dlinsk`); `savr`, `ires` (`dlinsk`); `ires`, `q` (`dspigm`); `q` (`dheqr`). | open |
+| `dspigm` | `r` is declared `r(neq)`, but `neq + 1` elements are used if `maxl = neq`. The space exists; visible only with bounds checking. | open |
+| `rwloc_cj`, `rwloc_cjold` | Values 1 and 2 instead of 5 and 6. Not used yet. | open |
+| `setup_rbgpre` (`src/daskr_rbgpre.f90`) | `i0 = i0 + mp` is inside the loop over the algebraic variables, instead of after it: the ID array (`lid > 0`) is wrong, unless `ns - nsd = 1`. | open |
+| `setup_rbgpre` | A second call fails, because the module arrays are already allocated. | open |
+| `psol_ilupre`, `jreord` (`src/daskr_ilupre.f90`) | Arguments that are written are declared `intent(in)`: `wk`; `jac`, `ja`, `ia`. | open |
+| `dgbfa`, `dgbsl` (`src/linpack.f90`) | Subscript out of bounds (zero-length access) if `ml = 0`; visible only with bounds checking. | open |
+| `daskr_rbdpre`, `daskr_rbgpre` | Module variables hold the mesh: one configuration at a time, not thread-safe. | wave 4 |
+| `daskr`, `droots` | `save` variables carry state between calls: two interleaved integrations corrupt each other. | wave 1 |
+| `example_web` | Output paths are relative to the root of the repository; it fails elsewhere. | open |
+
+## Starting point
+
+| File | Content | State |
+|------|---------|-------|
+| `daskr.f` | Driver, root finding (`drchek`, `droots`), `ddasic`, `dyypnw` | fixed form, 200 `goto` |
+| `daskr_new.f90` | Step, nonlinear and linear solvers, initial conditions | free form, external procedures, 73 `goto` |
+| `daux.f` | Machine constant, messages (`xerrwd`) | fixed form, global state, I/O |
+| `linpack.f90` | `dgefa`, `dgesl`, `dgbfa`, `dgbsl` | good |
+| `dsparskit.f` | Subset of SPARSKIT, partly unused | fixed form |
+| `daskr_{banpre,ilupre,rbdpre,rbgpre}.f90` | Preconditioners | good, but use `rpar`/`ipar`/`rwp`/`iwp` |
+
+## Target design
+
+### Modules
+
+```
+daskr                     public interface: the only module that programs use
+daskr_solver              solver object, configuration, result, statistics, stop tests
+daskr_problem             abstract interfaces of the callbacks, and the type that holds them
+daskr_status_codes        status codes, descriptions, status object
+daskr_bdf                 BDF step, error control, interpolation        ddstp ddatrp
+daskr_nonlinear           Newton iteration of a step                    dnedd dnsd dnedk dnsk
+daskr_initial             consistent initial conditions, line search    ddasic ddasid dnsid dlinsd ...
+daskr_roots               root finding                                  drchek droots
+daskr_linear_solver       abstract linear solver; dense and banded      dmatd dslvd
+daskr_krylov              preconditioned GMRES                          dslvk dspigm datv dorth dheqr dhels
+daskr_norms               weights, norm, constraints                    ddawts dinvwt ddwnrm dcnstr dcnst0
+daskr_preconditioner      abstract preconditioner
+daskr_{banpre,ilupre,rbdpre,rbgpre}   preconditioners
+daskr_sparskit, linpack, daskr_blas_interfaces, daskr_kinds
+daskr_capi                C API
+```
+
+The key abstraction is the linear solver: `setup` (evaluate and factorize the iteration matrix,
+or the preconditioner) and `solve`. With it, the pairs of nearly equal routines for direct and
+Krylov methods (`dnedd`/`dnedk`, `dnsd`/`dnsk`, `ddasid`/`ddasik`, `dnsid`/`dnsik`,
+`dlinsd`/`dlinsk`) become one each, and the arguments called `dum*` disappear.
+
+### Fortran API (draft)
+
+```fortran
+use daskr, only: dp, daskr_solver, daskr_callbacks, daskr_config, daskr_result, &
+                 daskr_status, DASKR_ROOT_FOUND
+
+callbacks%res => my_res                       ! required
+callbacks%roots => my_roots                   ! optional
+config%rtol = [1e-6_dp]                       ! one value, or neq values
+config%atol = [1e-8_dp]
+status = solver%initialize(callbacks, neq, config=config, nroots=2)
+
+status = solver%start(t0, y0, ydot0)          ! begin a new integration
+status = solver%correct_initial(tout1, ...)   ! optional: consistent initial conditions
+result = solver%solve(tout)                   ! integrate to tout, a root, or tstop
+result = solver%step(tout)                    ! one internal step towards tout
+```
+
+All callbacks receive `neq` and a `type(c_ptr), value :: data` instead of `rpar` and `ipar`, and
+return `ierr`: `0` success, `> 0` recoverable (the step is retried), `< 0` stop. This keeps the
+distinction between `IRES = -1` and `-2` of DASKR.
+
+Each option of DASKR has a place in the new API:
+
+| `INFO` | Meaning | New API |
+|:------:|---------|---------|
+| 1 | first or continuation call | `start`, then `solve` |
+| 2 | scalar or vector tolerances | size of `config%rtol`, `config%atol` |
+| 3 | intermediate output | `step` |
+| 4 | `tstop` | optional argument `tstop` |
+| 5, 15 | Jacobian or preconditioner supplied | `associated(callbacks%jac)`, `associated(callbacks%psetup)` |
+| 6, 12 | dense, banded, Krylov | `config%linear_solver`, `config%ml`, `config%mu` |
+| 7, 8, 9 | `hmax`, `h0`, maximum order | `config%hmax`, `config%h0`, `config%max_order` |
+| 10 | constraints, non-negativity | `config%constraints`, `config%nonnegative` |
+| 11, 14, 17 | initial conditions | `correct_initial`, `config%initial_*` |
+| 13 | Krylov parameters | `config%krylov_*` |
+| 16 | exclude algebraic variables from the error test | `config%exclude_algebraic` |
+| 18 | printing | removed: the library does no I/O |
+
+`IDID` becomes a status code: reached `tout`, reached `tstop`, step taken, root found, and one
+code per failure. The limit of 500 steps per call becomes `config%max_steps`. The warnings about
+poor Krylov performance become statistics in the result.
+
+### C API
+
+As in hompack: opaque handles (`daskr_create`, `daskr_destroy`), a plain configuration structure
+with a function that sets the defaults, callbacks with `void *data`, integer status codes,
+`daskr_message`, `daskr_abi_version`, and a shared library that exports nothing else.
+
+## Waves
+
+Each wave ends with the library, the tests and the examples working, with gfortran and flang.
+Waves are sequential; tasks within a wave with different files can run in parallel.
+
+### Wave 0 — Safety net
+
+The two existing tests did not detect that non-negativity constraints were broken, so no other
+work starts before this wave is complete.
+
+- **0.1 Reference tests.** Cases that cover the options of DASKR (table in the next section), run
+  through the same code with the original solver, which generates `test/reference/*.txt`, and with
+  the library, which must reproduce them. The data does not depend on the API, so it remains
+  valid until the end.
+- **0.2 Audit.** Compare the already translated routines with `original/`, line by line.
+- **0.3 Corrections** of what 0.1 and 0.2 find, each with a case that fails without it.
+- **0.4** `scripts/check.sh`: one command that runs all builds and tests, at the same time.
+
+### Wave 1 — Complete the translation
+
+No change of design: the legacy calling sequence remains.
+
+- **1.1** `drchek`, `droots` to `daskr_roots.f90`; the `save` variables of `droots` become
+  arguments.
+- **1.2** `ddasic`, `dyypnw`, and the driver to free form; its `save` variables go to free
+  positions of `iwork`, or are recomputed. `d1mach(4)` becomes `epsilon`.
+- **1.3** The external procedures of `daskr_new.f90` become module procedures, split among the
+  modules of the target design. The compiler then checks all calls.
+- **1.4** Reduce `dsparskit.f` to what `daskr_ilupre` uses, and translate it.
+- **1.5** Build without `-std=legacy`, with `implicit-typing = false`.
+
+### Wave 2 — Structured control flow
+
+- **2.1** Remove `goto` from the driver: argument checks, first call, continuation, stop tests.
+- **2.2** Remove `goto` from `ddstp` and the nonlinear and Krylov solvers.
+- **2.3** Remove the messages (`xerrwd`, `xsetf`, `xsetun`, `ixsav`) and `error stop`.
+- **2.4** Small items: integer flags to `logical`, `@todo` notes, unused arguments.
+
+### Wave 3 — State types
+
+- **3.1** Types for the state of the BDF method, the roots, the linear solvers and the
+  statistics; `rwork` and `iwork` remain only in the legacy driver, which copies to and from them
+  if it is still necessary.
+- **3.2** Abstract linear solver, with dense, banded and Krylov extensions; merge the direct and
+  Krylov variants of the nonlinear solvers.
+
+### Wave 4 — Fortran API
+
+The details of the draft above may still change; show the maintainer any significant change.
+
+- **4.1** `daskr_status_codes`, `daskr_problem`, `daskr_solver`.
+- **4.2** Preconditioners as types that own their data.
+- **4.3** Port the reference tests (same data) and the examples; add tests of the life cycle,
+  argument checks, and interleaved solvers.
+- **4.4** Port the example `webilu`, which was never translated.
+
+### Wave 5 — C API
+
+- **5.1** `daskr_capi.f90`, `c/include/daskr/daskr.h`, C tests and examples.
+- **5.2** Export lists and their check; a test with several threads, also under ThreadSanitizer.
+
+### Wave 6 — Finish
+
+- **6.1** Remove the legacy driver and unused code.
+- **6.2** Replace LINPACK by LAPACK, if the maintainer wants it: blocked factorizations, but more
+  vendored code, and results that are no longer identical to the original.
+- **6.3** README, C guide, FORD documentation without warnings, CI like that of hompack, changelog.
+
+## Reference tests
+
+Each case records, at each return of the solver: `idid`, `t`, `y`, `ydot`, `jroot`, and the
+counters of steps, residuals, Jacobians, error test failures, convergence failures, nonlinear and
+linear iterations, preconditioner solves and root function evaluations.
+
+Two levels of comparison:
+
+- **default**, for any compiler and BLAS: the solution within a multiple of the tolerances, and
+  the same `idid` and roots;
+- **strict** (`DASKR_STRICT=1`; gfortran, debug, reference BLAS, like the generator): also equal
+  counters, and the solution to about 1e-10. Waves 1 to 3 must keep this level.
+
+## How the work is organized
+
+**Orchestrator** (the main session, Opus): plans, writes the task briefs, reviews each diff, runs
+the checks, commits, and updates this file. It makes the decisions on design and numerics.
+
+**Workers** (subagents), by type of task:
+
+| Task | Model |
+|------|-------|
+| Mechanical: renames, operators, splitting files, build files, CI | Haiku |
+| Translation, `goto` removal, tests, audits, C API, documentation | Sonnet |
+| Design of types, `ddstp`, merge of the nonlinear solvers, review of numerics | orchestrator |
+
+**Rules**
+
+1. Each task has a brief: goal, files it may change, files to read, checks to run, and what to
+   report. Workers know nothing else, so the brief refers to this file and to `AGENTS.md`.
+2. At most one worker per file, and one build directory per worker.
+3. Workers do not commit. The orchestrator accepts a task only after it has read the diff and run
+   the checks itself.
+4. One commit per task. A correction of numerics never shares a commit with a refactoring.
+5. A task that fails twice returns to the orchestrator, instead of a third attempt.
+6. After each task, update the status and the log. A session must be able to stop after any task.
+7. At the end of each wave: all checks, and a review of the full diff by an agent that did not
+   write it. Then the maintainer decides on the next wave.
