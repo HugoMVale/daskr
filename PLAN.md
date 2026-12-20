@@ -13,7 +13,7 @@ To resume the work, read [Status](#status), then the section of the current wave
 |  0   | Safety net: reference tests, known errors | done        |
 |  1   | Complete the translation to free form     | done        |
 |  2   | Remove `goto` and messages                | done        |
-|  3   | State types instead of `rwork`/`iwork`    | in design   |
+|  3   | State types instead of `rwork`/`iwork`    | in progress |
 |  4   | Fortran API                               | to do       |
 |  5   | C API                                     | to do       |
 |  6   | Removal of legacy code, docs, release     | to do       |
@@ -22,6 +22,8 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-20: design of wave 3 approved by the maintainer, with the name `solver_state` (module
+  `daskr_state`) instead of `integrator`. The legacy driver goes at the end of wave 4 (4.5), not 6.
 - 2026-12-20: independent review of wave 2: no errors in the new control flow. Corrected: writes
   beyond the end of work arrays with `lrw < 60` or `liw < 40`; four expressions that differed from
   the original in the last bit. The 131 reference cases are now equal to the original bit by bit
@@ -310,8 +312,8 @@ type :: bdf_state                          ! phi(:,:), psi, alpha, beta, gamma, 
 ! daskr_roots
 type :: root_state                         ! r0(:), r1(:), rx(:), t0, tlast, irfnd, jroot(:)
 
-! daskr_integrator: everything above, the weights, and the logic that is now in the driver
-type :: integrator
+! daskr_state: everything above, the weights, and the logic that is now in the driver
+type :: solver_state
    type(daskr_config) :: config
    type(daskr_statistics) :: stats
    type(bdf_state) :: bdf
@@ -330,7 +332,7 @@ end type
   of the work arrays. In wave 4, another extension calls the new callbacks, with `c_ptr` data; the
   solver does not change.
 - **No polymorphic components.** flang 22 does not free the memory of a `class(...), allocatable`
-  component when the object goes out of scope (tested; gfortran does). The integrator holds one
+  component when the object goes out of scope (tested; gfortran does). `solver_state` holds one
   component of each solver, and passes one of them to procedures with a `class(linear_solver)`
   argument. The same rule applies to the public types.
 - **Arguments of type-bound procedures** have explicit shape, with their length as argument: gfortran
@@ -351,7 +353,7 @@ end type
   variable is excluded from the error test, the weights `wt` are passed where `vt` is expected,
   instead of a copy, because the scaling in the Krylov solver changes the last bits of `wt`.
 - **The legacy driver** translates `info`, copies the state from `rwork` and `iwork` at the start of a
-  call and back at the end, and calls the integrator. The documented elements keep their meaning; the
+  call and back at the end, and calls the procedures of `daskr_state`. The documented elements keep their meaning; the
   lengths required do not change. The copies cost up to `neq**2` operations per call with a dense
   matrix. This is acceptable for a temporary layer.
 - **Names.** Types have no suffix; `_t` stays for abstract interfaces.
@@ -369,7 +371,7 @@ done in parallel with others.
 | 3.3a | One Newton iteration (`daskr_nonlinear`) | orchestrator | 3.2 |
 | 3.3b | One initial condition calculation (`daskr_initial`) | worker, in parallel with 3.3a | 3.2 |
 | 3.4 | `bdf_state`, `root_state` | worker | 3.3 |
-| 3.5 | `daskr_config`, `integrator`; the legacy driver becomes a translation | orchestrator (design), worker | 3.4 |
+| 3.5 | `daskr_config`, `solver_state`; the legacy driver becomes a translation | orchestrator (design), worker | 3.4 |
 | 3.6 | Independent review, mutation tests, memory check with both compilers | reviewer | 3.5 |
 
 Checks for each task: `scripts/check.sh`, valgrind, the reference data bit by bit, and the programs
@@ -384,6 +386,8 @@ The details of the draft above may still change; show the maintainer any signifi
 - **4.3** Port the reference tests (same data) and the examples; add tests of the life cycle,
   argument checks, and interleaved solvers.
 - **4.4** Port the example `webilu`, which was never translated.
+- **4.5** Remove the legacy driver `ddaskr` (decided by the maintainer), with `daskr_workspace` and
+  `legacy_problem`.
 
 ### Wave 5 — C API
 
@@ -392,7 +396,7 @@ The details of the draft above may still change; show the maintainer any signifi
 
 ### Wave 6 — Finish
 
-- **6.1** Remove the legacy driver and unused code.
+- **6.1** Remove unused code.
 - **6.2** Replace LINPACK by LAPACK, if the maintainer wants it: blocked factorizations, but more
   vendored code, and results that are no longer identical to the original.
 - **6.3** README, C guide, FORD documentation without warnings, CI like that of hompack, changelog.
