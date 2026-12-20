@@ -93,14 +93,14 @@ module daskr_rbgpre
 !!    Consistent Initial Condition Calculation for Differential-Algebraic Systems,
 !!    SIAM Journal on Scientific Computing 19.5 (1998): 1495-1512.
 
-   use daskr_kinds, only: rk, one, half
+   use daskr_kinds, only: dp, one, half
    implicit none
    private
 
    ! Module variables >>Thread Unsafe<<
    integer :: mp, mpd, mpsq, meshx, meshy, mxmp, ngx, ngy, ngrp
    integer, allocatable :: jgx(:), jgy(:), jigx(:), jigy(:), jxr(:), jyr(:)
-   real(rk) :: srur
+   real(dp) :: srur
 
    public :: setup_rbgpre, pjac_rbgpre, psol_rbgpre
 
@@ -219,7 +219,7 @@ contains
       ! I assumed the latter, while fixing the mixed precision issues.
       do ig = 1, ngm1
          !jr(ig) = 0.5d0 + (real(ig) - 0.5d0)*real(mper)
-         jr(ig) = int(half + (real(ig, rk) - half)*mper)
+         jr(ig) = int(half + (real(ig, dp) - half)*mper)
       end do
       !jr(ng) = 0.5d0*real(1 + ngm1*mper + m)
       jr(ng) = int(half*(1 + ngm1*mper + m))
@@ -238,35 +238,35 @@ contains
 
       use linpack, only: dgefa
 
-      real(rk), intent(in) :: t
+      real(dp), intent(in) :: t
          !! Current independent variable.
-      real(rk), intent(inout) :: u(*)
+      real(dp), intent(inout) :: u(*)
          !! Current dependent variables.
-      real(rk), intent(in) :: r0(*)
+      real(dp), intent(in) :: r0(*)
          !! Current value of the vector \(R(t,u)\).
       interface
          subroutine rblock(t, jx, jy, uxy, rxy)
          !! User routine that computes a single block of \(R\).
-            import :: rk
-            real(rk), intent(in) :: t
+            import :: dp
+            real(dp), intent(in) :: t
                !! Current independent variable.
             integer, intent(in) :: jx
                !! Spatial index in x-direction.
             integer, intent(in) :: jy
                !! Spatial index in y-direction.
-            real(rk), intent(in) :: uxy(*)
+            real(dp), intent(in) :: uxy(*)
                !! Block of `ns` dependent variables at spatial point `(jx,jy)`.
-            real(rk), intent(out) :: rxy(*)
+            real(dp), intent(out) :: rxy(*)
               !! Block `(jx,jy)` of \(R\).
          end subroutine rblock
       end interface
-      real(rk), intent(inout) :: r1(*)
+      real(dp), intent(inout) :: r1(*)
         !! Real work space available to this subroutine.
-      real(rk), intent(in) :: rewt(*)
+      real(dp), intent(in) :: rewt(*)
          !! Reciprocal error weights.
-      real(rk), intent(in) :: cj
+      real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(rk), intent(out) :: bd(*)
+      real(dp), intent(out) :: bd(*)
          !! LU factors of the diagonal blocks.
       integer, intent(out) :: ipbd(*)
          !! Pivots for the LU factorizations.
@@ -276,10 +276,10 @@ contains
         !! `k > 0`: a zero pivot was found at the `k`-th stage in one of the LU factorizations.
 
       integer :: i, ibd, idiag, ig, igx, igy, iip, j, j0, j00, js, jx, jy
-      real(rk) :: del, dfac, fac, uj
+      real(dp) :: del, dfac, fac, uj
 
       ! Make MP calls to RBLOCK to approximate each diagonal block of dR/du.
-      dfac = 1e-2_rk
+      dfac = 1e-2_dp
       ibd = 0
       do igy = 1, ngy
          jy = jyr(igy)
@@ -331,9 +331,9 @@ contains
 
       use linpack, only: dgesl
 
-      real(rk), intent(inout) :: b(*)
+      real(dp), intent(inout) :: b(*)
          !! Right-hand side vector on entry and solution vector on return.
-      real(rk), intent(in) :: bd(*)
+      real(dp), intent(in) :: bd(*)
          !! LU factors of the diagonal blocks. `bd` corresponds to the segment `rwp` of
          !! `rwork`.
       integer, intent(in) :: ipbd(*)

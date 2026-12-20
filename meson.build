@@ -94,7 +94,7 @@ endif
 # Sources
 linpack_source = files('src/linpack.f90')
 daskr_source = files(
-  'src/daskr_kinds.F90',
+  'src/daskr_kinds.f90',
   'src/daskr_blas_interfaces.f90',
   'src/daskr_banpre.f90',
   'src/daskr_ilupre.f90',

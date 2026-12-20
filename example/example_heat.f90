@@ -5,7 +5,7 @@
 module heat_m
 !! Procedures for [[example_heat]].
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    implicit none
    private
 
@@ -25,13 +25,13 @@ contains
    !! The initial \(\dot{u}\) values are set to zero; ([[daskr]] corrects these during the
    !! first time step).
 
-      real(rk), intent(out) :: u(:)
-      real(rk), intent(out) :: udot(:)
-      real(rk), intent(in) :: rpar(:)
+      real(dp), intent(out) :: u(:)
+      real(dp), intent(out) :: udot(:)
+      real(dp), intent(in) :: rpar(:)
       integer, intent(in) :: ipar(:)
 
       integer :: i, ioff, j, k, m
-      real(rk) :: dx, xj, yk
+      real(dp) :: dx, xj, yk
 
       m = ipar(4)
       dx = rpar(1)
@@ -55,17 +55,17 @@ contains
    !! It computes the residuals for the 2D discretized heat equation, with zero boundary
    !! values.
 
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: u(*)
-      real(rk), intent(in) :: udot(*)
-      real(rk), intent(in) :: cj
-      real(rk), intent(out) :: delta(*)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: u(*)
+      real(dp), intent(in) :: udot(*)
+      real(dp), intent(in) :: cj
+      real(dp), intent(out) :: delta(*)
       integer, intent(inout) :: ierr
-      real(rk), intent(inout) :: rpar(*)
+      real(dp), intent(inout) :: rpar(*)
       integer, intent(inout) :: ipar(*)
 
       integer :: i, ioff, j, k, m, m2, neq
-      real(rk) :: coeff, temx, temy
+      real(dp) :: coeff, temx, temy
 
       ! Set problem constants using IPAR and RPAR.
       neq = ipar(3)
@@ -93,19 +93,19 @@ contains
    !! User-defined roots routine.
 
       integer, intent(in) :: neq
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: u(neq)
-      real(rk), intent(in) :: udot(neq)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: u(neq)
+      real(dp), intent(in) :: udot(neq)
       integer, intent(in) :: nrt
-      real(rk), intent(out) :: rval(nrt)
-      real(rk), intent(in) :: rpar(*)
+      real(dp), intent(out) :: rval(nrt)
+      real(dp), intent(in) :: rpar(*)
       integer, intent(in) :: ipar(*)
 
-      real(rk) :: umax
+      real(dp) :: umax
 
       umax = maxval(u)
-      rval(1) = umax - 0.1_rk
-      rval(2) = umax - 0.01_rk
+      rval(1) = umax - 0.1_dp
+      rval(2) = umax - 0.01_dp
 
    end subroutine root
 
@@ -167,7 +167,7 @@ program example_heat
 !! [[example_heatilu]] solves the same problem, but using sparse incomplete LU factorization.
 
    use iso_fortran_env, only: stdout => output_unit
-   use daskr_kinds, only: rk, one, zero
+   use daskr_kinds, only: dp, one, zero
    use daskr_banpre, only: pjac_banpre, psol_banpre
    use heat_m, only: lipar, lrpar, nrt, res, root, uinit
    implicit none
@@ -178,9 +178,9 @@ program example_heat
    integer :: info(20), ipar(lipar), jroot(nrt)
    integer, allocatable :: iwork(:)
 
-   real(rk) :: atol, avdim, coeff, dx, hu, rtol, t, tout, umax
-   real(rk) :: u(neq), udot(neq), rpar(lrpar)
-   real(rk), allocatable :: rwork(:)
+   real(dp) :: atol, avdim, coeff, dx, hu, rtol, t, tout, umax
+   real(dp) :: u(neq), udot(neq), rpar(lrpar)
+   real(dp), allocatable :: rwork(:)
 
    ! Set parameters for the problem being solved. Use RPAR and IPAR to communicate these to
    ! the other routines.
@@ -238,7 +238,7 @@ program example_heat
    ! sense of local error control.
    ! For this example, we ask for pure absolute error control with a tolerance of 1e-5.
    rtol = zero
-   atol = 1.0e-5_rk
+   atol = 1.0e-5_dp
 
    ! Generate a heading with important parameter values.
    write (stdout, '(a, /)') &
@@ -275,7 +275,7 @@ program example_heat
    !--------------------------------------------------------------------------------------
 
    t = zero
-   tout = 0.01_rk
+   tout = 0.01_dp
    nout = 11
    do iout = 1, nout
 

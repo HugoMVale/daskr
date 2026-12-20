@@ -5,7 +5,7 @@
 module krdem2_m
 !! Procedures for [[test_krdem2]].
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    implicit none
    private
 
@@ -19,13 +19,13 @@ contains
    pure subroutine res(t, y, ydot, cj, delta, ierr, rpar, ipar)
    !! Residuals routine.
 
-      real(rk), intent(in):: t
-      real(rk), intent(in):: y(neq)
-      real(rk), intent(in):: ydot(neq)
-      real(rk), intent(in):: cj
-      real(rk), intent(out):: delta(neq)
+      real(dp), intent(in):: t
+      real(dp), intent(in):: y(neq)
+      real(dp), intent(in):: ydot(neq)
+      real(dp), intent(in):: cj
+      real(dp), intent(out):: delta(neq)
       integer, intent(out) :: ierr
-      real(rk), intent(inout):: rpar
+      real(dp), intent(inout):: rpar
       integer, intent(inout) :: ipar
 
       call f(t, y, delta)
@@ -36,9 +36,9 @@ contains
    pure subroutine f(t, y, ydot)
    !! dy/dt routine.
 
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: y(:)
-      real(rk), intent(out) :: ydot(:)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(:)
+      real(dp), intent(out) :: ydot(:)
 
       ydot(1) = y(2)
       ydot(2) = 100*(one - y(1)**2)*y(2) - y(1)
@@ -48,12 +48,12 @@ contains
    pure subroutine jac(t, y, ydot, pd, cj, rpar, ipar)
    !! Jacobian routine.
 
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: y(neq)
-      real(rk), intent(in) :: ydot(neq)
-      real(rk), intent(out) :: pd(nrowpd, neq)
-      real(rk), intent(in) :: cj
-      real(rk), intent(in):: rpar
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
+      real(dp), intent(out) :: pd(nrowpd, neq)
+      real(dp), intent(in) :: cj
+      real(dp), intent(in):: rpar
       integer, intent(in) :: ipar
 
       ! First define the Jacobian matrix for the right-hand side of the ODE:
@@ -76,12 +76,12 @@ contains
      !! Roots routine.
 
       integer, intent(in) :: neq
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: y(neq)
-      real(rk), intent(in) :: ydot(neq)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
       integer, intent(in) :: nrt
-      real(rk), intent(out) :: rval(nrt)
-      real(rk), intent(in) :: rpar
+      real(dp), intent(out) :: rval(nrt)
+      real(dp), intent(in) :: rpar
       integer, intent(in) :: ipar
 
       rval(1) = y(1)
@@ -117,15 +117,15 @@ program test_krdem2
 !! To run the demonstration problem with full printing, set `iprint = 3`.
 
    use iso_fortran_env, only: stdout => output_unit
-   use daskr_kinds, only: rk, zero, one, two
+   use daskr_kinds, only: dp, zero, one, two
    use krdem2_m, only: res, root, jac, neq, nrt
    implicit none
 
    integer, parameter :: lrwork = 100, liwork = 100 ! @todo: replace by formula or alloc
    integer :: idid, iout, ipar, jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst, kroot
    integer :: info(20), iwork(liwork), jroot(nrt)
-   real(rk) :: errt, psdum, rpar, t, tout, tzero
-   real(rk) :: atol(neq), rtol(neq), rwork(lrwork), y(neq), ydot(neq)
+   real(dp) :: errt, psdum, rpar, t, tout, tzero
+   real(dp) :: atol(neq), rtol(neq), rwork(lrwork), y(neq), ydot(neq)
 
    ! Set report options
    lout = stdout
@@ -138,9 +138,9 @@ program test_krdem2
    idid = 0
    info = 0
    info(2) = 1
-   rtol(:) = 1e-6_rk
-   atol(1) = 1e-6_rk
-   atol(2) = 1e-4_rk
+   rtol(:) = 1e-6_dp
+   atol(1) = 1e-6_dp
+   atol(2) = 1e-4_dp
 
    if (iprint >= 2) then
       write (lout, '(/, a, /)') "DKRDEM-2: Test Program for DASKR"
@@ -168,7 +168,7 @@ program test_krdem2
       y(2) = zero
       ydot(1) = zero
       ydot(2) = -two
-      tout = 20.0_rk
+      tout = 20.0_dp
 
       if (iprint > 2) then
          write (lout, '(/, 70("."), /, a, i2, /)') 'Solution with JTYPE =', jtype
@@ -193,7 +193,7 @@ program test_krdem2
             ! If a root was found, write results and check root location.
             ! Then return to DASKR to continue the integration.
             if (idid /= 5) then
-               tout = tout + 20.0_rk
+               tout = tout + 20.0_dp
                exit
             else
 
@@ -202,8 +202,8 @@ program test_krdem2
                      'Root found at t =', t, 'JROOT =', jroot(1)
                end if
 
-               kroot = int(t/81.2_rk + 0.5_rk)
-               tzero = 81.17237787055_rk + (kroot - 1)*81.41853556212_rk
+               kroot = int(t/81.2_dp + 0.5_dp)
+               tzero = 81.17237787055_dp + (kroot - 1)*81.41853556212_dp
                errt = t - tzero
                if (iprint > 2) then
                   write (lout, '(a, e12.4, /)') 'Error in t location of root is', errt

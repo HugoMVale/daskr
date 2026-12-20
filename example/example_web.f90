@@ -5,14 +5,14 @@
 module web_par
    !! Common set of parameters for [[example_web]].
 
-   use daskr_kinds, only: rk, one
+   use daskr_kinds, only: dp, one
    implicit none
 
    integer, parameter :: np = 1, ns = 2*np, mx = 40, my = mx, mxns = mx*ns
-   real(rk), parameter :: pi = 4*atan(one)
+   real(dp), parameter :: pi = 4*atan(one)
 
-   real(rk) :: aa, ee, gg, bb, dprey, dpred
-   real(rk) :: acoef(ns, ns), alpha, ax, ay, bcoef(ns), beta, cox(ns), coy(ns), &
+   real(dp) :: aa, ee, gg, bb, dprey, dpred
+   real(dp) :: acoef(ns, ns), alpha, ax, ay, bcoef(ns), beta, cox(ns), coy(ns), &
                diff(ns), dx, dy
 
 contains
@@ -27,13 +27,13 @@ contains
       ay = one
 
       aa = one
-      ee = 1e4_rk
-      gg = 0.5e-6_rk
+      ee = 1e4_dp
+      gg = 0.5e-6_dp
       bb = one
       dprey = one
-      dpred = 0.05_rk
-      alpha = 5e1_rk
-      beta = 3e2_rk
+      dpred = 0.05_dp
+      alpha = 5e1_dp
+      beta = 3e2_dp
 
       dx = ax/(mx - 1)
       dy = ay/(my - 1)
@@ -63,7 +63,7 @@ end module web_par
 module web_m
    !! Procedures for [[example_web]].
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    implicit none
    private
 
@@ -105,13 +105,13 @@ contains
 
       use web_par, only: ax, ay, alpha, beta, dx, dy, ns, np, mx, my, mxns, pi
 
-      real(rk), intent(out) :: c(:)
-      real(rk), intent(out) :: cdot(:)
-      real(rk), intent(in)  :: pred_ic
-      real(rk), intent(inout) :: rpar(:)
+      real(dp), intent(out) :: c(:)
+      real(dp), intent(out) :: cdot(:)
+      real(dp), intent(in)  :: pred_ic
+      real(dp), intent(inout) :: rpar(:)
 
       integer :: i, ioff, iyoff, jx, jy, npp1
-      real(rk) :: argx, argy, fac, t, x, y
+      real(dp) :: argx, argy, fac, t, x, y
 
       ! Load C
       npp1 = np + 1
@@ -125,7 +125,7 @@ contains
             ioff = iyoff + ns*(jx - 1)
             fac = one + alpha*x*y + beta*sin(4*pi*x)*sin(4*pi*y)
             do i = 1, np
-               c(ioff + i) = 10.0_rk + i*argx*argy
+               c(ioff + i) = 10.0_dp + i*argx*argy
             end do
             do i = npp1, ns
                c(ioff + i) = pred_ic
@@ -152,8 +152,8 @@ contains
    !! This routine prints the values of the individual species densities at the current
    !! time `t`, to logical unit `lout`.
 
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: c(ns, mx, my)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: c(ns, mx, my)
       integer, intent(in) :: ns
       integer, intent(in) :: mx
       integer, intent(in) :: my
@@ -194,13 +194,13 @@ contains
 
       use web_par, only: ns, np, mx, my, mxns
 
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: c(*)
-      real(rk), intent(in) :: cdot(*)
-      real(rk), intent(in) :: cj
-      real(rk), intent(out) :: delta(*)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: c(*)
+      real(dp), intent(in) :: cdot(*)
+      real(dp), intent(in) :: cj
+      real(dp), intent(out) :: delta(*)
       integer, intent(inout) :: ierr
-      real(rk), intent(inout) :: rpar(*)
+      real(dp), intent(inout) :: rpar(*)
       integer, intent(inout) :: ipar(*)
 
       integer :: i, ic0, ici, iyoff, jx, jy
@@ -231,13 +231,13 @@ contains
 
       use web_par, only: cox, coy, ns, mx, my, mxns
 
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: c(*)
-      real(rk), intent(out) :: cdot(*)
-      real(rk), intent(inout) :: rpar(*)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: c(*)
+      real(dp), intent(out) :: cdot(*)
+      real(dp), intent(inout) :: rpar(*)
 
       integer :: i, ic, ici, idxl, idxu, idyl, idyu, iyoff, jx, jy
-      real(rk) :: dcxli, dcxui, dcyli, dcyui
+      real(dp) :: dcxli, dcxui, dcyli, dcyui
 
       do jy = 1, my
          iyoff = mxns*(jy - 1)
@@ -275,14 +275,14 @@ contains
 
       use web_par, only: alpha, beta, acoef, bcoef, dx, dy, pi, ns
 
-      real(rk), intent(in) :: t
+      real(dp), intent(in) :: t
       integer, intent(in) :: jx
       integer, intent(in) :: jy
-      real(rk), intent(in) :: c(*)
-      real(rk), intent(out) :: rxy(*)
+      real(dp), intent(in) :: c(*)
+      real(dp), intent(out) :: rxy(*)
 
       integer :: i
-      real(rk) :: fac, x, y
+      real(dp) :: fac, x, y
 
       y = (jy - 1)*dy
       x = (jx - 1)*dx
@@ -320,18 +320,18 @@ contains
       procedure(res_t) :: res
       integer, intent(out) :: ierr_res
       integer, intent(in) :: neq
-      real(rk), intent(in) :: t
-      real(rk), intent(inout) :: c(*)
-      real(rk), intent(in) :: cdot(*)
-      real(rk), intent(in) :: rewt(*)
-      real(rk), intent(inout) :: savr(*)
-      real(rk), intent(inout) :: wk(*)
-      real(rk), intent(in) :: h
-      real(rk), intent(in) :: cj
-      real(rk), intent(inout) :: rwp(*)
+      real(dp), intent(in) :: t
+      real(dp), intent(inout) :: c(*)
+      real(dp), intent(in) :: cdot(*)
+      real(dp), intent(in) :: rewt(*)
+      real(dp), intent(inout) :: savr(*)
+      real(dp), intent(inout) :: wk(*)
+      real(dp), intent(in) :: h
+      real(dp), intent(in) :: cj
+      real(dp), intent(inout) :: rwp(*)
       integer, intent(inout) :: iwp(*)
       integer, intent(inout) :: ierr_pjac
-      real(rk), intent(inout) :: rpar(*)
+      real(dp), intent(inout) :: rpar(*)
       integer, intent(inout) :: ipar(*)
 
       integer :: jbg
@@ -359,23 +359,23 @@ contains
       use daskr_rbgpre, only: psol_rbgpre
 
       integer, intent(in) :: neq
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: c(*)
-      real(rk), intent(in) :: cdot(*)
-      real(rk), intent(in) :: savr(*)
-      real(rk), intent(inout) :: wk(*)
-      real(rk), intent(in) :: cj
-      real(rk), intent(in) :: wght(*)
-      real(rk), intent(inout) :: rwp(*)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: c(*)
+      real(dp), intent(in) :: cdot(*)
+      real(dp), intent(in) :: savr(*)
+      real(dp), intent(inout) :: wk(*)
+      real(dp), intent(in) :: cj
+      real(dp), intent(in) :: wght(*)
+      real(dp), intent(inout) :: rwp(*)
       integer, intent(inout) :: iwp(*)
-      real(rk), intent(inout) :: b(*)
-      real(rk), intent(in) :: epslin
+      real(dp), intent(inout) :: b(*)
+      real(dp), intent(in) :: epslin
       integer, intent(inout) :: ierr
-      real(rk), intent(inout) :: rpar(*)
+      real(dp), intent(inout) :: rpar(*)
       integer, intent(inout) :: ipar(*)
 
       integer :: jbg, jpre
-      real(rk) :: hl0
+      real(dp) :: hl0
 
       jpre = ipar(1)
       jbg = ipar(2)
@@ -403,13 +403,13 @@ contains
       use web_par, only: cox, coy, ns, mx, my, mxns
 
       integer, intent(in) :: n
-      real(rk), intent(in) :: hl0
-      real(rk), intent(inout) :: z(*)
-      real(rk), intent(inout) :: x(*)
+      real(dp), intent(in) :: hl0
+      real(dp), intent(inout) :: z(*)
+      real(dp), intent(inout) :: x(*)
 
       integer, parameter :: itmax = 5
       integer :: i, ic, ici, iter, iyoff, jx, jy
-      real(rk) :: elamda, beta1(ns), gamma1(ns), beta2(ns), gamma2(ns), dinv(ns)
+      real(dp) :: elamda, beta1(ns), gamma1(ns), beta2(ns), gamma2(ns), dinv(ns)
 
       ! Write matrix as A = D - L - U.
       ! Load local arrays BETA, BETA2, GAMMA1, GAMMA2, and DINV.
@@ -581,11 +581,11 @@ contains
    !! This routine computes the spatial average value of \(c_1\).
 
       use web_par, only: mx, my, ns, mxns
-      real(rk), intent(in) :: c(*)
-      real(rk), intent(out) :: c1ave
+      real(dp), intent(in) :: c(*)
+      real(dp), intent(out) :: c1ave
 
       integer :: ioff, iyoff, jx, jy
-      real(rk) :: total
+      real(dp) :: total
 
       total = zero
       do jy = 1, my
@@ -604,18 +604,18 @@ contains
    !! Roots routine.
 
       integer, intent(in) :: neq
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: c(neq)
-      real(rk), intent(in) :: cdot(neq)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: c(neq)
+      real(dp), intent(in) :: cdot(neq)
       integer, intent(in) :: nrt
-      real(rk), intent(out) :: rval(nrt)
-      real(rk), intent(in) :: rpar(*)
+      real(dp), intent(out) :: rval(nrt)
+      real(dp), intent(in) :: rpar(*)
       integer, intent(in) :: ipar(*)
 
-      real(rk) :: c1ave
+      real(dp) :: c1ave
 
       call c1_average(c, c1ave)
-      rval(1) = c1ave - 20.0_rk
+      rval(1) = c1ave - 20.0_dp
 
    end subroutine root
 
@@ -724,7 +724,7 @@ program example_web
 !!    Calculation for Differential-Algebraic Systems", LLNL Report UCRL-JC-122175, August 1995;
 !!    SIAM J. Sci. Comput., 19 (1998), pp. 1495 - 1512.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    use daskr_rbdpre, only: setup_rbdpre, pjac_rbdpre, psol_rbdpre
    use daskr_rbgpre, only: setup_rbgpre, pjac_rbgpre, psol_rbgpre
    use web_par, only: aa, alpha, bb, beta, dpred, dprey, ee, gg, mx, my, mxns, np, ns, setpar
@@ -736,7 +736,7 @@ program example_web
    integer :: idid, info(20), iout, ipar(2), iwork(liw), jbg, jpre, jroot, leniw, &
               lenrw, ldout, lcout, meth, ncfl, ncfn, ng, nli, nlidif, nni, nnidif, nout, &
               npe, nps, nqu, nre, nrt, nrte, nst, nxg, nyg
-   real(rk) :: atol, avlin, c1ave, c(neq), cdot(neq), hu, pred_ic, rpar(neq), rtol, &
+   real(dp) :: atol, avlin, c1ave, c(neq), cdot(neq), hu, pred_ic, rpar(neq), rtol, &
                rwork(lrw), t, tout
 
    ! Dimension solution arrays and work arrays.
@@ -784,7 +784,7 @@ program example_web
    write (ldout, '(a)') 'Root function is R(Y) = average(c1) - 20'
 
    ! Set the flat initial guess for the predators.
-   pred_ic = 1e5_rk
+   pred_ic = 1e5_dp
 
    ! Set remaining method parameters for DASKR.
    ! These include the INFO array and tolerances.
@@ -804,7 +804,7 @@ program example_web
    info(16) = 1
 
    ! Set the tolerances.
-   rtol = 1e-5_rk
+   rtol = 1e-5_dp
    atol = rtol
 
    write (ldout, '(/, a, e10.2, a, e10.2)') &
@@ -886,7 +886,7 @@ program example_web
 
       ! Set the initial T and TOUT, and call CINIT to set initial values.
       t = zero
-      tout = 1.0e-8_rk
+      tout = 1.0e-8_dp
       call cinit(c, cdot, pred_ic, rpar)
 
       nli = 0
@@ -941,7 +941,7 @@ program example_web
             exit
          end if
 
-         if (tout > 0.9_rk) then
+         if (tout > 0.9_dp) then
             tout = tout + one
          else
             tout = 10*tout
@@ -949,7 +949,7 @@ program example_web
 
          if (iout == 0) then
             info(11) = 0
-            tout = 1.0e-8_rk
+            tout = 1.0e-8_dp
             nli = 0
             nni = 0
          end if

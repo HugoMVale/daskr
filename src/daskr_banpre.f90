@@ -55,7 +55,7 @@ module daskr_banpre
 !!
 !! The program [[example_heat]] demonstrates the use of this preconditioner.
 
-   use daskr_kinds, only: rk, one
+   use daskr_kinds, only: dp, one
    use daskr, only: res_t
    implicit none
    private
@@ -81,37 +81,37 @@ contains
         !! Error flag set by `res`.
       integer, intent(in) :: neq
         !! Problem size.
-      real(rk), intent(in) :: t
+      real(dp), intent(in) :: t
         !! Current independent variable.
-      real(rk), intent(inout) :: y(*)
+      real(dp), intent(inout) :: y(*)
         !! Current dependent variables.
-      real(rk), intent(inout) :: ydot(*)
+      real(dp), intent(inout) :: ydot(*)
         !! Current derivatives of dependent variables.
-      real(rk), intent(in) :: rewt(*)
+      real(dp), intent(in) :: rewt(*)
         !! Reciprocal error weights for scaling `y` and `ydot`.
-      real(rk), intent(inout) :: savr(*)
+      real(dp), intent(inout) :: savr(*)
         !! Current residual evaluated at `(t, y, ydot)`.
-      real(rk), intent(inout) :: wk(*)
+      real(dp), intent(inout) :: wk(*)
         !! Real work space available to this subroutine.
-      real(rk), intent(in) :: h
+      real(dp), intent(in) :: h
         !! Current step size.
-      real(rk), intent(in) :: cj
+      real(dp), intent(in) :: cj
         !! Scalar used in forming the system Jacobian.
-      real(rk), intent(inout) :: rwp(*)
+      real(dp), intent(inout) :: rwp(*)
         !! Real work array for \(P\), etc. On output, it contains the LU decomposition of
         !! the banded approximation \(P\).
       integer, intent(inout) :: iwp(*)
         !! Integer work space for matrix pivot information.
       integer, intent(inout) :: ierr_pjac
         !! Error flag, `> 0` if \(P\) is singular, and `0` otherwise.
-      real(rk), intent(inout) :: rpar(*)
+      real(dp), intent(inout) :: rpar(*)
         !! Real array used for communication between the calling program and external user
         !! routines.
       integer, intent(inout) :: ipar(*)
         !! Integer array used for communication between the calling program and external
         !! user routines. `ipar(1)` and `ipar(2)` must contain `ml` and `mu`, respectively.
 
-      real(rk) :: del, delinv, sqrt_uround
+      real(dp) :: del, delinv, sqrt_uround
       integer :: i, i1, i2, ii, ipsave, isave, j, k, lenp, mba, mband, meb1, meband, ml, &
                  msave, mu, n
 
@@ -191,31 +191,31 @@ contains
 
       integer, intent(in) :: neq
         !! Problem size.
-      real(rk), intent(in) :: t
+      real(dp), intent(in) :: t
         !! Current independent variable (not used).
-      real(rk), intent(in) :: y(*)
+      real(dp), intent(in) :: y(*)
         !! Current dependent variables (not used).
-      real(rk), intent(in) :: ydot(*)
+      real(dp), intent(in) :: ydot(*)
         !! Current derivatives of dependent variables (not used).
-      real(rk), intent(in) :: savr(*)
+      real(dp), intent(in) :: savr(*)
         !! Current residual evaluated at `(t, y, ydot)` (not used).
-      real(rk), intent(in) :: wk(*)
+      real(dp), intent(in) :: wk(*)
         !! Real work space available to this subroutine (not used).
-      real(rk), intent(in) :: cj
+      real(dp), intent(in) :: cj
         !! Scalar used in forming the system Jacobian (not used).
-      real(rk), intent(in) :: wght(*)
+      real(dp), intent(in) :: wght(*)
         !! Error weights for computing norms (not used).
-      real(rk), intent(inout) :: rwp(*)
+      real(dp), intent(inout) :: rwp(*)
         !! Real work array containing the LU decomposition of \(P\).
       integer, intent(inout) :: iwp(*)
         !! Integer array containing matrix pivot information.
-      real(rk), intent(inout) :: b(*)
+      real(dp), intent(inout) :: b(*)
         !! Right-hand side vector on input; solution on output.
-      real(rk), intent(in) :: epslin
+      real(dp), intent(in) :: epslin
         !! Tolerance for linear system (not used).
       integer, intent(inout) :: ierr
         !! Error flag.
-      real(rk), intent(inout) :: rpar(*)
+      real(dp), intent(inout) :: rpar(*)
         !! Real array used for communication between the calling program and user routines
         !! (not used).
       integer, intent(inout) :: ipar(*)

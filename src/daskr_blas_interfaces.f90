@@ -1,6 +1,6 @@
 module daskr_blas_interfaces
   !! Single and double precision interfaces for the BLAS procedures used by odrpack.
-   use daskr_kinds, only: sp, dp
+   use daskr_kinds, only: dp
    implicit none
 
    interface

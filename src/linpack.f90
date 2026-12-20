@@ -1,7 +1,7 @@
 module linpack
 !! Selected routines from LINPACK.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    implicit none
 
 contains
@@ -62,7 +62,7 @@ contains
 
       use daskr_blas_interfaces, only: idamax, daxpy, dscal
 
-      real(rk), intent(inout) :: abd(lda, n)
+      real(dp), intent(inout) :: abd(lda, n)
       integer, intent(in) :: lda
       integer, intent(in) :: n
       integer, intent(in) :: ml
@@ -82,7 +82,7 @@ contains
       integer :: lm
       integer :: m
       integer :: mm
-      real(rk) :: t
+      real(dp) :: t
 
       m = ml + mu + 1
       info = 0
@@ -236,13 +236,13 @@ contains
 
       use daskr_blas_interfaces, only: daxpy, ddot
 
-      real(rk), intent(in) :: abd(lda, n)
+      real(dp), intent(in) :: abd(lda, n)
       integer, intent(in) :: lda
       integer, intent(in) :: n
       integer, intent(in) :: ml
       integer, intent(in) :: mu
       integer, intent(in) :: ipvt(n)
-      real(rk), intent(inout) :: b(n)
+      real(dp), intent(inout) :: b(n)
       integer, intent(in) :: job
 
       integer :: k
@@ -251,7 +251,7 @@ contains
       integer :: lb
       integer :: lm
       integer :: m
-      real(rk) :: t
+      real(dp) :: t
 
       m = mu + ml + 1
       !
@@ -367,7 +367,7 @@ contains
 
       use daskr_blas_interfaces, only: idamax
 
-      real(rk), intent(inout) :: a(lda, n)
+      real(dp), intent(inout) :: a(lda, n)
       integer, intent(in) :: lda
       integer, intent(in) :: n
       integer, intent(out) :: ipvt(n)
@@ -376,7 +376,7 @@ contains
       integer :: j
       integer :: k
       integer :: l
-      real(rk) :: t
+      real(dp) :: t
       !
       !  Gaussian elimination with partial pivoting.
       !
@@ -484,16 +484,16 @@ contains
       !    0, solve A * X = B;
       !    nonzero, solve A' * X = B.
 
-      real(rk), intent(in) :: a(lda, n)
+      real(dp), intent(in) :: a(lda, n)
       integer, intent(in) :: lda
       integer, intent(in) :: n
       integer, intent(in) :: ipvt(n)
-      real(rk), intent(inout) :: b(n)
+      real(dp), intent(inout) :: b(n)
       integer, intent(in) :: job
 
       integer :: k
       integer :: l
-      real(rk) :: t
+      real(dp) :: t
       !
       !  Solve A * X = B.
       !

@@ -88,7 +88,7 @@ module daskr_ilupre
 !!
 !! The program [[example_heatilu]] demonstrates the use of this preconditioner.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    use daskr, only: res_t
    implicit none
    private
@@ -108,7 +108,7 @@ contains
          !! Current length of `rwp`.
       integer, intent(in) :: liwp
          !! Current length of `iwp`.
-      real(rk), intent(in) :: rpar(*)
+      real(dp), intent(in) :: rpar(*)
          !! User real workspace.
       integer, intent(in) :: ipar(*)
          !! User integer workspace.
@@ -133,7 +133,7 @@ contains
       integer :: ireorder ! =1 causes row and column reordering of JAC.
       integer :: jacout   ! =1 causes the Jacobian matrix and SAVR to be written to a file and then exit with ierr = 1 to signal a stop to daskr.
       integer :: jscalcol ! =1 causes the columns of the Jacobian matrix to be scaled by EWT-inverse
-      real(rk)  :: tolilut, permtol
+      real(dp)  :: tolilut, permtol
 
       ! Load values from IPAR and RPAR. Check for illegal values.
       lbw = ipar(1)        ! LBW must be > 0
@@ -288,29 +288,29 @@ contains
          !! Error flag set by `res`.
       integer, intent(in) :: neq
          !! Problem size.
-      real(rk), intent(in) :: t
+      real(dp), intent(in) :: t
          !! Current independent variable.
-      real(rk), intent(inout) :: y(neq)
+      real(dp), intent(inout) :: y(neq)
          !! Current dependent variables.
-      real(rk), intent(inout) :: ydot(neq)
+      real(dp), intent(inout) :: ydot(neq)
          !! Current derivatives of dependent variables.
-      real(rk), intent(in) :: rewt(neq)
+      real(dp), intent(in) :: rewt(neq)
          !! Reciprocal error weights for scaling `y` and `ydot`.
-      real(rk), intent(inout) :: savr(neq)
+      real(dp), intent(inout) :: savr(neq)
          !! Current residual evaluated at `(t, y, ydot)`.
-      real(rk), intent(inout) :: wk(neq)
+      real(dp), intent(inout) :: wk(neq)
          !! Real work space available to this subroutine.
-      real(rk), intent(in) :: h
+      real(dp), intent(in) :: h
          !! Current step size.
-      real(rk), intent(in) :: cj
+      real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(rk), intent(inout) :: rwp(*)
+      real(dp), intent(inout) :: rwp(*)
          !! Matrix elements of ILU.
       integer, intent(inout) :: iwp(*)
          !! Array indices for elements of ILU.
       integer, intent(inout) :: ierr_pjac
          !! Error flag (0 means success, else failure).
-      real(rk), intent(inout) :: rpar(*)
+      real(dp), intent(inout) :: rpar(*)
          !! Real array used for communication between the calling program and user routines.
       integer, intent(inout) :: ipar(*)
          !! Integer array used for communication between the calling program and user routines.
@@ -318,7 +318,7 @@ contains
       external ::  xerrwd !@todo: replace by module
 
       character(len=8), parameter :: PMETH(4) = [character(len=8) :: 'ILUT', 'ILUTP', 'ILU0', 'MILU0']
-      real(rk) :: tolilut, permtol, sqrtn
+      real(dp) :: tolilut, permtol, sqrtn
       integer :: i, lbw, ubw, lenplumx, ljac, ljaci, ljacj, liperm, lrownrms, lrwk1, &
                  liwk1, ifmt, lenpfac, lenplufac, lfililut, ipremeth, neqp1, nnzmx, lplu, &
                  lju, ljlu, lperm, lqperm, llevels, lmask
@@ -480,31 +480,31 @@ contains
 
       integer, intent(in) :: neq
          !! Problem size.
-      real(rk), intent(in) :: t
+      real(dp), intent(in) :: t
          !! Current independent variable (not used).
-      real(rk), intent(in) :: y(*)
+      real(dp), intent(in) :: y(*)
          !! Current dependent variables (not used).
-      real(rk), intent(in) :: ydot(*)
+      real(dp), intent(in) :: ydot(*)
          !! Current derivatives of dependent variables (not used).
-      real(rk), intent(in) :: r0(*)
+      real(dp), intent(in) :: r0(*)
          !! Current residual evaluated at `(t, y, ydot)` (not used).
-      real(rk), intent(in) :: wk(*)
+      real(dp), intent(in) :: wk(*)
          !! Real work space available to this subroutine.
-      real(rk), intent(in) :: cj
+      real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(rk), intent(in) :: wght(*)
+      real(dp), intent(in) :: wght(*)
          !! Error weights for computing norms.
-      real(rk), intent(inout) :: rwp(*)
+      real(dp), intent(inout) :: rwp(*)
          !! Matrix elements of ILU.
       integer, intent(inout) :: iwp(*)
          !! Array indices for elements of ILU
-      real(rk), intent(inout) :: b(*)
+      real(dp), intent(inout) :: b(*)
          !! Right-hand side vector on input; solution on output.
-      real(rk), intent(in) :: epslin
+      real(dp), intent(in) :: epslin
          !! Tolerance for linear system (not used).
       integer, intent(inout) :: ierr
          !! Error flag (not used).
-      real(rk), intent(inout) :: rpar(*)
+      real(dp), intent(inout) :: rpar(*)
          !! Real array used for communication between the calling program and user routines
          !! (not used).
       integer, intent(inout) :: ipar(*)
@@ -565,37 +565,37 @@ contains
 
       integer, intent(in) :: neq
          !! Problem size.
-      real(rk), intent(in) :: t
+      real(dp), intent(in) :: t
          !! Current independent variable.
-      real(rk), intent(inout) :: y(neq)
+      real(dp), intent(inout) :: y(neq)
          !! Current dependent variables.
-      real(rk), intent(inout) :: ydot(neq)
+      real(dp), intent(inout) :: ydot(neq)
          !! Current derivatives of dependent variables.
-      real(rk), intent(in) :: r0(neq)
+      real(dp), intent(in) :: r0(neq)
          !! Current residual evaluated at `(t, y, ydot)`.
       integer, intent(in) :: ml
          !! Lower bandwidth.
       integer, intent(in) :: mu
          !! Upper bandwidth.
-      real(rk), intent(inout) :: r1(neq)
+      real(dp), intent(inout) :: r1(neq)
          !! Real work space available to this subroutine.
-      real(rk), intent(in) :: rewt(neq)
+      real(dp), intent(in) :: rewt(neq)
          !! Reciprocal error weights for scaling `y` and `ydot`.
       procedure(res_t) :: res
          !! User-defined residuals routine.
-      real(rk), intent(in) ::  h
+      real(dp), intent(in) ::  h
          !! Current step size.
-      real(rk), intent(in) :: cj
+      real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
       integer, intent(in) :: nnzmx
          !! Maximum number of nonzeros in Jacobian.
-      real(rk), intent(out) :: jac(nnzmx)
+      real(dp), intent(out) :: jac(nnzmx)
          !! Nonzero Jacobian elements.
       integer, intent(out) :: ja(nnzmx)
          !! Column indices of nonzero Jacobian elements.
       integer, intent(out) :: ia(neq + 1)
          !! Pointers to beginning of each row in `jac` and `ja`.
-      real(rk), intent(inout) :: rcoo(nnzmx)
+      real(dp), intent(inout) :: rcoo(nnzmx)
          !! Nonzero Jacobian elements.
       integer, intent(out) :: jcoo(nnzmx)
          !! Column indices of nonzero Jacobian elements.
@@ -603,7 +603,7 @@ contains
          !! Row indices of nonzero Jacobian elements.
       integer, intent(inout) :: ipar(*)
          !! User integer workspace.
-      real(rk), intent(inout) :: rpar(*)
+      real(dp), intent(inout) :: rpar(*)
          !! User real workspace.
       integer, intent(out) :: ierr_res
          !! Error flag for `res` routine.
@@ -615,7 +615,7 @@ contains
       external :: xerrwd ! @todo: replace by module
 
       integer :: nnz, i, i1, i2, j, jj, mba, meband, meb1, mband
-      real(rk) :: jacelem, sqrt_uround, del, delinv
+      real(dp) :: jacelem, sqrt_uround, del, delinv
       character(len=80) :: msg
 
       ! Set band parameters.
@@ -704,7 +704,7 @@ contains
          !! Problem size.
       integer, intent(in) :: nnzmx
          !! Maximum number of nonzeros in Jacobian.
-      real(rk), intent(in) :: jac(nnzmx)
+      real(dp), intent(in) :: jac(nnzmx)
          !! Nonzero Jacobian elements.
       integer, intent(in) :: ja(nnzmx)
          !! Column indices of nonzero Jacobian elements.
@@ -712,21 +712,21 @@ contains
          !! Pointers to beginning of each row in `jac` and `ja`.
       integer, intent(out) :: ju(neq)
          !! Pointer to beginning of each row of U in matrix `plu` and `jlu`.
-      real(rk), intent(out) :: plu(lenplumx)
+      real(dp), intent(out) :: plu(lenplumx)
          !! Matrix elements of ILU.
       integer, intent(out) :: jlu(lenplumx)
          !! Sizes and array indices for elements of ILU.
-      real(rk), intent(inout) :: rwk1(neq)
+      real(dp), intent(inout) :: rwk1(neq)
          !! Real work space.
       integer, intent(inout) :: iwk1(2*neq)
          !! Integer work space.
       integer, intent(in) :: lenplumx
          !! Length of `plu` and `jlu` arrays.
-      real(rk), intent(in) :: tolilut
+      real(dp), intent(in) :: tolilut
          !! Tolerance for ILU decomposition.
       integer, intent(in) :: lfililut
          !! @todo: find description
-      real(rk), intent(in) :: permtol
+      real(dp), intent(in) :: permtol
          !! Tolerance for permutation.
       character(len=8), intent(in) :: premeth
          !! Preconditioner method.
@@ -804,13 +804,13 @@ contains
          !! Problem size.
       integer, intent(in) :: nnzmx
          !! Maximum number of nonzeroes in Jacobian.
-      real(rk), intent(in) :: jac(nnzmx)
+      real(dp), intent(in) :: jac(nnzmx)
          !! Nonzero Jacobian elements.
       integer, intent(in) :: ja(nnzmx)
          !! Column indices of nonzero Jacobian elements.
       integer, intent(in) :: ia(neq + 1)
          !! Indices of 1st nonzero element in each row.
-      real(rk), intent(inout) :: awk(nnzmx)
+      real(dp), intent(inout) :: awk(nnzmx)
          !! Work array.
       integer, intent(inout) :: jwk(nnzmx)
          !! Work array.

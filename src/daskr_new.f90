@@ -4,70 +4,70 @@
 
 module daskr
 
-   use daskr_kinds, only: rk
+   use daskr_kinds, only: dp
    implicit none
 
    abstract interface
       subroutine res_t(t, y, ydot, cj, delta, ires, rpar, ipar)
-         import :: rk
-         real(rk), intent(in) :: t
-         real(rk), intent(in) :: y(*)
-         real(rk), intent(in) :: ydot(*)
-         real(rk), intent(in) :: cj
-         real(rk), intent(out) :: delta(*)
+         import :: dp
+         real(dp), intent(in) :: t
+         real(dp), intent(in) :: y(*)
+         real(dp), intent(in) :: ydot(*)
+         real(dp), intent(in) :: cj
+         real(dp), intent(out) :: delta(*)
          integer, intent(inout) :: ires
-         real(rk), intent(inout) :: rpar(*)
+         real(dp), intent(inout) :: rpar(*)
          integer, intent(inout) :: ipar(*)
       end subroutine res_t
 
       subroutine jac_t(t, y, ydot, pd, cj, rpar, ipar)
-         import :: rk
+         import :: dp
          procedure(res_t) :: res
-         real(rk), intent(in) :: t
-         real(rk), intent(in) :: y(*)
-         real(rk), intent(in) :: ydot(*)
-         real(rk), intent(out) :: pd(*)
-         real(rk), intent(in) :: cj
-         real(rk), intent(inout) :: rpar(*)
+         real(dp), intent(in) :: t
+         real(dp), intent(in) :: y(*)
+         real(dp), intent(in) :: ydot(*)
+         real(dp), intent(out) :: pd(*)
+         real(dp), intent(in) :: cj
+         real(dp), intent(inout) :: rpar(*)
          integer, intent(inout) :: ipar(*)
       end subroutine jac_t
 
       subroutine jack_t(res, ires, neq, t, y, ydot, rewt, savr, wk, h, cj, rwp, iwp, ierr, rpar, ipar)
-         import :: rk
+         import :: dp
          procedure(res_t) :: res
          integer, intent(out) :: ires
          integer, intent(in) :: neq
-         real(rk), intent(in) :: t
-         real(rk), intent(inout) :: y(*)
-         real(rk), intent(inout) :: ydot(*)
-         real(rk), intent(in) :: rewt(*)
-         real(rk), intent(inout) :: savr(*)
-         real(rk), intent(inout) :: wk(*) !(neq)
-         real(rk), intent(in) :: h
-         real(rk), intent(in) :: cj
-         real(rk), intent(inout) :: rwp(*)
+         real(dp), intent(in) :: t
+         real(dp), intent(inout) :: y(*)
+         real(dp), intent(inout) :: ydot(*)
+         real(dp), intent(in) :: rewt(*)
+         real(dp), intent(inout) :: savr(*)
+         real(dp), intent(inout) :: wk(*) !(neq)
+         real(dp), intent(in) :: h
+         real(dp), intent(in) :: cj
+         real(dp), intent(inout) :: rwp(*)
          integer, intent(inout) :: iwp(*)
          integer, intent(inout) :: ierr
-         real(rk), intent(inout) :: rpar(*)
+         real(dp), intent(inout) :: rpar(*)
          integer, intent(inout) :: ipar(*)
       end subroutine jack_t
 
       subroutine psol_t(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, ierr, rpar, ipar)
-         import :: rk
+         import :: dp
          integer, intent(in) :: neq
-         real(rk), intent(in) :: t
-         real(rk), intent(in) :: y(*)
-         real(rk), intent(in) :: ydot(*)
-         real(rk), intent(in) :: savr(*)
-         real(rk), intent(inout) :: wk(*)
-         real(rk), intent(in) :: cj
-         real(rk), intent(in) :: wght(*)
-         real(rk), intent(inout) :: rwp(*)
+         real(dp), intent(in) :: t
+         real(dp), intent(in) :: y(*)
+         real(dp), intent(in) :: ydot(*)
+         real(dp), intent(in) :: savr(*)
+         real(dp), intent(inout) :: wk(*)
+         real(dp), intent(in) :: cj
+         real(dp), intent(in) :: wght(*)
+         real(dp), intent(inout) :: rwp(*)
          integer, intent(inout) :: iwp(*)
-         real(rk), intent(inout) :: b(*)
-         real(rk), intent(in) :: epslin
+         real(dp), intent(inout) :: b(*)
+         real(dp), intent(in) :: epslin
          integer, intent(inout) :: ierr
-         real(rk), intent(inout) :: rpar(*)
+         real(dp), intent(inout) :: rpar(*)
          integer, intent(inout) :: ipar(*)
       end subroutine psol_t
    end interface
@@ -160,15 +160,15 @@ subroutine ddstp( &
 !! difference, fixed leading coefficient forms of backward differentiation formulas.
 !! The code adjusts the stepsize and order to control the local error per step.
 
-   use daskr_kinds, only: rk, zero, one, two
+   use daskr_kinds, only: dp, zero, one, two
    use daskr
    implicit none
 
-   real(rk), intent(inout) :: t
+   real(dp), intent(inout) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! Solution vector.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! Derivative of solution vector after successful step.
    integer, intent(in) :: neq
       !! Problem size.
@@ -178,64 +178,64 @@ subroutine ddstp( &
       !! User-defined Jacobian routine.
    procedure(psol_t) :: psol
       !! User-defined preconditioner routine.
-   real(rk), intent(inout) :: h
+   real(dp), intent(inout) :: h
       !! Step size.
-   real(rk), intent(inout) :: wt(neq)
+   real(dp), intent(inout) :: wt(neq)
       !! Weights for error control.
-   real(rk), intent(inout) :: vt(neq)
+   real(dp), intent(inout) :: vt(neq)
       !! Masked weights for error control.
    integer, intent(inout) :: jstart ! @todo: ? convert to logical
       !! Flag indicating whether this is the first call to this routine.
       !! If `jstart = 0`, then this is the first call, otherwise it is not.
    integer, intent(out) :: idid
       !! Completion flag.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
-   real(rk), intent(inout) :: phi(neq, *)
+   real(dp), intent(inout) :: phi(neq, *)
       !! Array of divided differences used by the Newton iteration.
-   real(rk), intent(out) :: savr(neq)
+   real(dp), intent(out) :: savr(neq)
       !! Real work array.
-   real(rk), intent(inout) :: delta(neq)
+   real(dp), intent(inout) :: delta(neq)
       !! Real work array.
-   real(rk), intent(out) :: e(neq)
+   real(dp), intent(out) :: e(neq)
       !! Error accumulation vector.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(out) :: alpha(*)
+   real(dp), intent(out) :: alpha(*)
       !! ??
-   real(rk), intent(out) :: beta(*)
+   real(dp), intent(out) :: beta(*)
       !! ??
-   real(rk), intent(out) :: gama(*)
+   real(dp), intent(out) :: gama(*)
       !! ??
-   real(rk), intent(inout) :: psi(*)
+   real(dp), intent(inout) :: psi(*)
       !! ??
-   real(rk), intent(out) :: sigma(*)
+   real(dp), intent(out) :: sigma(*)
       !! ??
-   real(rk), intent(inout) :: cj
+   real(dp), intent(inout) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(out) :: cjold
+   real(dp), intent(out) :: cjold
       !! Value of `cj` as of the last call to [[ditmd]]. Accounts for changes in `cj`
       !! needed to decide whether to call [[ditmd]].
-   real(rk), intent(out) :: hold
+   real(dp), intent(out) :: hold
       !! ??
-   real(rk), intent(out) :: s
+   real(dp), intent(out) :: s
       !! Convergence factor for the Newton iteration.
-   real(rk), intent(in) :: hmin
+   real(dp), intent(in) :: hmin
       !! ??
-   real(rk), intent(in) :: uround
+   real(dp), intent(in) :: uround
       !! Unit roundoff.
-   real(rk), intent(in) :: epli ! @note: not the same as 'epslin'!
+   real(dp), intent(in) :: epli ! @note: not the same as 'epslin'!
       !! Convergence test constant for the iterative solution of linear systems. See
       !! [[daskr]] for details.
-   real(rk), intent(in) :: sqrtn
+   real(dp), intent(in) :: sqrtn
       !! Square root of `neq`.
-   real(rk), intent(in) :: rsqrtn
+   real(dp), intent(in) :: rsqrtn
       !! Reciprocal of square root of `neq`.
-   real(rk), intent(in) :: epscon
+   real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
    integer, intent(inout) :: iphase
       !! ??
@@ -257,9 +257,9 @@ subroutine ddstp( &
       !! ??
 
    integer :: i, iernls, j, j1, kdiff, km1, knew, kp1, kp2, ncf, nef, nsp1
-   real(rk) :: alpha0, alphas, cjlast, ck, enorm, erk, erkm1, erkm2, erkp1, err, est, hnew, &
+   real(dp) :: alpha0, alphas, cjlast, ck, enorm, erk, erkm1, erkm2, erkp1, err, est, hnew, &
                r, temp1, temp2, terk, terkm1, terkm2, terkp1, told
-   real(rk), external :: ddwnrm ! @todo: remove this once inside module
+   real(dp), external :: ddwnrm ! @todo: remove this once inside module
 
    ! BLOCK 1.
    ! Initialize. On the first call, set the order to 1 and initialize other variables.
@@ -439,15 +439,15 @@ subroutine ddstp( &
       ! Determine the appropriate stepsize for the next step.
 550   continue
       hnew = h
-      temp2 = real(k + 1, rk)
-      r = (2*est + 1e-4_rk)**(-1/temp2)
+      temp2 = real(k + 1, dp)
+      r = (2*est + 1e-4_dp)**(-1/temp2)
       if (r < two) goto 555
       hnew = 2*h
       goto 560
 
 555   continue
       if (r > one) goto 560
-      r = max(0.5_rk, min(0.9_rk, r))
+      r = max(0.5_dp, min(0.9_dp, r))
       hnew = h*r
 
 560   continue
@@ -496,7 +496,7 @@ subroutine ddstp( &
       ! and try again, unless too many failures have occurred.
       if (iernls < 0) goto 675
       ncf = ncf + 1
-      r = 0.25_rk
+      r = 0.25_dp
       h = h*r
       if (ncf < 10 .and. abs(h) >= hmin) goto 690
       if (idid == 1) idid = -7
@@ -513,9 +513,9 @@ subroutine ddstp( &
       ! On first error test failure, keep current order or lower order by one.
       ! Compute new stepsize based on differences of the solution.
       k = knew
-      temp2 = real(k + 1, rk)
-      r = 0.9_rk*(2*est + 1e-4_rk)**(-1/temp2)
-      r = max(0.25_rk, min(0.9_rk, r))
+      temp2 = real(k + 1, dp)
+      r = 0.9_dp*(2*est + 1e-4_dp)**(-1/temp2)
+      r = max(0.25_dp, min(0.9_dp, r))
       h = h*r
       if (abs(h) >= hmin) goto 690
       idid = -6
@@ -526,7 +526,7 @@ subroutine ddstp( &
 665   continue
       if (nef > 2) goto 670
       k = knew
-      r = 0.25_rk
+      r = 0.25_dp
       h = r*h
       if (abs(h) >= hmin) goto 690
       idid = -6
@@ -536,7 +536,7 @@ subroutine ddstp( &
       ! and reduce the stepsize by a factor of one quarter.
 670   continue
       k = 1
-      r = 0.25_rk
+      r = 0.25_dp
       h = r*h
       if (abs(h) >= hmin) goto 690
       idid = -6
@@ -572,20 +572,20 @@ subroutine dcnstr(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
 !! and this value is given to the linesearch routine to calculate a new approximate
 !! solution `ynew`.
 
-   use daskr_kinds, only: rk, zero
+   use daskr_kinds, only: dp, zero
    implicit none
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(in) :: y(neq)
+   real(dp), intent(in) :: y(neq)
       !! Current approximate solution vector.
-   real(rk), intent(in) :: ynew(neq)
+   real(dp), intent(in) :: ynew(neq)
       !! New approximate solution vector.
    integer, intent(in) :: icnstr(neq)
       !! Flags for checking constraints. See [[dcnst0]] for details.
-   real(rk), intent(in) :: rlx
+   real(dp), intent(in) :: rlx
       !! Factor for restricting the update size for `icnstr = 2` or `icnstr = -2`.
-   real(rk), intent(inout) :: tau
+   real(dp), intent(inout) :: tau
       !! On entry, the current step length for the linesearch. On return, the
       !! adjusted step length if a constraint violation occurred.
    integer, intent(out) :: iret
@@ -595,9 +595,9 @@ subroutine dcnstr(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
    integer, intent(out) :: ivar
       !! Index of variable causing the constraint to be violated.
 
-   real(rk), parameter :: fac = 0.6_rk, fac2 = 0.9_rk
+   real(dp), parameter :: fac = 0.6_dp, fac2 = 0.9_dp
 
-   real(rk) :: rdy, rdymx
+   real(dp) :: rdy, rdymx
    integer :: i
 
    ! Check constraints for proposed new step YNEW.  If a constraint has been violated,
@@ -663,12 +663,12 @@ end subroutine dcnstr
 subroutine dcnst0(neq, y, icnstr, iret)
 !! This routine checks for constraint violations in the initial approximate solution `y`.
 
-   use daskr_kinds, only: rk, zero
+   use daskr_kinds, only: dp, zero
    implicit none
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(in) :: y(neq)
+   real(dp), intent(in) :: y(neq)
       !! Initial approximate solution.
    integer, intent(in) :: icnstr(neq)
       !! Array indicating which variables are constrained and how. For any element of
@@ -719,7 +719,7 @@ pure subroutine ddawts(neq, iwt, rtol, atol, y, wt, rpar, ipar)
 !!```
 !! where `rtol` and `atol` are scalars if `iwt = 0`, and vectors if `iwt = 1`.
 
-   use daskr_kinds, only: rk
+   use daskr_kinds, only: dp
 
    integer, intent(in) :: neq
       !! Problem size.
@@ -727,15 +727,15 @@ pure subroutine ddawts(neq, iwt, rtol, atol, y, wt, rpar, ipar)
       !! Flag indicating whether `rtol` and `atol` are scalars or vectors.
       !! If `iwt = 0`, then `rtol` and `atol` are scalars.
       !! If `iwt = 1`, then `rtol` and `atol` are vectors.
-   real(rk), intent(in) :: rtol(*)
+   real(dp), intent(in) :: rtol(*)
       !! Relative error tolerance.
-   real(rk), intent(in) :: atol(*)
+   real(dp), intent(in) :: atol(*)
       !! Absolute error tolerance.
-   real(rk), intent(in) :: y(neq)
+   real(dp), intent(in) :: y(neq)
       !! Solution vector.
-   real(rk), intent(out) :: wt(neq)
+   real(dp), intent(out) :: wt(neq)
       !! Error weight vector.
-   real(rk), intent(in) :: rpar(*)
+   real(dp), intent(in) :: rpar(*)
       !! User real workspace.
    integer, intent(in) :: ipar(*)
       !! User integer workspace.
@@ -753,12 +753,12 @@ pure subroutine dinvwt(neq, wt, ierr)
 !! or equal to 0, and if none are found, it inverts `wt` in place. This replaces
 !! division operations with multiplications in all norm evaluations.
 
-   use daskr_kinds, only: rk, zero
+   use daskr_kinds, only: dp, zero
    implicit none
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(inout) :: wt(neq)
+   real(dp), intent(inout) :: wt(neq)
       !! Weights for error control.
    integer, intent(out) :: ierr
       !! Completion flag.
@@ -785,28 +785,28 @@ pure subroutine ddatrp(t, tout, yout, ydotout, neq, kold, phi, psi)
 !! one of these polynomials, and its derivative, there. Information defining the
 !! polynomial is passed from the caller.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    implicit none
 
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Current value of the independent variable.
-   real(rk), intent(in) :: tout
+   real(dp), intent(in) :: tout
       !! Value of the independent variable at which the solution is desired.
-   real(rk), intent(out) :: yout(neq)
+   real(dp), intent(out) :: yout(neq)
       !! Interpolated approximation to `y` at `tout`.
-   real(rk), intent(out) :: ydotout(neq)
+   real(dp), intent(out) :: ydotout(neq)
       !! Interpolated approximation to `ydot` at `tout`.
    integer, intent(in) :: neq
       !! Problem size.
    integer, intent(in) :: kold
       !! Order used on last successful step.
-   real(rk), intent(in) :: phi(neq, kold + 1)
+   real(dp), intent(in) :: phi(neq, kold + 1)
       !! Array of scaled divided differences of `y`.
-   real(rk), intent(in) :: psi(kold + 1)
+   real(dp), intent(in) :: psi(kold + 1)
       !! Array of past stepsize history.
 
    integer :: j
-   real(rk) :: c, d, gama, dt
+   real(dp) :: c, d, gama, dt
 
    dt = tout - t
    yout = phi(:, 1)
@@ -825,28 +825,28 @@ pure subroutine ddatrp(t, tout, yout, ydotout, neq, kold, phi, psi)
 
 end subroutine ddatrp
 
-real(rk) pure function ddwnrm(neq, v, rwt, rpar, ipar)
+real(dp) pure function ddwnrm(neq, v, rwt, rpar, ipar)
 !! This function computes the weighted root-mean-square norm of the vector `v` with
 !! reciprocal weights `rwt`:
 !!
 !! $$ \sqrt{ \frac{1}{N} \sum_{i=1}^N \left( v_i \cdot w_i \right)^2 } $$
 
-   use daskr_kinds, only: rk, zero
+   use daskr_kinds, only: dp, zero
    implicit none
 
    integer, intent(in) :: neq
       !! Vector length.
-   real(rk), intent(in) :: v(neq)
+   real(dp), intent(in) :: v(neq)
       !! Vector.
-   real(rk), intent(in) :: rwt(neq)
+   real(dp), intent(in) :: rwt(neq)
       !! Reciprocal weights.
-   real(rk), intent(in) :: rpar(*)
+   real(dp), intent(in) :: rpar(*)
       !! User real workspace.
    integer, intent(in) :: ipar(*)
       !! User integer workspace.
 
    integer :: i
-   real(rk) :: accum, vmax
+   real(dp) :: accum, vmax
 
    ddwnrm = zero
    vmax = zero
@@ -881,15 +881,15 @@ subroutine ddasid( &
 !! All arguments with "dum" in their names are dummy arguments which are not used in
 !! this routine.
 
-   use daskr_kinds, only: rk
+   use daskr_kinds, only: dp
    use daskr
    implicit none
 
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! Solution vector.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! Derivative of solution vector.
    integer, intent(in) :: neq
       !! Problem size.
@@ -903,49 +903,49 @@ subroutine ddasid( &
       !! User-defined Jacobian routine.
    procedure(psol_t) :: dum1
       !! Dummy argument.
-   real(rk), intent(in) :: h
+   real(dp), intent(in) :: h
       !! Scaling factor for this initial condition calculation.
-   real(rk), intent(in) :: tscale ! @todo: what is "t"?
+   real(dp), intent(in) :: tscale ! @todo: what is "t"?
       !! Scale factor in `t`; used for stopping tests if nonzero.
-   real(rk), intent(inout) :: wt(neq)
+   real(dp), intent(inout) :: wt(neq)
       !! Weights for error criterion.
    integer, intent(inout) :: dum2
       !! Dummy argument.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
-   real(rk), intent(out) :: dum3(neq)
+   real(dp), intent(out) :: dum3(neq)
       !! Dummy argument.
-   real(rk), intent(inout) :: delta(neq)
+   real(dp), intent(inout) :: delta(neq)
       !! Real work array.
-   real(rk), intent(out) :: r(neq)
+   real(dp), intent(out) :: r(neq)
       !! Real work array.
-   real(rk), intent(out) :: y0(neq)
+   real(dp), intent(out) :: y0(neq)
       !! Real work array.
-   real(rk), intent(out) :: ydot0(neq)
+   real(dp), intent(out) :: ydot0(neq)
       !! Real work array.
-   real(rk), intent(inout) :: dum4(neq)
+   real(dp), intent(inout) :: dum4(neq)
       !! Dummy argument.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: uround ! @todo: used?
+   real(dp), intent(in) :: uround ! @todo: used?
       !! Unit roundoff.
-   real(rk), intent(in) :: dum5
+   real(dp), intent(in) :: dum5
       !! Dummy argument.
-   real(rk), intent(in) :: dum6
+   real(dp), intent(in) :: dum6
       !! Dummy argument.
-   real(rk), intent(in) :: dum7
+   real(dp), intent(in) :: dum7
       !! Dummy argument.
-   real(rk), intent(in) :: epscon
+   real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
-   real(rk), intent(in) :: ratemax
+   real(dp), intent(in) :: ratemax
       !! Maximum convergence rate for which Newton iteration is considered converging.
-   real(rk), intent(in) :: stptol
+   real(dp), intent(in) :: stptol
       !! Tolerance used in calculating the minimum lambda (`rl`) value allowed.
    integer, intent(in) :: dum8
       !! Dummy argument.
@@ -1051,15 +1051,15 @@ subroutine dnsid( &
 !! for the unknown parts of \(y\) and \(\dot{y}\) in the initial conditions. The method
 !! used is a modified Newton scheme.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    use daskr
    implicit none
 
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! Solution vector.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! Derivative of solution vector.
    integer, intent(in) :: neq
       !! Problem size.
@@ -1069,35 +1069,35 @@ subroutine dnsid( &
       !! Array indicating which variables are differential and which are algebraic.
    procedure(res_t) :: res
       !! User-defined residuals routine.
-   real(rk), intent(inout) :: wt(neq)
+   real(dp), intent(inout) :: wt(neq)
       !! Weights for error criterion.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
-   real(rk), intent(inout) :: delta(neq)
+   real(dp), intent(inout) :: delta(neq)
       !! Residual vector on entry, and real workspace.
-   real(rk), intent(out) :: r(neq)
+   real(dp), intent(out) :: r(neq)
       !! Real work array.
-   real(rk), intent(out) :: y0(neq)
+   real(dp), intent(out) :: y0(neq)
       !! Real work array.
-   real(rk), intent(out) :: ydot0(neq)
+   real(dp), intent(out) :: ydot0(neq)
       !! Real work array.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: tscale ! @todo: what is "t"?
+   real(dp), intent(in) :: tscale ! @todo: what is "t"?
       !! Scale factor in `t`; used for stopping tests if nonzero.
-   real(rk), intent(in) :: epscon
+   real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
-   real(rk), intent(in) :: ratemax
+   real(dp), intent(in) :: ratemax
       !! Maximum convergence rate for which Newton iteration is considered converging.
    integer, intent(in) :: maxit
       !! Maximum number of Newton iterations allowed.
-   real(rk), intent(in) :: stptol
+   real(dp), intent(in) :: stptol
       !! Tolerance used in calculating the minimum lambda (`rl`) value allowed.
    integer, intent(in) :: icnflg
       !! Constraint flag. If nonzero, then constraint violations in the proposed new
@@ -1114,13 +1114,13 @@ subroutine dnsid( &
       !! `-1`: unrecoverable error inside Newton iteration.
 
    integer :: ires, iret, lsoff, m
-   real(rk) :: deltanorm, fnorm, oldfnorm, rate, rlx
-   real(rk), external :: ddwnrm
+   real(dp) :: deltanorm, fnorm, oldfnorm, rate, rlx
+   real(dp), external :: ddwnrm
 
    ! Initializations.
    lsoff = iwm(iwloc_lsoff)
    rate = one
-   rlx = 0.4_rk
+   rlx = 0.4_dp
    iernew = 0
 
    ! Compute a new step vector DELTA by back-substitution.
@@ -1198,34 +1198,34 @@ subroutine dlinsd( &
 !! where the norm is the weighted root mean square vector norm, \(G\) is the DAE system
 !! residual function, and \(J\) is the system iteration matrix (Jacobian).
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    use daskr
    implicit none
    external :: xerrwd
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! On entry, the current solution vector. On return, the new solution vector.
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! On entry, the current derivative vector. On return, the new derivative vector.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: tscale ! @todo: what is "t"?
+   real(dp), intent(in) :: tscale ! @todo: what is "t"?
       !! Scale factor in `t`; used for stopping tests if nonzero.
-   real(rk), intent(inout) :: p(neq)
+   real(dp), intent(inout) :: p(neq)
       !! Approximate Newton step used in backtracking.
-   real(rk), intent(inout) :: pnorm
+   real(dp), intent(inout) :: pnorm
       !! Weighted root mean square norm of `p`.
-   real(rk), intent(inout) :: wt(neq)
+   real(dp), intent(inout) :: wt(neq)
       !! Scaling factors.
    integer, intent(in) :: lsoff ! @todo: convert to logical
       !! Flag showing whether the linesearch algorithm is to be invoked.
       !! `0`: do the linesearch.
       !! `1`: turn off linesearch.
-   real(rk), intent(in) :: stptol
+   real(dp), intent(in) :: stptol
       !! Tolerance used in calculating the minimum lambda (`rl`) value allowed.
    integer, intent(out) :: iret
       !! Return flag.
@@ -1237,21 +1237,21 @@ subroutine dlinsd( &
       !! User-defined residuals routine.
    integer, intent(out) :: ires
       !! Error flag from `res`.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(inout) :: fnorm
+   real(dp), intent(inout) :: fnorm
       !! Value of \( \sqrt{2f} \) for the current \( (y,\dot{y}) \) on input and output.
    integer, intent(in) :: icopt
       !! Initial condition flag.
    integer, intent(in) :: idy(neq)
       !! Array indicating which variables are differential and which are algebraic.
-   real(rk), intent(out) :: r(neq)
+   real(dp), intent(out) :: r(neq)
       !! Scaled residual vector \(J^{-1} G(t,y,\dot{y})\).
-   real(rk), intent(out) :: ynew(neq)
+   real(dp), intent(out) :: ynew(neq)
       !! New solution vector.
-   real(rk), intent(out) :: ydotnew(neq)
+   real(dp), intent(out) :: ydotnew(neq)
       !! New derivative of solution vector.
    integer, intent(in) :: icnflg
       !! Constraint flag. If nonzero, then constraint violations in the proposed new
@@ -1259,16 +1259,16 @@ subroutine dlinsd( &
       !! adjusted accordingly.
    integer, intent(out) :: icnstr(neq)
       !! Flags for checking constraints.
-   real(rk), intent(in) :: rlx
+   real(dp), intent(in) :: rlx
       !! Factor for restricting update size in [[dcnstr]].
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
 
-   real(rk), parameter :: alpha = 1e-4_rk
+   real(dp), parameter :: alpha = 1e-4_dp
    integer :: ivar, kprint
-   real(rk) :: f1norm, f1normp, fnormp, ratio, ratio1, rl, rlmin, slpi, tau
+   real(dp) :: f1norm, f1normp, fnormp, ratio, ratio1, rl, rlmin, slpi, tau
    character(len=80) :: msg
 
    kprint = iwm(iwloc_kprint)
@@ -1375,42 +1375,42 @@ subroutine dfnrmd( &
 !!
 !! where \(J\) is the Jacobian matrix and \(G\) is the DAE equation vector.
 
-   use daskr_kinds, only: rk, zero
+   use daskr_kinds, only: dp, zero
    use daskr
    implicit none
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(in) :: y(neq)
+   real(dp), intent(in) :: y(neq)
       !! Solution vector.
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(in) :: ydot(neq)
+   real(dp), intent(in) :: ydot(neq)
       !! Derivative of solution vector.
-   real(rk), intent(out) :: r(neq)
+   real(dp), intent(out) :: r(neq)
       !! Result vector.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: tscale ! @todo: what is "t?
+   real(dp), intent(in) :: tscale ! @todo: what is "t?
       !! Scale factor in `t`; used for stopping tests if nonzero.
-   real(rk), intent(inout) :: wt(neq)
+   real(dp), intent(inout) :: wt(neq)
       !! Scaling factors.
    procedure(res_t) :: res
       !! User-defined residuals routine.
    integer, intent(out) :: ires
       !! Error flag from `res`.
-   real(rk), intent(out) :: rnorm
+   real(dp), intent(out) :: rnorm
       !! Weighted root-mean-square norm of `r`.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
 
-   real(rk), external :: ddwnrm ! @todo: remove this once inside module
+   real(dp), external :: ddwnrm ! @todo: remove this once inside module
 
    ! Call RES routine.
    ires = 0
@@ -1440,15 +1440,15 @@ subroutine dnedd( &
 !! All arguments with "dum" in their names are dummy arguments which are not used in
 !! this routine.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    use daskr
    implicit none
 
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! Solution vector.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! Derivative of solution vector.
    integer, intent(in) :: neq
       !! Problem size.
@@ -1458,54 +1458,54 @@ subroutine dnedd( &
       !! User-defined Jacobian routine.
    procedure(psol_t) :: dum1
       !! Dummy argument.
-   real(rk), intent(in) :: h
+   real(dp), intent(in) :: h
       !! Step size.
-   real(rk), intent(inout) :: wt(neq) ! @todo: confusing notation: wt ?= ewt ?= whgt
+   real(dp), intent(inout) :: wt(neq) ! @todo: confusing notation: wt ?= ewt ?= whgt
       !! Weights for error control.
    integer, intent(in) :: jstart ! @todo: ? convert to logical
       !! Flag indicating whether this is the first call to this routine.
       !! If `jstart = 0`, then this is the first call, otherwise it is not.
    integer, intent(out) :: idid
       !! Completion flag.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
-   real(rk), intent(in) :: phi(neq, kp1)
+   real(dp), intent(in) :: phi(neq, kp1)
       !! Array of divided differences used by the Newton iteration.
-   real(rk), intent(in) :: gama(kp1)
+   real(dp), intent(in) :: gama(kp1)
       !! Array used to predict `y` and `ydot`.
-   real(rk), intent(in) :: dum2(neq)
+   real(dp), intent(in) :: dum2(neq)
       !! Saved residual vector.
-   real(rk), intent(inout) :: delta(neq)
+   real(dp), intent(inout) :: delta(neq)
       !! Real workspace.
-   real(rk), intent(out) :: e(neq)
+   real(dp), intent(out) :: e(neq)
       !! Error accumulation vector.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(out) :: cjold
+   real(dp), intent(out) :: cjold
       !! Value of `cj` as of the last call to [[dmatd]]. Accounts for changes in `cj`
       !! needed to decide whether to call [[dmatd]].
-   real(rk), intent(in) :: cjlast
+   real(dp), intent(in) :: cjlast
       !! Previous value of `cj`.
-   real(rk), intent(out) :: s
+   real(dp), intent(out) :: s
       !! Convergence factor for the Newton iteration. See [[dnsd]] and [[dnsk]] for
       !! details. On the first Newton iteration with an updated preconditioner, `s = 100`.
       !! The value of `s` is preserved from call to call so that the rate estimate from
       !! a previous step can be applied to the current step.
-   real(rk), intent(in) :: uround ! @todo: ? remove
+   real(dp), intent(in) :: uround ! @todo: ? remove
       !! Unit roundoff.
-   real(rk), intent(in) :: dum3
+   real(dp), intent(in) :: dum3
       !! Dummy argument.
-   real(rk), intent(in) :: dum4
+   real(dp), intent(in) :: dum4
       !! Dummy argument.
-   real(rk), intent(in) :: dum5
+   real(dp), intent(in) :: dum5
       !! Dummy argument.
-   real(rk), intent(in) :: epscon
+   real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
    integer, intent(out) :: jcalc
       !! Flag indicating whether the Jacobian matrix needs to be updated.
@@ -1532,10 +1532,10 @@ subroutine dnedd( &
       !! `-1`: unrecoverable error inside non-linear solver.
 
    integer, parameter :: muldel = 1, maxit = 4
-   real(rk), parameter :: xrate = 0.25_rk
+   real(dp), parameter :: xrate = 0.25_dp
    integer :: idum, ierj, iernew, iertyp, ires, j
-   real(rk) :: delnorm, pnorm, temp1, temp2, tolnew
-   real(rk), external :: ddwnrm ! @todo: remove this once inside module
+   real(dp) :: delnorm, pnorm, temp1, temp2, tolnew
+   real(dp), external :: ddwnrm ! @todo: remove this once inside module
 
    ! Verify that this is the correct subroutine.
    iertyp = 0
@@ -1557,7 +1557,7 @@ subroutine dnedd( &
    temp1 = (one - xrate)/(one + xrate)
    temp2 = 1/temp1
    if ((cj/cjold .lt. temp1) .or. (cj/cjold .gt. temp2)) jcalc = -1
-   if (cj .ne. cjlast) s = 1e2_rk
+   if (cj .ne. cjlast) s = 1e2_dp
 
    ! Entry point for updating the Jacobian with current stepsize.
 300 continue
@@ -1591,7 +1591,7 @@ subroutine dnedd( &
       jcalc = 0
       call dmatd(neq, t, y, ydot, delta, cj, h, ierj, wt, e, rwm, iwm, res, ires, uround, jac, rpar, ipar)
       cjold = cj
-      s = 1e2_rk
+      s = 1e2_dp
       if (ires .lt. 0) goto 380
       if (ierj .ne. 0) goto 380
    end if
@@ -1653,15 +1653,15 @@ subroutine dnsd( &
 !! All arguments with "dum" in their names are dummy arguments which are not used in
 !! this routine.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    use daskr
    implicit none
 
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! Solution vector.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! Derivative of solution vector.
    integer, intent(in) :: neq
       !! Problem size.
@@ -1669,38 +1669,38 @@ subroutine dnsd( &
       !! User-defined residuals routine.
    procedure(psol_t) :: dum1
       !! Dummy argument.
-   real(rk), intent(inout) :: wt(neq)
+   real(dp), intent(inout) :: wt(neq)
       !! Weights for error criterion.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
-   real(rk), intent(in) :: dum2(neq)
+   real(dp), intent(in) :: dum2(neq)
       !! Dummy argument.
-   real(rk), intent(inout) :: delta(neq)
+   real(dp), intent(inout) :: delta(neq)
       !! Real work array.
-   real(rk), intent(out) :: e(neq)
+   real(dp), intent(out) :: e(neq)
       !! Error accumulation vector.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: dum3
+   real(dp), intent(in) :: dum3
       !! Dummy argument.
-   real(rk), intent(in) :: dum4
+   real(dp), intent(in) :: dum4
       !! Dummy argument.
-   real(rk), intent(in) :: dum5
+   real(dp), intent(in) :: dum5
       !! Dummy argument.
-   real(rk), intent(in) :: epscon
+   real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
-   real(rk), intent(inout) :: s
+   real(dp), intent(inout) :: s
       !! Convergence factor for the Newton iteration. `s=rate/(1 - rate)`, where
       !! `rate` is the estimated rate of convergence of the Newton iteration.
-   real(rk), intent(in) :: confac
+   real(dp), intent(in) :: confac
       !! Residual scale factor to improve convergence.
-   real(rk), intent(in) :: tolnew
+   real(dp), intent(in) :: tolnew
       !! Tolerance on the norm of the Newton correction in the alternative Newton
       !! convergence test.
    integer, intent(in) :: muldel ! @todo: convert to logical
@@ -1720,8 +1720,8 @@ subroutine dnsd( &
       !! `-1`: unrecoverable error inside Newton iteration.
 
    integer :: m
-   real(rk) :: deltanorm, oldnorm, rate
-   real(rk), external :: ddwnrm ! @todo: remove this once inside module
+   real(dp) :: deltanorm, oldnorm, rate
+   real(dp), external :: ddwnrm ! @todo: remove this once inside module
    logical :: converged
 
    ! Initialize Newton counter M and accumulation vector E.
@@ -1758,7 +1758,7 @@ subroutine dnsd( &
          end if
       else
          rate = (deltanorm/oldnorm)**(one/m)
-         if (rate .gt. 0.9_rk) exit
+         if (rate .gt. 0.9_dp) exit
          s = rate/(1 - rate)
       end if
       if (s*deltanorm .le. epscon) then
@@ -1801,34 +1801,34 @@ subroutine dmatd( &
 !! Here \(J\) is computed by the user-supplied routine `jac` if `mtype` is 1 or 4, or
 !! by numerical difference quotients if `mtype` is 2 or 5.
 
-   use daskr_kinds, only: rk, zero
+   use daskr_kinds, only: dp, zero
    use daskr
    use linpack, only: dgefa, dgbfa
    implicit none
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! Solution vector.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! Derivative of solution vector.
-   real(rk), intent(inout) :: delta(neq)
+   real(dp), intent(inout) :: delta(neq)
       !! Residual evaluated at (t,y,y').
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: h
+   real(dp), intent(in) :: h
       !! Current stepsize in integration.
    integer, intent(out) :: ierr
       !! Error flag returned by [[dgefa]] and [[dgbfa]].
       !!     `0`: matrix is not singular.
       !! `k > 0`: matrix is singular.
-   real(rk), intent(inout) :: ewt(neq)
+   real(dp), intent(inout) :: ewt(neq)
       !! Vector of error weights for computing norms.
-   real(rk), intent(inout) :: e(neq)
+   real(dp), intent(inout) :: e(neq)
       !! Real work array.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for matrices. On output, it contains the LU decomposition
       !! of the iteration matrix.
    integer, intent(inout) :: iwm(*)
@@ -1837,18 +1837,18 @@ subroutine dmatd( &
       !! User-defined residuals routine.
    integer, intent(out) :: ires
       !! Error flag from `res`.
-   real(rk), intent(in) :: uround ! @todo: remove this
+   real(dp), intent(in) :: uround ! @todo: remove this
       !! Unit roundoff error.
    procedure(jac_t) :: jac
       !! User-defined Jacobian routine.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
 
    integer :: i, i1, i2, ii, ipsave, isave, j, k, l, lenpd, lipvt, mba, mband, meb1, &
               meband, msave, mtype, n, nrow
-   real(rk) :: del, delinv, squr, ypsave, ysave
+   real(dp) :: del, delinv, squr, ypsave, ysave
    logical :: isdense
 
    lipvt = iwm(iwloc_liwp)
@@ -1964,17 +1964,17 @@ subroutine dslvd(neq, delta, rwm, iwm)
 !! For a dense matrix, the LINPACK routine [[dgesl]] is called. For a banded matrix, the
 !! LINPACK routine [[dgbsl]] is called.
 
-   use daskr_kinds, only: rk
+   use daskr_kinds, only: dp
    use daskr
    use linpack, only: dgesl, dgbsl
    implicit none
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(inout) :: delta(neq)
+   real(dp), intent(inout) :: delta(neq)
       !! On entry, the right-hand side vector of the linear system to be solved,
       !! and, on exit, the solution vector.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
@@ -2013,15 +2013,15 @@ subroutine ddasik( &
 !! value for \(y\) and initial guess for \(\dot{y}\) are input. The method used is a
 !! Newton scheme with Krylov iteration and a linesearch algorithm.
 
-   use daskr_kinds, only: rk
+   use daskr_kinds, only: dp
    use daskr
    implicit none
 
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! Solution vector.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! Derivative of solution vector.
    integer, intent(in) :: neq
       !! Problem size.
@@ -2035,52 +2035,52 @@ subroutine ddasik( &
       !! User-supplied routine to update the preconditioner.
    procedure(psol_t) :: psol
       !! User-defined preconditioner routine.
-   real(rk), intent(in) :: h
+   real(dp), intent(in) :: h
       !! Scaling factor for this initial condition calculation.
-   real(rk), intent(in) :: tscale ! @todo: what is "t"?
+   real(dp), intent(in) :: tscale ! @todo: what is "t"?
       !! Scale factor in `t`; used for stopping tests if nonzero.
-   real(rk), intent(inout) :: wt(neq)
+   real(dp), intent(inout) :: wt(neq)
       !! Weights for error criterion.
    integer, intent(inout) :: jskip
       !! Flag to signal if initial `jack` call is to be skipped.
       !! `1`: skip the call,
       !! `0`: do not skip call.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
-   real(rk), intent(out) :: savr(neq)
+   real(dp), intent(out) :: savr(neq)
       !! Real work array.
-   real(rk), intent(inout) :: delta(neq)
+   real(dp), intent(inout) :: delta(neq)
       !! Real work array.
-   real(rk), intent(out) :: r(neq)
+   real(dp), intent(out) :: r(neq)
       !! Real work array.
-   real(rk), intent(out) :: y0(neq)
+   real(dp), intent(out) :: y0(neq)
       !! Real work array.
-   real(rk), intent(out) :: ydot0(neq)
+   real(dp), intent(out) :: ydot0(neq)
       !! Real work array.
-   real(rk), intent(inout) :: pwk(neq)
+   real(dp), intent(inout) :: pwk(neq)
       !! Real work array.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: uround
+   real(dp), intent(in) :: uround
       !! Unit roundoff (not used).
-   real(rk), intent(in) :: epli ! @note: not the same as 'epslin'!
+   real(dp), intent(in) :: epli ! @note: not the same as 'epslin'!
       !! Convergence test constant for the iterative solution of linear systems. See
       !! [[daskr]] for details.
-   real(rk), intent(in) :: sqrtn
+   real(dp), intent(in) :: sqrtn
       !! Square root of `neq`.
-   real(rk), intent(in) :: rsqrtn
+   real(dp), intent(in) :: rsqrtn
       !! Reciprocal of square root of `neq`.
-   real(rk), intent(in) :: epscon
+   real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
-   real(rk), intent(in) :: ratemax
+   real(dp), intent(in) :: ratemax
       !! Maximum convergence rate for which Newton iteration is considered converging.
-   real(rk), intent(in) :: stptol
+   real(dp), intent(in) :: stptol
       !! Tolerance used in calculating the minimum lambda (`rl`) value allowed.
    integer, intent(in) :: jflg
       !! Flag indicating whether a `jac` routine is supplied by the user.
@@ -2099,7 +2099,7 @@ subroutine ddasik( &
       !! `-1`: unrecoverable error in nonlinear solver.
 
    integer :: iernew, ierpj, ires, liwp, lrwp, maxnit, maxnj, nj
-   real(rk) :: epslin
+   real(dp) :: epslin
    logical :: failed
 
    ! Perform initializations.
@@ -2184,15 +2184,15 @@ subroutine dnsik( &
 !! used is a Newton scheme combined with a linesearch algorithm, using Krylov iterative
 !! linear system methods.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    use daskr
    implicit none
 
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! Solution vector.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! Derivative of solution vector.
    integer, intent(in) :: neq
       !! Problem size.
@@ -2204,45 +2204,45 @@ subroutine dnsik( &
       !! User-defined residuals routine.
    procedure(psol_t) :: psol
       !! User-defined preconditioner routine.
-   real(rk), intent(inout) :: wt(neq)
+   real(dp), intent(inout) :: wt(neq)
       !! Weights for error criterion.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
-   real(rk), intent(out) :: savr(neq)
+   real(dp), intent(out) :: savr(neq)
       !! Real work array.
-   real(rk), intent(inout) :: delta(neq)
+   real(dp), intent(inout) :: delta(neq)
       !! Residual vector on entry, and real workspace.
-   real(rk), intent(out) :: r(neq)
+   real(dp), intent(out) :: r(neq)
       !! Real work array.
-   real(rk), intent(out) :: yic(neq)
+   real(dp), intent(out) :: yic(neq)
       !! Real work array.
-   real(rk), intent(out) :: ydotic(neq)
+   real(dp), intent(out) :: ydotic(neq)
       !! Real work array.
-   real(rk), intent(inout) :: pwk(neq)
+   real(dp), intent(inout) :: pwk(neq)
       !! Real work array.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: tscale ! @todo: what is "t"?
+   real(dp), intent(in) :: tscale ! @todo: what is "t"?
       !! Scale factor in `t`; used for stopping tests if nonzero.
-   real(rk), intent(in) :: sqrtn
+   real(dp), intent(in) :: sqrtn
       !! Square root of `neq`.
-   real(rk), intent(in) :: rsqrtn
+   real(dp), intent(in) :: rsqrtn
       !! Reciprocal of square root of `neq`
-   real(rk), intent(in) :: epslin
+   real(dp), intent(in) :: epslin
       !! Tolerance for linear system.
-   real(rk), intent(in) :: epscon
+   real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
-   real(rk), intent(in) :: ratemax
+   real(dp), intent(in) :: ratemax
       !! Maximum convergence rate for which Newton iteration is considered converging.
    integer, intent(in) :: maxit
       !! Maximum number of Newton iterations allowed.
-   real(rk), intent(in) :: stptol
+   real(dp), intent(in) :: stptol
       !! Tolerance used in calculating the minimum lambda (`rl`) value allowed.
    integer, intent(in) :: icnflg
       !! Constraint flag. If nonzero, then constraint violations in the proposed new
@@ -2259,16 +2259,16 @@ subroutine dnsik( &
       !! `-1`: unrecoverable error inside Newton iteration.
 
    integer :: ierr, iersl, ires, iret, liwp, lsoff, lrwp, m
-   real(rk) :: deltanorm, fnorm, fnorm0, oldfnorm, rate, rhok, rlx
+   real(dp) :: deltanorm, fnorm, fnorm0, oldfnorm, rate, rhok, rlx
    logical :: iserror, ismaxit
-   real(rk), external :: ddwnrm
+   real(dp), external :: ddwnrm
 
    ! Initializations.
    lsoff = iwm(iwloc_lsoff)
    lrwp = iwm(iwloc_lrwp)
    liwp = iwm(iwloc_liwp)
    rate = one
-   rlx = 0.4_rk
+   rlx = 0.4_dp
    iernew = 0
 
    ! Save residual in SAVR.
@@ -2379,40 +2379,40 @@ subroutine dlinsk( &
 !! where the norm is the weighted root mean square vector norm, \(G\) is the DAE system
 !! residual function, and \(P\) is the preconditioner used in the Krylov iteration.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    use daskr
    implicit none
    external :: xerrwd
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! On entry, the current solution vector. On return, the new solution vector.
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! On entry, the current derivative vector. On return, the new derivative vector.
-   real(rk), intent(out) :: savr(neq)
+   real(dp), intent(out) :: savr(neq)
       !! New residual vector.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: tscale ! @todo: what is "t"?
+   real(dp), intent(in) :: tscale ! @todo: what is "t"?
       !! Scale factor in `t`; used for stopping tests if nonzero.
-   real(rk), intent(inout) :: p(neq)
+   real(dp), intent(inout) :: p(neq)
       !! Approximate Newton step used in backtracking.
-   real(rk), intent(inout) :: pnorm
+   real(dp), intent(inout) :: pnorm
       !! Weighted root mean square norm of `p`.
-   real(rk), intent(inout) :: wght(neq)
+   real(dp), intent(inout) :: wght(neq)
       !! Scaling factors.
-   real(rk), intent(in) :: sqrtn
+   real(dp), intent(in) :: sqrtn
       !! Square root of `neq`.
-   real(rk), intent(in) :: rsqrtn
+   real(dp), intent(in) :: rsqrtn
       !! Reciprocal of square root of `neq`.
    integer, intent(in) :: lsoff ! @todo: convert to logical
       !! Flag showing whether the linesearch algorithm is to be invoked.
       !! `0`: do the linesearch.
       !! `1`: turn off linesearch.
-   real(rk), intent(in) :: stptol
+   real(dp), intent(in) :: stptol
       !! Tolerance used in calculating the minimum lambda (`rl`) value allowed.
    integer, intent(out) :: iret
       !! Return flag.
@@ -2426,31 +2426,31 @@ subroutine dlinsk( &
       !! Error flag from `res`.
    procedure(psol_t) :: psol
       !! User-defined preconditioner routine.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(in) :: rhok
+   real(dp), intent(in) :: rhok
       !! Weighted norm of preconditioned Krylov residual (not used).
-   real(rk), intent(inout) :: fnorm
+   real(dp), intent(inout) :: fnorm
       !! Value of \( \sqrt{2f} \) for the current \( (y,\dot{y}) \) on input and output.
    integer, intent(in) :: icopt
       !! Initial condition flag.
    integer, intent(in) :: idy(neq)
       !! Array indicating which variables are differential and which are algebraic.
-   real(rk), intent(inout) :: rwp(*)
+   real(dp), intent(inout) :: rwp(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwp(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(out) :: r(neq)
+   real(dp), intent(out) :: r(neq)
       !! Scaled residual vector \(P^{-1} G(t,y,\dot{y})\).
-   real(rk), intent(in) :: epslin
+   real(dp), intent(in) :: epslin
       !! Tolerance for linear system.
-   real(rk), intent(out) :: ynew(neq)
+   real(dp), intent(out) :: ynew(neq)
       !! New solution vector.
-   real(rk), intent(out) :: ydotnew(neq)
+   real(dp), intent(out) :: ydotnew(neq)
       !! New derivative of solution vector.
-   real(rk), intent(inout) :: pwk(*)
+   real(dp), intent(inout) :: pwk(*)
       !! Real work array used by `psol`.
    integer, intent(in) :: icnflg
       !! Constraint flag. If nonzero, then constraint violations in the proposed new
@@ -2458,16 +2458,16 @@ subroutine dlinsk( &
       !! adjusted accordingly.
    integer, intent(out) :: icnstr(neq)
       !! Flags for checking constraints.
-   real(rk), intent(in) :: rlx
+   real(dp), intent(in) :: rlx
       !! Factor for restricting update size in [[dcnstr]].
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
 
-   real(rk), parameter :: alpha = 1e-4_rk
+   real(dp), parameter :: alpha = 1e-4_dp
    integer :: ierr, ivar, kprint
-   real(rk) :: f1norm, f1normp, fnormp, ratio, ratio1, rl, rlmin, slpi, tau
+   real(dp) :: f1norm, f1normp, fnormp, ratio, ratio1, rl, rlmin, slpi, tau
    character(len=80) :: msg
 
    kprint = iwm(iwloc_kprint)
@@ -2577,32 +2577,32 @@ subroutine dfnrmk( &
 !!
 !! where \(P\) is the preconditioner matrix and \(G\) is the DAE equation vector.
 
-   use daskr_kinds, only: rk, zero
+   use daskr_kinds, only: dp, zero
    use daskr_blas_interfaces, only: dcopy, dscal
    use daskr
    implicit none
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(in) :: y(neq)
+   real(dp), intent(in) :: y(neq)
       !! Solution vector.
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(in) :: ydot(neq)
+   real(dp), intent(in) :: ydot(neq)
       !! Derivative of solution vector after successful step.
-   real(rk), intent(inout) :: savr(neq)
+   real(dp), intent(inout) :: savr(neq)
       !! Saved residual vector.
-   real(rk), intent(out) :: r(neq)
+   real(dp), intent(out) :: r(neq)
       !! Result vector.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: tscale ! @todo: what is "t?
+   real(dp), intent(in) :: tscale ! @todo: what is "t?
       !! Scale factor in `t`; used for stopping tests if nonzero.
-   real(rk), intent(inout) :: wght(neq)
+   real(dp), intent(inout) :: wght(neq)
       !! Scaling factors.
-   real(rk), intent(in) :: sqrtn
+   real(dp), intent(in) :: sqrtn
       !! Square root of `neq`.
-   real(rk), intent(in) :: rsqrtn
+   real(dp), intent(in) :: rsqrtn
       !! Reciprocal of square root of `neq`.
    procedure(res_t) :: res
       !! User-defined residuals routine.
@@ -2616,22 +2616,22 @@ subroutine dfnrmk( &
       !! `1`: it is.
    integer, intent(out) :: ierr
       !! Error flag from `psol`.
-   real(rk), intent(out) :: rnorm
+   real(dp), intent(out) :: rnorm
       !! Weighted root-mean-square norm of `r`.
-   real(rk), intent(in) :: epslin
+   real(dp), intent(in) :: epslin
       !! Tolerance for linear system.
-   real(rk), intent(inout) :: rwp(*)
+   real(dp), intent(inout) :: rwp(*)
       !! Real work array used by preconditioner `psol`.
    integer, intent(inout) :: iwp(*)
       !! Integer work array used by preconditioner `psol`.
-   real(rk), intent(inout) :: wk(neq)
+   real(dp), intent(inout) :: wk(neq)
       !! Real work array used by `psol`.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
 
-   real(rk), external :: ddwnrm ! @todo: remove this once inside module
+   real(dp), external :: ddwnrm ! @todo: remove this once inside module
 
    ! Call RES routine if IRIN = 0.
    if (irin == 0) then
@@ -2668,15 +2668,15 @@ subroutine dnedk( &
 !!
 !! for the unknown \(y\). The method used is a matrix-free Newton scheme.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    use daskr
    implicit none
 
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! Solution vector.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! Derivative of solution vector after successful step.
    integer, intent(in) :: neq
       !! Problem size.
@@ -2686,55 +2686,55 @@ subroutine dnedk( &
       !! User-defined Jacobian routine.
    procedure(psol_t) :: psol
       !! User-defined preconditioner routine.
-   real(rk), intent(in) :: h
+   real(dp), intent(in) :: h
       !! Step size.
-   real(rk), intent(inout) :: wt(neq)
+   real(dp), intent(inout) :: wt(neq)
       !! Weights for error control.
    integer, intent(in) :: jstart ! @todo: ? convert to logical
       !! Flag indicating whether this is the first call to this routine.
       !! If `jstart = 0`, then this is the first call, otherwise it is not.
    integer, intent(out) :: idid
       !! Completion flag.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
-   real(rk), intent(in) :: phi(neq, kp1)
+   real(dp), intent(in) :: phi(neq, kp1)
       !! Array of divided differences used by the Newton iteration.
-   real(rk), intent(in) :: gama(kp1)
+   real(dp), intent(in) :: gama(kp1)
       !! Array used to predict `y` and `ydot`.
-   real(rk), intent(out) :: savr(neq)
+   real(dp), intent(out) :: savr(neq)
       !! Saved residual vector.
-   real(rk), intent(inout) :: delta(neq)
+   real(dp), intent(inout) :: delta(neq)
       !! Real workspace.
-   real(rk), intent(out) :: e(neq)
+   real(dp), intent(out) :: e(neq)
       !! Error accumulation vector.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(out) :: cjold
+   real(dp), intent(out) :: cjold
       !! Value of `cj` as of the last call to [[ditmd]]. Accounts for changes in `cj`
       !! needed to decide whether to call [[ditmd]].
-   real(rk), intent(in) :: cjlast
+   real(dp), intent(in) :: cjlast
       !! Previous value of `cj`.
-   real(rk), intent(out) :: s
+   real(dp), intent(out) :: s
       !! Convergence factor for the Newton iteration. See [[dnsk]] for details. On the
       !! first Newton iteration with an updated preconditioner, `s = 100`. The value of
       !! `s` is preserved from call to call so that the rate estimate from a previous
       !! step can be applied to the current step.
-   real(rk), intent(in) :: uround ! @todo: ? remove
+   real(dp), intent(in) :: uround ! @todo: ? remove
       !! Unit roundoff (not used).
-   real(rk), intent(in) :: epli ! @note: not the same as 'epslin'!
+   real(dp), intent(in) :: epli ! @note: not the same as 'epslin'!
       !! Convergence test constant for the iterative solution of linear systems. See
       !! [[daskr]] for details.
-   real(rk), intent(in) :: sqrtn
+   real(dp), intent(in) :: sqrtn
       !! Square root of `neq`.
-   real(rk), intent(in) :: rsqrtn
+   real(dp), intent(in) :: rsqrtn
       !! Reciprocal of square root of `neq`.
-   real(rk), intent(in) :: epscon
+   real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
    integer, intent(out) :: jcalc
       !! Flag indicating whether the Jacobian matrix needs to be updated.
@@ -2760,11 +2760,11 @@ subroutine dnedk( &
       !! `-1`: unrecoverable error inside non-linear solver.
 
    integer, parameter :: muldel = 0, maxit = 4
-   real(rk), parameter :: xrate = 0.25_rk
+   real(dp), parameter :: xrate = 0.25_dp
 
    integer :: iernew, ierpj, iersl, iertyp, ires, j, liwp, lrwp
-   real(rk) :: deltanorm, epslin, temp1, temp2, tolnew
-   real(rk), external :: ddwnrm ! @todo: remove this once inside module
+   real(dp) :: deltanorm, epslin, temp1, temp2, tolnew
+   real(dp), external :: ddwnrm ! @todo: remove this once inside module
 
    ! Verify that this is the correct subroutine.
    iertyp = 0
@@ -2777,7 +2777,7 @@ subroutine dnedk( &
    if (jstart == 0) then
       cjold = cj
       jcalc = -1
-      s = 1e2_rk
+      s = 1e2_dp
    end if
 
    ! Perform all other initializations.
@@ -2790,7 +2790,7 @@ subroutine dnedk( &
       temp1 = (one - xrate)/(one + xrate)
       temp2 = 1/temp1
       if ((cj/cjold < temp1) .or. (cj/cjold > temp2)) jcalc = -1
-      if (cj /= cjlast) s = 1e2_rk
+      if (cj /= cjlast) s = 1e2_dp
    else
       jcalc = 0
    end if
@@ -2828,7 +2828,7 @@ subroutine dnedk( &
       call jack(res, ires, neq, t, y, ydot, wt, delta, e, h, cj, rwm(lrwp), iwm(liwp), ierpj, rpar, ipar)
       iwm(iwloc_nje) = iwm(iwloc_nje) + 1
       cjold = cj
-      s = 1e2_rk
+      s = 1e2_dp
       if (ires < 0) goto 380
       if (ierpj /= 0) goto 380
    end if
@@ -2888,15 +2888,15 @@ subroutine dnsk( &
 !!
 !! for the unknown \(y\). The method used is a modified Newton scheme.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    use daskr
    implicit none
 
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Independent variable.
-   real(rk), intent(inout) :: y(neq)
+   real(dp), intent(inout) :: y(neq)
       !! Solution vector.
-   real(rk), intent(inout) :: ydot(neq)
+   real(dp), intent(inout) :: ydot(neq)
       !! Derivative of solution vector.
    integer, intent(in) :: neq
       !! Problem size.
@@ -2904,40 +2904,40 @@ subroutine dnsk( &
       !! User-defined residuals routine.
    procedure(psol_t) :: psol
       !! User-defined preconditioner routine.
-   real(rk), intent(inout) :: wt(neq) ! @todo: confusing notation: wt ?= ewt ?= whgt
+   real(dp), intent(inout) :: wt(neq) ! @todo: confusing notation: wt ?= ewt ?= whgt
       !! Weights for error control.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
-   real(rk), intent(out) :: savr(neq)
+   real(dp), intent(out) :: savr(neq)
       !! Saved residual vector.
-   real(rk), intent(inout) :: delta(neq)
+   real(dp), intent(inout) :: delta(neq)
       !! Real workspace.
-   real(rk), intent(out) :: e(neq)
+   real(dp), intent(out) :: e(neq)
       !! Error accumulation vector.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: sqrtn
+   real(dp), intent(in) :: sqrtn
       !! Square root of `neq`.
-   real(rk), intent(in) :: rsqrtn
+   real(dp), intent(in) :: rsqrtn
       !! Reciprocal of square root of `neq`.
-   real(rk), intent(in) :: epslin
+   real(dp), intent(in) :: epslin
       !! Tolerance for linear system solver.
-   real(rk), intent(in) :: epscon
+   real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
-   real(rk), intent(out) :: s
+   real(dp), intent(out) :: s
       !! Convergence factor for the Newton iteration. `s=rate/(1 - rate)`, where
       !! `rate` is the estimated rate of convergence of the Newton iteration.
       !! The closer `rate` is to 0, the faster the Newton iteration is converging.
       !! the closer `rate` is to 1, the slower the Newton iteration is converging.
-   real(rk), intent(in) :: confac
+   real(dp), intent(in) :: confac
       !! Residual scale factor to improve convergence.
-   real(rk), intent(in) :: tolnew
+   real(dp), intent(in) :: tolnew
       !! Tolerance on the norm of the Newton correction in the alternative Newton
       !! convergence test.
    integer, intent(in) :: muldel ! @todo: convert to logical
@@ -2957,8 +2957,8 @@ subroutine dnsk( &
       !! `-1`: unrecoverable error inside Newton iteration.
 
    integer :: m
-   real(rk) :: deltanorm, oldnorm, rate, rhok
-   real(rk), external :: ddwnrm ! @todo: remove this once inside module
+   real(dp) :: deltanorm, oldnorm, rate, rhok
+   real(dp), external :: ddwnrm ! @todo: remove this once inside module
    logical :: converged
 
    ! Initialize Newton counter M and accumulation vector E.
@@ -2999,7 +2999,7 @@ subroutine dnsk( &
          end if
       else
          rate = (deltanorm/oldnorm)**(one/m)
-         if (rate > 0.9_rk) exit
+         if (rate > 0.9_dp) exit
          s = rate/(one - rate)
       end if
 
@@ -3039,27 +3039,27 @@ subroutine dslvk( &
 !! This routine uses a restart algorithm and interfaces to [[dspigm]] for the solution of
 !! the linear system arising from a Newton iteration.
 
-   use daskr_kinds, only: rk, zero
+   use daskr_kinds, only: dp, zero
    use daskr
    use daskr_blas_interfaces, only: dscal, dcopy
    implicit none
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(in) :: y(neq)
+   real(dp), intent(in) :: y(neq)
       !! Current dependent variables.
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Current independent variable.
-   real(rk), intent(in) :: ydot(neq)
+   real(dp), intent(in) :: ydot(neq)
       !! Current derivatives of dependent variables.
-   real(rk), intent(in) :: savr(neq)
+   real(dp), intent(in) :: savr(neq)
       !! Current residual evaluated at `(t, y, ydot)`.
-   real(rk), intent(inout) :: x(neq)
+   real(dp), intent(inout) :: x(neq)
       !! On entry, the right-hand side vector of the linear system to be solved,
       !! and, on exit, the solution vector.
-   real(rk), intent(inout) :: ewt(neq)
+   real(dp), intent(inout) :: ewt(neq)
       !! Nonzero elements of the diagonal scaling matrix.
-   real(rk), intent(inout) :: rwm(*)
+   real(dp), intent(inout) :: rwm(*)
       !! Real work space containing data for the algorithm (Krylov basis vectors,
       !! Hessenberg matrix, etc.).
    integer, intent(inout) :: iwm(*)
@@ -3075,17 +3075,17 @@ subroutine dslvk( &
       !!  `0`: no trouble occurred (or user `res` routine returned `ires < 0`).
       !!  `1`: iterative method failed to converge ([[dspigm]] returned `iflag > 0`).
       !! `-1`: nonrecoverable error in the iterative solver, and an error exit will occur.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: epslin
+   real(dp), intent(in) :: epslin
       !! Tolerance for linear system solver.
-   real(rk), intent(in) :: sqrtn
+   real(dp), intent(in) :: sqrtn
       !! Square root of `neq`.
-   real(rk), intent(in) :: rsqrtn
+   real(dp), intent(in) :: rsqrtn
       !! Reciprocal of square root of `neq`.
-   real(rk), intent(out) :: rhok
+   real(dp), intent(out) :: rhok
       !! Weighted norm of the final preconditioned residual.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
@@ -3172,7 +3172,7 @@ subroutine dspigm( &
 !! This routine solves the linear system \(A z = r\) using a scaled preconditioned version
 !! of the generalized minimum residual method. An initial guess of \(z=0\) is assumed.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    use daskr
    use daskr_blas_interfaces, only: daxpy, dcopy, dnrm2, dscal
 
@@ -3180,28 +3180,28 @@ subroutine dspigm( &
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Current independent variable.
-   real(rk), intent(in) :: y(neq)
+   real(dp), intent(in) :: y(neq)
       !! Current dependent variables.
-   real(rk), intent(in) :: ydot(neq)
+   real(dp), intent(in) :: ydot(neq)
       !! Current derivatives of dependent variables.
-   real(rk), intent(in) :: savr(neq)
+   real(dp), intent(in) :: savr(neq)
       !! Current residual evaluated at `(t, y, ydot)`.
-   real(rk), intent(inout) :: r(neq)
+   real(dp), intent(inout) :: r(neq)
       !! On entry, the right hand side vector. Also used as workspace when computing
       !! the final approximation and will therefore be destroyed. `r` is the same as
       !! `v(:,maxl+1)` in the call to this routine.
-   real(rk), intent(in) :: wght(neq)
+   real(dp), intent(in) :: wght(neq)
       !! Nonzero elements of the diagonal scaling matrix.
    integer, intent(in) :: maxl
       !! Maximum allowable order of the matrix `hes`.
    integer, intent(in) :: kmp
       !! Number of previous vectors the new vector `vnew` must be made orthogonal to
       !! (`kmp <= maxl`).
-   real(rk), intent(in) :: epslin
+   real(dp), intent(in) :: epslin
       !! Tolerance on residuals \(Az - r\) in weighted rms norm.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
    procedure(res_t) :: res
       !! User-defined residuals routine.
@@ -3213,30 +3213,30 @@ subroutine dspigm( &
       !! User-defined preconditioner routine.
    integer, intent(inout) :: npsol
       !! Number of calls to `psol`.
-   real(rk), intent(out) :: z(neq)
+   real(dp), intent(out) :: z(neq)
       !! Final computed approximation to the solution of the system \(Az = r\).
-   real(rk), intent(out) :: v(neq, *)
+   real(dp), intent(out) :: v(neq, *)
       !! Matrix of shape `(neq,lgmr+1)` containing the `lgmr` orthogonal vectors `v(:,1)`
       !! to `v(:,lgmr)`.
-   real(rk), intent(out) :: hes(maxl + 1, maxl)
+   real(dp), intent(out) :: hes(maxl + 1, maxl)
       !! Upper triangular factor of the QR decomposition of the upper Hessenberg matrix
       !! whose entries are the scaled inner-products of `A*v(:,i)` and `v(:,k)`.
-   real(rk), intent(out) :: q(2*maxl)
+   real(dp), intent(out) :: q(2*maxl)
       !! Components of the Givens rotations used in the QR decomposition of `hes`. It is
       !! loaded in [[dheqr]] and used in [[dhels]].
    integer, intent(out) :: lgmr
       !! The number of iterations performed and the current order of the upper
       !! Hessenberg matrix `hes`.
-   real(rk), intent(inout) :: rwp(*)
+   real(dp), intent(inout) :: rwp(*)
       !! Real work array used by preconditioner `psol`.
    integer, intent(inout) :: iwp(*)
       !! Integer work array used by preconditioner `psol`.
-   real(rk), intent(inout) :: wk(*)
+   real(dp), intent(inout) :: wk(*)
       !! Real work array used by [[datv]] and `psol`.
-   real(rk), intent(inout) :: dl(*)
+   real(dp), intent(inout) :: dl(*)
       !! Real work array used for calculation of the residual norm `rhok` when the
       !! method is incomplete (`kmp < maxl`) and/or when using restarting.
-   real(rk), intent(out) :: rhok
+   real(dp), intent(out) :: rhok
       !! Weighted norm of the final preconditioned residual.
    integer, intent(out) :: iflag
       !! Error flag.
@@ -3254,13 +3254,13 @@ subroutine dspigm( &
    integer, intent(in) :: nrsts
       !! Number of restarts on the current call to [[dspigm]]. If `nrsts > 0`, then the
       !! residual `r` is already scaled, and so scaling of `r` is not necessary.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
 
    integer :: i, ierr, info, ip1, i2, k, ll, llp1, maxlm1, maxlp1
-   real(rk) :: c, dlnorm, prod, rho, rnorm, s, snormw, tem
+   real(dp) :: c, dlnorm, prod, rho, rnorm, s, snormw, tem
 
    ierr = 0
    iflag = 0
@@ -3441,24 +3441,24 @@ subroutine datv( &
 !! is assumed to have L-2 norm equal to 1. The product is stored in \(z\) and is computed by
 !! means of a difference quotient, a call to `res`, and one call to `psol`.
 
-   use daskr_kinds, only: rk
+   use daskr_kinds, only: dp
    use daskr
 
    integer, intent(in) :: neq
       !! Problem size.
-   real(rk), intent(in) :: y(neq)
+   real(dp), intent(in) :: y(neq)
       !! Current dependent variables.
-   real(rk), intent(in) :: t
+   real(dp), intent(in) :: t
       !! Current independent variable.
-   real(rk), intent(in) :: ydot(neq)
+   real(dp), intent(in) :: ydot(neq)
       !! Current derivatives of dependent variables.
-   real(rk), intent(in) :: savr(neq)
+   real(dp), intent(in) :: savr(neq)
       !! Current residual evaluated at `(t, y, ydot)`.
-   real(rk), intent(in) :: v(neq)
+   real(dp), intent(in) :: v(neq)
       !! Orthonormal vector (can be the same as `z`).
-   real(rk), intent(in) :: wght(neq)
+   real(dp), intent(in) :: wght(neq)
       !! Scaling factors. `1/wght(i)` are the diagonal elements of the matrix \(D\).
-   real(rk), intent(out) :: ydottemp(neq)
+   real(dp), intent(out) :: ydottemp(neq)
       !! Work array used to store the incremented value of `ydot`.
    procedure(res_t) :: res
       !! User-defined residuals routine.
@@ -3466,17 +3466,17 @@ subroutine datv( &
       !! Error flag from `res`.
    procedure(psol_t) :: psol
       !! User-defined preconditioner routine.
-   real(rk), intent(out) :: z(neq)
+   real(dp), intent(out) :: z(neq)
       !! Desired scaled matrix-vector product.
-   real(rk), intent(out) :: vtemp(neq)
+   real(dp), intent(out) :: vtemp(neq)
       !! Work array used to store the unscaled version of `v`.
-   real(rk), intent(inout) :: rwp(*)
+   real(dp), intent(inout) :: rwp(*)
       !! Real work array used by preconditioner `psol`.
    integer, intent(inout) :: iwp(*)
       !! Integer work array used by preconditioner `psol`.
-   real(rk), intent(in) :: cj
+   real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(rk), intent(in) :: epslin
+   real(dp), intent(in) :: epslin
       !! Tolerance for linear system.
    integer, intent(out) :: ierr
       !! Error flag from `psol`.
@@ -3484,7 +3484,7 @@ subroutine datv( &
       !! Number of calls to `res`.
    integer, intent(inout) :: npsol
       !! Number of calls to `psol`.
-   real(rk), intent(inout) :: rpar(*)
+   real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
@@ -3524,16 +3524,16 @@ pure subroutine dorth(vnew, v, hes, n, ll, ldhes, kmp, snormw)
 !! `v` matrix. It uses a modified Gram-Schmidt orthogonalization procedure with conditional
 !! reorthogonalization.
 
-   use daskr_kinds, only: rk, zero
+   use daskr_kinds, only: dp, zero
    use daskr_blas_interfaces, only: daxpy, ddot, dnrm2
    implicit none
 
-   real(rk), intent(inout) :: vnew(n)
+   real(dp), intent(inout) :: vnew(n)
       !! On entry, vector containing a scaled product of the Jacobian and the vector `v(:,ll)`.
       !! On return, the new vector orthogonal to `v(:,i0)`, where `i0 = max(1, ll - kmp + 1)`.
-   real(rk), intent(in) :: v(n, ll)
+   real(dp), intent(in) :: v(n, ll)
       !! Matrix containing the previous `ll` orthogonal vectors `v(:,1)` to `v(:,ll)`.
-   real(rk), intent(inout) :: hes(ldhes, ll)
+   real(dp), intent(inout) :: hes(ldhes, ll)
       !! On entry, an upper Hessenberg matrix of shape `(ll, ll)` containing in `hes(i,k)`,
       !! for `k < ll`, the scaled inner products of `a*v(:,k)` and `v(:,i)`.
       !! On return, an upper Hessenberg matrix with column `ll` filled in with the scaled
@@ -3547,11 +3547,11 @@ pure subroutine dorth(vnew, v, hes, n, ll, ldhes, kmp, snormw)
    integer, intent(in) :: kmp
       !! Number of previous vectors the new vector `vnew` must be made orthogonal to
       !! (`kmp <= maxl`).
-   real(rk), intent(out) :: snormw
+   real(dp), intent(out) :: snormw
       !! L-2 norm of `vnew`.
 
    integer :: i, i0
-   real(rk) :: arg, sumdsq, tem, vnorm
+   real(dp) :: arg, sumdsq, tem, vnorm
 
    ! Get norm of unaltered VNEW for later use.
    vnorm = dnrm2(n, vnew, 1)
@@ -3596,17 +3596,17 @@ pure subroutine dheqr(a, lda, n, q, info, ijob)
 !! 1. Performing a fresh decomposition;
 !! 2. Updating the QR factors by adding a row and a column to the matrix `a`.
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    implicit none
 
-   real(rk), intent(inout) :: a(lda, n)
+   real(dp), intent(inout) :: a(lda, n)
       !! On entry, the Hessenberg matrix to be decomposed. On return, the upper triangular
       !! matrix R from the QR decomposition of `a`.
    integer, intent(in) :: lda
       !! Leading dimension of `a`.
    integer, intent(in) :: n
       !! Number of columns in `a` (originally a matrix with shape `(n+1, n)`).
-   real(rk), intent(out) :: q(2*n)
+   real(dp), intent(out) :: q(2*n)
       !! Coefficients of the Givens rotations used in decomposing `a`.
    integer, intent(out) :: info
       !! Info flag.
@@ -3620,7 +3620,7 @@ pure subroutine dheqr(a, lda, n, q, info, ijob)
       !! addition of a row and a column.
 
    integer :: i, iq, j, k, km1, kp1, nm1
-   real(rk) :: c, s, t, t1, t2
+   real(dp) :: c, s, t, t1, t2
 
    ! A new factorization is desired.
    if (ijob == 1) then
@@ -3733,24 +3733,24 @@ pure subroutine dhels(a, lda, n, q, b)
 !! using the factors computed by [[dheqr]]. This is similar to the LINPACK routine [[dgesl]]
 !! except that \(A\) is an upper Hessenberg matrix.
 
-   use daskr_kinds, only: rk
+   use daskr_kinds, only: dp
    use daskr_blas_interfaces, only: daxpy
    implicit none
 
-   real(rk), intent(in) :: a(lda, n)
+   real(dp), intent(in) :: a(lda, n)
       !! Output from [[dheqr]] which contains the upper triangular factor R in the QR
       !! decomposition of `a`.
    integer, intent(in) :: lda
       !! Leading dimension of `a`.
    integer, intent(in) :: n
       !! Number of columns in `a` (originally a matrix with shape `(n+1, n)`).
-   real(rk), intent(in) :: q(2*n)
+   real(dp), intent(in) :: q(2*n)
       !! Coefficients of the Givens rotations used in decomposing `a`.
-   real(rk), intent(inout) :: b(n + 1)
+   real(dp), intent(inout) :: b(n + 1)
       !! On entry, the right hand side vector. On return, the solution vector \(x\).
 
    integer :: iq, k, kb, kp1
-   real(rk) :: c, s, t, t1, t2
+   real(dp) :: c, s, t, t1, t2
 
    ! Minimize (B-A*X,B-A*X).
    ! First form Q*B.

@@ -5,7 +5,7 @@
 module heatilu_m
 !! Procedures for [[example_heatilu]].
 
-   use daskr_kinds, only: rk, zero, one
+   use daskr_kinds, only: dp, zero, one
    implicit none
    private
 
@@ -24,13 +24,13 @@ contains
    !! The initial \(\dot{u}\) values are set to zero; ([[daskr]] corrects these during the
    !! first time step).
 
-      real(rk), intent(out) :: u(:)
-      real(rk), intent(out) :: udot(:)
-      real(rk), intent(in) :: rpar(:)
+      real(dp), intent(out) :: u(:)
+      real(dp), intent(out) :: udot(:)
+      real(dp), intent(in) :: rpar(:)
       integer, intent(in) :: ipar(:)
 
       integer :: i, ioff, j, k, m
-      real(rk) :: dx, xj, yk
+      real(dp) :: dx, xj, yk
 
       m = ipar(34)
       dx = rpar(3)
@@ -54,17 +54,17 @@ contains
    !! It computes the residuals for the 2D discretized heat equation, with zero boundary
    !! values.
 
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: u(*)
-      real(rk), intent(in) :: udot(*)
-      real(rk), intent(in) :: cj
-      real(rk), intent(out) :: delta(*)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: u(*)
+      real(dp), intent(in) :: udot(*)
+      real(dp), intent(in) :: cj
+      real(dp), intent(out) :: delta(*)
       integer, intent(inout) :: ierr
-      real(rk), intent(inout) :: rpar(*)
+      real(dp), intent(inout) :: rpar(*)
       integer, intent(inout) :: ipar(*)
 
       integer :: i, ioff, j, k, m, m2, neq
-      real(rk) :: coeff, temx, temy
+      real(dp) :: coeff, temx, temy
 
       ! Set problem constants using IPAR and RPAR.
       neq = ipar(33)
@@ -92,19 +92,19 @@ contains
    !! User-defined roots routine.
 
       integer, intent(in) :: neq
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: u(neq)
-      real(rk), intent(in) :: udot(neq)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: u(neq)
+      real(dp), intent(in) :: udot(neq)
       integer, intent(in) :: nrt
-      real(rk), intent(out) :: rval(nrt)
-      real(rk), intent(in) :: rpar(*)
+      real(dp), intent(out) :: rval(nrt)
+      real(dp), intent(in) :: rpar(*)
       integer, intent(in) :: ipar(*)
 
-      real(rk) :: umax
+      real(dp) :: umax
 
       umax = maxval(u)
-      rval(1) = umax - 0.1_rk
-      rval(2) = umax - 0.01_rk
+      rval(1) = umax - 0.1_dp
+      rval(2) = umax - 0.01_dp
 
    end subroutine root
 
@@ -166,7 +166,7 @@ program example_heatilu
 !! [[example_heat]] solves the same problem, but without using incomplete LU factorization.
 
    use iso_fortran_env, only: stdout => output_unit
-   use daskr_kinds, only: rk, one, zero
+   use daskr_kinds, only: dp, one, zero
    use daskr_ilupre, only: setup_ilupre, pjac_ilupre, psol_ilupre
    use heatilu_m, only: res, root, uinit, lipar, lrpar, nrt
    implicit none
@@ -175,16 +175,16 @@ program example_heatilu
    integer, parameter :: lenpfac = 5, lenplufac = 5, ipremeth = 1, lfililut = 5, &
                          ireorder = 1, isrnorm = 1, normtype = 2, jacout = 0, jscalcol = 1
 
-   real(rk), parameter :: permtol = 0.01_rk, tolilut = 0.001_rk
+   real(dp), parameter :: permtol = 0.01_dp, tolilut = 0.001_dp
 
    integer :: idid, ierr, iout, lout, liwork, liwp, liwp_min, lrwork, lrwp, lrwp_min, &
               ml, mu, ncfl, ncfn, nli, nni, nout, npe, nps, nqu, nre, nrte, nst
    integer :: info(20), ipar(lipar), jroot(nrt)
    integer, allocatable :: iwork(:)
 
-   real(rk) :: atol, avdim, coeff, dx, hu, rtol, t, tout, umax
-   real(rk) :: rpar(lrpar), u(neq), udot(neq)
-   real(rk), allocatable :: rwork(:)
+   real(dp) :: atol, avdim, coeff, dx, hu, rtol, t, tout, umax
+   real(dp) :: rpar(lrpar), u(neq), udot(neq)
+   real(dp), allocatable :: rwork(:)
 
    ! Open matrix output file if JACOUT==1
    if (jacout == 1) then
@@ -273,7 +273,7 @@ program example_heatilu
    ! sense of local error control.
    ! For this example, we ask for pure absolute error control with a tolerance of 1e-5.
    rtol = zero
-   atol = 1.0e-5_rk
+   atol = 1.0e-5_dp
 
    ! Generate a heading with important parameter values.
    write (stdout, '(a, /)') 'HEATILU: Heat Equation Example Program for DASKR'
@@ -305,7 +305,7 @@ program example_heatilu
    !--------------------------------------------------------------------------------------
 
    t = zero
-   tout = 0.01_rk
+   tout = 0.01_dp
    nout = 11
    do iout = 1, nout
       do
