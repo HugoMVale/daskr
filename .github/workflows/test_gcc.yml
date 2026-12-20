@@ -4,7 +4,6 @@ on: [push, pull_request, workflow_dispatch]
 
 jobs:
 
-  # Quick test in Ubuntu
   test_quick:
     runs-on: ubuntu-latest
     steps:
@@ -22,7 +21,6 @@ jobs:
           fpm --version
           fpm test --profile debug --flag "-std=legacy -Wno-unused-dummy-argument" --verbose
 
-  # Matrix test 
   test_matrix:
     name: ${{ matrix.os }}-${{ matrix.compiler }}-${{ matrix.compiler-version }}
     runs-on: ${{ matrix.os }}
