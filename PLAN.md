@@ -13,7 +13,7 @@ To resume the work, read [Status](#status), then the section of the current wave
 |  0   | Safety net: reference tests, known errors | done        |
 |  1   | Complete the translation to free form     | done        |
 |  2   | Remove `goto` and messages                | done        |
-|  3   | State types instead of `rwork`/`iwork`    | to do       |
+|  3   | State types instead of `rwork`/`iwork`    | in design   |
 |  4   | Fortran API                               | to do       |
 |  5   | C API                                     | to do       |
 |  6   | Removal of legacy code, docs, release     | to do       |
@@ -265,11 +265,115 @@ after the merge.
 
 ### Wave 3 — State types
 
-- **3.1** Types for the state of the BDF method, the roots, the linear solvers and the
-  statistics; `rwork` and `iwork` remain only in the legacy driver, which copies to and from them
-  if it is still necessary.
-- **3.2** Abstract linear solver, with dense, banded and Krylov extensions; merge the direct and
-  Krylov variants of the nonlinear solvers.
+Goal: the solver works on derived types. `rwork`, `iwork`, `info`, `rpar` and `ipar` remain only in
+the legacy driver. The results stay equal to those of the original bit by bit.
+
+#### Types
+
+```fortran
+! daskr_problem: what the solver needs from the user, whatever the form of the callbacks
+type, abstract :: dae_problem
+   integer :: neq = 0, nroots = 0
+contains
+   procedure(...), deferred :: residual    ! (t, y, ydot, cj, delta, ires)
+   procedure(...), deferred :: jacobian    ! (t, y, ydot, cj, npd, pd)
+   procedure(...), deferred :: psetup      ! (t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
+   procedure(...), deferred :: psolve      ! (t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
+   procedure(...), deferred :: roots       ! (t, y, ydot, rval)
+end type
+
+! daskr_config: options of an integration (INFO and the inputs in RWORK, IWORK)
+type :: daskr_config                       ! max_order, hmax, h0, max_steps, constraints(:), ...
+
+! daskr_statistics: the counters
+type :: daskr_statistics                   ! nst, nre, nje, netf, ncfn, ncfl, nni, nli, nps, nrte
+
+! daskr_linear_solver
+type, abstract :: linear_solver
+   logical :: iterative, has_setup         ! Krylov; matrix or preconditioner to set up
+   real(dp) :: cj_setup                    ! cj of the last setup (cjold)
+contains
+   procedure(...), deferred :: setup        ! evaluate and factorize; preconditioner setup
+   procedure(...), deferred :: solve        ! Newton step from a residual
+   procedure(...), deferred :: precondition ! residual -> scaled residual, for the line search
+   procedure(...), deferred :: newton_tolerance
+end type
+type, extends(linear_solver) :: direct_solver   ! dense or banded: matrix(:), pivots(:), ml, mu
+type, extends(linear_solver) :: krylov_solver   ! daskr_krylov: v, hes, q, r, dl, z, maxl, kmp, ...
+
+! daskr_nonlinear
+type :: newton_state                       ! s, jcalc, savr(:), delta(:), e(:), tolerances
+
+! daskr_bdf
+type :: bdf_state                          ! phi(:,:), psi, alpha, beta, gamma, sigma, cj, h, hold,
+                                           ! tn, k, kold, ns, iphase, first_step
+! daskr_roots
+type :: root_state                         ! r0(:), r1(:), rx(:), t0, tlast, irfnd, jroot(:)
+
+! daskr_integrator: everything above, the weights, and the logic that is now in the driver
+type :: integrator
+   type(daskr_config) :: config
+   type(daskr_statistics) :: stats
+   type(bdf_state) :: bdf
+   type(newton_state) :: newton
+   type(root_state) :: roots
+   type(direct_solver) :: direct
+   type(krylov_solver) :: krylov
+   real(dp), allocatable :: wt(:), vt(:)
+end type
+```
+
+#### Decisions
+
+- **The callbacks are behind `dae_problem`.** `legacy_problem`, in the legacy driver, calls procedures
+  with the interfaces of DASKR, and holds pointers to `rpar`, `ipar`, and to the `wp` and `iwp` parts
+  of the work arrays. In wave 4, another extension calls the new callbacks, with `c_ptr` data; the
+  solver does not change.
+- **No polymorphic components.** flang 22 does not free the memory of a `class(...), allocatable`
+  component when the object goes out of scope (tested; gfortran does). The integrator holds one
+  component of each solver, and passes one of them to procedures with a `class(linear_solver)`
+  argument. The same rule applies to the public types.
+- **Arguments of type-bound procedures** have explicit shape, with their length as argument: gfortran
+  rejects an assumed-size array as actual argument of a procedure pointer component.
+- **One Newton iteration, one initial condition calculation.** `dnedd`/`dnedk`, `dnsd`/`dnsk`,
+  `ddasid`/`ddasik`, `dnsid`/`dnsik`, `dlinsd`/`dlinsk` and `dfnrmd`/`dfnrmk` become one each. Where
+  the original treats direct and Krylov methods differently, the difference stays, in the solver type
+  if possible, otherwise with a test of `iterative`:
+  - factor `2/(1 + cj/cjold)` of the Newton step: direct only;
+  - tolerance of the first Newton iteration: `100*uround*norm(y)` (direct), `epli*epscon` (Krylov);
+  - `jcalc = 0` and no reset of `s` if there is no preconditioner setup;
+  - failure codes: -8 (direct); -5, -13, -14 (Krylov);
+  - initial conditions: the direct method evaluates the residual again before a new Jacobian, and
+    uses the scaled residual as next Newton step, also its norm including `tscale`; the Krylov
+    method has an additional criterion for slow convergence (`fnorm <= 0.1*fnorm0`), treats a failed
+    linear solution after two good iterations as recoverable, and can skip the first setup.
+- **Aliasing** (see the review of wave 2) disappears: all arrays are separate components. If no
+  variable is excluded from the error test, the weights `wt` are passed where `vt` is expected,
+  instead of a copy, because the scaling in the Krylov solver changes the last bits of `wt`.
+- **The legacy driver** translates `info`, copies the state from `rwork` and `iwork` at the start of a
+  call and back at the end, and calls the integrator. The documented elements keep their meaning; the
+  lengths required do not change. The copies cost up to `neq**2` operations per call with a dense
+  matrix. This is acceptable for a temporary layer.
+- **Names.** Types have no suffix; `_t` stays for abstract interfaces.
+
+#### Tasks
+
+Each step ends with a library that works; steps 3.1, 3.4 and 3.5 change many files, so they are not
+done in parallel with others.
+
+| Task | Content | By | After |
+|------|---------|----|-------|
+| 3.1 | `dae_problem`, `legacy_problem`, `daskr_statistics`; they replace `res`, `jac`, `psol`, `rt`, `rpar`, `ipar`, `rwp`, `iwp` and the counters in all internal argument lists | orchestrator (interfaces), worker (the rest) | |
+| 3.2a | `linear_solver`, `direct_solver`, with unit tests | worker | 3.1 |
+| 3.2b | `krylov_solver`, with unit tests | worker, in parallel with 3.2a | 3.1 |
+| 3.3a | One Newton iteration (`daskr_nonlinear`) | orchestrator | 3.2 |
+| 3.3b | One initial condition calculation (`daskr_initial`) | worker, in parallel with 3.3a | 3.2 |
+| 3.4 | `bdf_state`, `root_state` | worker | 3.3 |
+| 3.5 | `daskr_config`, `integrator`; the legacy driver becomes a translation | orchestrator (design), worker | 3.4 |
+| 3.6 | Independent review, mutation tests, memory check with both compilers | reviewer | 3.5 |
+
+Checks for each task: `scripts/check.sh`, valgrind, the reference data bit by bit, and the programs
+with random problems of wave 2, compared with the code before the wave.
 
 ### Wave 4 — Fortran API
 
