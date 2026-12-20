@@ -87,11 +87,12 @@ if blas_source.length() > 0
   install_data(
     'external/LICENSE',
     install_dir: get_option('datadir') / 'licenses' / 'daskr',
-    rename: 'LICENSE-BLAS-LAPACK',
+    rename: 'LICENSE-BLAS',
   )
 endif
 
 # Sources
+linpack_source = files('src/linpack.f90')
 daskr_source = files(
   'src/daskr_kinds.F90',
   'src/daskr_blas_interfaces.f90',
@@ -102,9 +103,10 @@ daskr_source = files(
   'src/daux.f',
   'src/daskr.f',
   'src/daskr_new.f90',
-  'src/linpack.f90',
   'src/dsparskit.f',
 )
+
+all_sources = linpack_source + daskr_source + blas_source
 
 blas_deps = []
 if blas_dep.found()
@@ -115,7 +117,7 @@ endif
 if get_option('build_shared')
   daskr_lib = shared_library(
     meson.project_name(),
-    sources: [daskr_source, blas_source],
+    sources: all_sources,
     dependencies: blas_deps,
     version: meson.project_version(),
     install: true,
@@ -123,7 +125,7 @@ if get_option('build_shared')
 else
   daskr_lib = static_library(
     meson.project_name(),
-    sources: [daskr_source, blas_source],
+    sources: all_sources,
     dependencies: blas_deps,
     install: true,
   )
