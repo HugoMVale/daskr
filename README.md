@@ -41,7 +41,7 @@ The first version of the library, named DASSL [^1], solved the linear systems ar
 * [ ] Conversion from fixed-form (`.f`) to free-form (`.f90`).
 * [ ] Conversion from upper case to lower case.
 * [ ] Modularization.
-* [ ] Removal of `DATA` statements, labeled do loops, and (most) `goto`s.
+* [x] Removal of `DATA` statements, labeled do loops, and `goto`s.
 * [ ] Addition of `intent(in/out)` to all procedures.
 * [ ] Addition of explicit interfaces to BLAS routines.
 * [ ] Implementation of a C API.

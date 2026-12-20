@@ -7,27 +7,55 @@ module daskr_driver
 
    use daskr_kinds, only: dp, zero, one
    use daskr_problem, only: psol_t, res_t, rt_t
-   use daskr_workspace, only: iwloc_icns, iwloc_irfnd, iwloc_jcalc, iwloc_k, &
-          iwloc_kmp, iwloc_kold, iwloc_kprint, iwloc_leniw, iwloc_leniwp, &
-          iwloc_lenrw, iwloc_lenwp, iwloc_lid, iwloc_liwp, iwloc_lrwp, iwloc_lsoff, &
-          iwloc_maxl, iwloc_miter, iwloc_ml, iwloc_mtype, iwloc_mu, iwloc_mxnh, &
-          iwloc_mxnit, iwloc_mxnj, iwloc_mxord, iwloc_ncfl, iwloc_ncfn, iwloc_netf, &
-          iwloc_ncphi, iwloc_nje, iwloc_nli, iwloc_nni, iwloc_nonneg, iwloc_npd, iwloc_nps, &
-          iwloc_nre, iwloc_nrmax, iwloc_nrtfn, iwloc_ns, iwloc_nst, iwloc_nstl, &
-          iwloc_phase, rwloc_alpha, rwloc_beta, rwloc_cj, rwloc_cjold, rwloc_delta, &
-          rwloc_epcon, rwloc_epin, rwloc_epli, rwloc_gamma, rwloc_h, rwloc_hmax, &
-          rwloc_hold, rwloc_psi, rwloc_round, rwloc_rsqrn, rwloc_s, rwloc_sigma, &
-          rwloc_sqrn, rwloc_stol, rwloc_t0, rwloc_tlast, rwloc_tn, rwloc_tstop
+   use daskr_status_codes, only: idid_illegal_input, idid_initial_conditions, &
+      idid_root_found, idid_step_taken, idid_too_many_steps, idid_too_much_accuracy, &
+      idid_tout_reached, idid_tstop_reached, idid_zero_weight, illegal_atol, &
+      illegal_h0, illegal_hmax, illegal_icnstr, illegal_ic_controls, illegal_id, &
+      illegal_epli, illegal_info, illegal_kmp, illegal_liw, illegal_lrw, illegal_maxl, &
+      illegal_maxord, illegal_ml, illegal_mu, illegal_neq, illegal_nrmax, illegal_nrt, &
+      illegal_roots_too_close, illegal_rtol, illegal_tol_zero, illegal_tout_behind_t, &
+      illegal_tout_equal_t, illegal_tout_too_close, illegal_tstop_behind_t, &
+      illegal_tstop_behind_tout, illegal_weight, illegal_y_constraints
+   use daskr_workspace, only: iwloc_icns, iwloc_ierr, iwloc_irfnd, iwloc_jcalc, &
+      iwloc_k, iwloc_kmp, iwloc_kold, iwloc_leniw, iwloc_leniwp, iwloc_lenrw, &
+      iwloc_lenwp, iwloc_lid, iwloc_liwp, iwloc_lrwp, iwloc_lsoff, iwloc_maxl, &
+      iwloc_miter, iwloc_ml, iwloc_mtype, iwloc_mu, iwloc_mxnh, iwloc_mxnit, &
+      iwloc_mxnj, iwloc_mxord, iwloc_ncfl, iwloc_ncfn, iwloc_ncphi, iwloc_netf, &
+      iwloc_nje, iwloc_nli, iwloc_nni, iwloc_nonneg, iwloc_npd, iwloc_nps, iwloc_nre, &
+      iwloc_nrmax, iwloc_nrtfn, iwloc_ns, iwloc_nst, iwloc_nstl, iwloc_phase, &
+      rwloc_alpha, rwloc_beta, rwloc_cj, rwloc_cjold, rwloc_delta, rwloc_epcon, &
+      rwloc_epin, rwloc_epli, rwloc_gamma, rwloc_h, rwloc_hmax, rwloc_hold, &
+      rwloc_psi, rwloc_round, rwloc_rsqrn, rwloc_s, rwloc_sigma, rwloc_sqrn, &
+      rwloc_stol, rwloc_t0, rwloc_tlast, rwloc_tn, rwloc_tstop
    use daskr_norms, only: dcnst0, ddawts, ddwnrm, dinvwt
    use daskr_bdf, only: ddatrp, ddstp
    use daskr_nonlinear, only: dnedd, dnedk
    use daskr_initial, only: ddasic, ddasid, ddasik
    use daskr_roots, only: drchek
-   use daskr_messages, only: xerrwd
    implicit none
    private
 
    public :: ddaskr
+
+   type :: workspace_map
+   !! Quantities of the layout of `rwork` and `iwork`, which are computed on the first
+   !! call and kept in `iwork`, or computed on every call from them.
+      integer :: lid = 0
+         !! position of the `id` array in `iwork`
+      integer :: ncphi = 0
+         !! number of columns of `phi`
+      integer :: nonneg = 0
+         !! non-negativity flag (`info(10) = 2` or `3`)
+      integer :: icnflg = 0
+         !! constraint checking flag in the initial condition calculation
+      integer :: iindex = 1
+         !! `0` if all variables are differential (`id`), `1` otherwise
+      integer :: lsavr = 0, le = 0, lwt = 0, lvt = 0, lphi = 0
+         !! positions in `rwork` of `savr`, `e`, `wt`, `vt` and `phi`
+      integer :: lr0 = 0, lr1 = 0, lrx = 0, lwm = 0
+         !! positions in `rwork` of the values of the root functions (`r0`, `r1`, `rx`)
+         !! and of `wm`
+   end type workspace_map
 
 contains
 
@@ -145,7 +173,7 @@ contains
    !! | `info(15)` | Used when `info(12) = 1`. Whether `psol` needs prior preparation. | `0`: `psol` operates with no prior preparation (no `jac` routine); `1`: supply a `jac` routine to evaluate and preprocess any required Jacobian data |
    !! | `info(16)` | Exclusion of algebraic variables from the error test. | `0`: control errors locally on all the variables; `1`: exclude the algebraic variables (requires `id`, see below) |
    !! | `info(17)` | Used when `info(11) > 0`. Heuristic controls of the initial condition calculation. | `0`: default values; `1`: set `iwork(32:35)`, `rwork(14:15)` (see below) |
-   !! | `info(18)` | Extra printing in the initial condition calculation. | `0`: none; `1`: minimal printing; `2`: full printing |
+   !! | `info(18)` | Printing in the initial condition calculation. It has no effect: the code does no printing. | `0`, `1` or `2` (checked, then ignored) |
    !!
    !! Details of each entry follow.
    !!
@@ -330,10 +358,9 @@ contains
    !!   constant used in the time steps. If `info(17) = 1`, you must set all of the
    !!   parameters of the table.
    !!
-   !! * **`info(18)`.** Option to get extra printing in initial condition calculation. If
-   !!   you have specified `info(18) >= 1`, data will be printed with the error handler
-   !!   routines. To print to a non-default unit number `l`, include the line `call
-   !!   xsetun(l)` in your program.
+   !! * **`info(18)`.** In the original DASKR, option to get extra printing in the initial
+   !!   condition calculation. The code does no printing any more: the value is accepted,
+   !!   if it is `0`, `1` or `2`, and has no effect.
    !!
    !! ### `rtol`, `atol`
    !!
@@ -481,7 +508,7 @@ contains
    !! | -14 | The Krylov linear system solver could not achieve convergence. |
    !! | -15, ..., -32 | Not applicable for this code. (-4 cannot occur either.) |
    !! | | **Task terminated** |
-   !! | -33 | The code has encountered trouble from which it cannot recover. A message is printed explaining the trouble and control is returned to the calling program. For example, this occurs when invalid input is detected. |
+   !! | -33 | The code has encountered trouble from which it cannot recover, namely invalid input. No message is printed: the cause is the code in `iwork(31)` (see below), and control is returned to the calling program. |
    !!
    !! ### `rtol`, `atol`
    !!
@@ -532,12 +559,48 @@ contains
    !! | `iwork(27)` | `lenwp` | Input: length of the real work space `wp` of `jac` and `psol`. |
    !! | `iwork(28)` | `leniwp` | Input: length of the integer work space `iwp` of `jac` and `psol`. |
    !! | `iwork(32:35)` | `mxnit`, `mxnj`, `mxnh`, `lsoff` | Input: heuristic controls of the initial condition calculation (`info(17) = 1`). |
+   !! | `iwork(31)` | `ierr` | Output: the code of the illegal input, when `idid = -33`; 0 after any other return, except one with `info(1) = -1` on entry, which leaves it as it was (`info(18)` of the original is not used any more). The codes are the message numbers of the original DASKR, and are named constants of `daskr_status_codes` (see the table below). |
    !! | `iwork(36)` | `nrte` | The total number of calls to the constraint function routine `rt` so far. |
    !! | `iwork(38:40)` | | Internal: position of the `id` array, number of columns of the history array, and the non-negativity flag, which are kept between calls. |
    !! | `iwork(41:)` | | Input: constraint types (`info(10) = 1` or `3`) and the `id` array (`info(11) = 1` or `info(16) = 1`), see above. |
    !!
    !! Note: the various counters in `iwork` do not include counts during a prior call made
    !! with `info(11) > 0` and `info(14) = 1`.
+   !!
+   !! Codes of `iwork(31)`, when `idid = -33`. The same codes apply to illegal input
+   !! detected on a continuation call. If several inputs are illegal, the first check that
+   !! fails decides.
+   !!
+   !! | Code | Name | Cause |
+   !! |:----:|------|-------|
+   !! | 1 | `illegal_info` | an element of `info` is out of range, or `info(1)` is not 0, 1 or -1 |
+   !! | 2 | `illegal_neq` | `neq <= 0` |
+   !! | 3 | `illegal_maxord` | `iwork(3)` not in `1:5` |
+   !! | 4 | `illegal_lrw` | `lrw` too small |
+   !! | 5 | `illegal_liw` | `liw` too small |
+   !! | 6 | `illegal_rtol` | some element of `rtol` is negative |
+   !! | 7 | `illegal_atol` | some element of `atol` is negative |
+   !! | 8 | `illegal_tol_zero` | all elements of `rtol` and `atol` are zero |
+   !! | 9 | `illegal_tstop_behind_tout` | `tstop` is behind `tout` |
+   !! | 10 | `illegal_hmax` | `rwork(2) <= 0` with `info(7) = 1` |
+   !! | 11 | `illegal_tout_behind_t` | `tout` behind `t`, or `h0` of the wrong sign |
+   !! | 12 | `illegal_h0` | `rwork(3) = 0` with `info(8) = 1` |
+   !! | 13 | `illegal_weight` | an error weight is not positive at the start |
+   !! | 14 | `illegal_tout_too_close` | `tout` too close to `t` to start |
+   !! | 15 | `illegal_tstop_behind_t` | `tstop` is behind `t` |
+   !! | 17 | `illegal_ml` | `iwork(1)` not in `0:neq-1` |
+   !! | 18 | `illegal_mu` | `iwork(2)` not in `0:neq-1` |
+   !! | 19 | `illegal_tout_equal_t` | `tout = t` |
+   !! | 20 | `illegal_maxl` | `iwork(24)` not in `1:neq` |
+   !! | 21 | `illegal_kmp` | `iwork(25)` not in `1:maxl` |
+   !! | 22 | `illegal_nrmax` | `iwork(26) < 0` |
+   !! | 23 | `illegal_epli` | `rwork(10)` not in `(0, 1)` |
+   !! | 24 | `illegal_id` | an element of `id` is not +1 or -1 |
+   !! | 25 | `illegal_ic_controls` | an input for `info(17) = 1` is illegal |
+   !! | 26 | `illegal_icnstr` | a constraint type is not in `-2:2` |
+   !! | 27 | `illegal_y_constraints` | `y` violates its constraints |
+   !! | 30 | `illegal_nrt` | `nrt < 0` |
+   !! | 31 | `illegal_roots_too_close` | zeros of the root functions at two very close `t` |
    !!
    !! ## Input: what to do to continue the integration (calls after the first)
    !!
@@ -609,8 +672,12 @@ contains
    !!
    !! ### Following a terminated task
    !!
-   !! If `idid = -33`, you cannot continue the solution of this problem. An attempt to do
-   !! so will result in your run being terminated.
+   !! If `idid = -33`, you cannot continue the solution of this problem. The code sets
+   !! `info(1) = -1` and stores the cause in `iwork(31)`. Correct the input and call the
+   !! code again with `info(1) = 0` or `1`, as appropriate (see the table of `iwork(31)`).
+   !! If you call it again with `info(1) = -1`, it returns at once, with nothing changed
+   !! (neither `idid` nor `iwork(31)`). The calling program must therefore test `idid`.
+   !! (The original DASKR terminated the run in this case.)
    !!
    !! ## References
    !!
@@ -645,7 +712,6 @@ contains
    !! | `dinvwt` | Tests and inverts the error weights. |
    !! | `ddatrp` | Performs interpolation to get an output solution. |
    !! | `ddwnrm` | Computes the weighted root-mean-square norm of a vector. |
-   !! | `xerrwd`, `xsetf`, `xsetun`, `ixsav` | Package to handle error messages. |
    !! | `ddasid` | Nonlinear equation driver to initialize `y` and `yprime` using direct linear system solver methods. Interfaces to Newton solver (direct case). |
    !! | `dnsid` | Solves the nonlinear system for unknown initial values by modified Newton iteration and direct linear system methods. |
    !! | `dlinsd` | Carries out linesearch algorithm for initial condition calculation (direct case). |
@@ -670,7 +736,7 @@ contains
    !! | `daxpy`, `dcopy`, `ddot`, `dnrm2`, `dscal` | Basic Linear Algebra (BLAS) routines. |
    !!
    !! The routines called directly by `ddaskr` are: `dcnst0`, `ddawts`, `dinvwt`,
-   !! `ddwnrm`, `ddasic`, `ddatrp`, `ddstp`, `drchek`, `xerrwd`. The unit roundoff is
+   !! `ddwnrm`, `ddasic`, `ddatrp`, `ddstp`, `drchek`. The unit roundoff is
    !! `epsilon(1.0_dp)` (the former `d1mach`).
    !!
    !! ## Revision history
@@ -982,1054 +1048,1233 @@ contains
 
 
 
-      integer :: i, ici, icnflg, ier, iindex, irt, iret, itemp, lenic, lenid, lenpd, lenwp
-      integer :: leniwp
-      integer :: leniw, lenrw, lid, maxl, mband, msave, mxord, ncphi, nonneg, nzflg
-      integer :: lsavr, le, lwt, lvt, lphi, lr0, lr1, lrx, lwm, lyic, lypic, lpwk
-      integer :: nli0, nni0, ncfn0, ncfl0, nwarn, nwt, nstd, nnid, lsoff
-      real(dp) :: atoli, avlin, epconi, floatn, fmaxl, h, h0, hmax, hmin, r, rcfl, rcfn, &
-                  rh
-      real(dp) :: rtoli, tdist, tn, tnext, tscale, tstop, uround, ypnorm
-      logical :: done, lavl, lcfl, lcfn, lwarn
-      character(len=80) :: msg
+      type(workspace_map) :: map
+      integer :: ierr
+      logical :: finished
+      real(dp) :: h, tn, tstop
 
       tstop = zero
-      hmax = zero
-      h0 = zero
-      r = zero
-      mband = 0
       h = zero
+      tn = zero
 
+      ! After a failure, or after illegal input, the caller must set `info(1) = 1`
+      ! (if possible) or restart. Without it, nothing is done, and nothing is changed.
+      if (info(1) == -1) return
+
+      if (liw >= iwloc_ierr) iwork(iwloc_ierr) = 0
+
+      ! Check the inputs that depend on the type of the call: first call or continuation
       if (info(1) == 0) then
-
-         !--------------------------------------------------------------------------------
-         ! This block is executed for the initial call only. It contains checking of
-         ! inputs and initializations.
-         !--------------------------------------------------------------------------------
-
-         ! First check INFO array to make sure all elements of INFO are within the proper
-         ! range. (INFO(1) is checked later, because it must be tested on every call.)
-         ! ITEMP holds the location within INFO which may be out of range.
-         do i = 2, 9
-            itemp = i
-            if (info(i) /= 0 .and. info(i) /= 1) goto 701
-         end do
-         itemp = 10
-         if (info(10) < 0 .or. info(10) > 3) goto 701
-         itemp = 11
-         if (info(11) < 0 .or. info(11) > 2) goto 701
-         do i = 12, 17
-            itemp = i
-            if (info(i) /= 0 .and. info(i) /= 1) goto 701
-         end do
-         itemp = 18
-         if (info(18) < 0 .or. info(18) > 2) goto 701
-
-         ! Check NEQ to see if it is positive.
-         if (neq <= 0) goto 702
-
-         ! Check and compute maximum order.
-         mxord = 5
-         if (info(9) /= 0) then
-            mxord = iwork(iwloc_mxord)
-            if (mxord < 1 .or. mxord > 5) goto 703
-         end if
-         iwork(iwloc_mxord) = mxord
-
-         ! Set and/or check inputs for constraint checking (INFO(10) .NE. 0).
-         ! Set values for ICNFLG, NONNEG, and pointer LID.
-         icnflg = 0
-         nonneg = 0
-         lid = iwloc_icns
-         select case (info(10))
-         case (0)
-            continue
-         case (1)
-            icnflg = 1
-            nonneg = 0
-            lid = iwloc_icns + neq
-         case (2)
-            icnflg = 0
-            nonneg = 1
-         case default
-            icnflg = 1
-            nonneg = 1
-            lid = iwloc_icns + neq
-         end select
-
-         ! Set and/or check inputs for Krylov solver (INFO(12) .NE. 0).
-         ! If indicated, set default values for MAXL, KMP, NRMAX, and EPLI.
-         ! Otherwise, verify inputs required for iterative solver.
-         if (info(12) /= 0) then
-            iwork(iwloc_miter) = info(12)
-            if (info(13) == 0) then
-               iwork(iwloc_maxl) = min(5, neq)
-               iwork(iwloc_kmp) = iwork(iwloc_maxl)
-               iwork(iwloc_nrmax) = 5
-               rwork(rwloc_epli) = 0.05_dp
-            else
-               if (iwork(iwloc_maxl) < 1 .or. iwork(iwloc_maxl) > neq) goto 720
-               if (iwork(iwloc_kmp) < 1 .or. iwork(iwloc_kmp) > iwork(iwloc_maxl)) &
-                  goto 721
-               if (iwork(iwloc_nrmax) < 0) goto 722
-               if (rwork(rwloc_epli) <= zero .or. rwork(rwloc_epli) >= one) goto 723
-            end if
-         end if
-
-         ! Set and/or check controls for the initial condition calculation
-         ! (INFO(11) .GT. 0). If indicated, set default values.
-         ! Otherwise, verify inputs required for iterative solver.
-         if (info(11) /= 0) then
-            if (info(17) == 0) then
-               iwork(iwloc_mxnit) = 5
-               if (info(12) > 0) iwork(iwloc_mxnit) = 15
-               iwork(iwloc_mxnj) = 6
-               if (info(12) > 0) iwork(iwloc_mxnj) = 2
-               iwork(iwloc_mxnh) = 5
-               iwork(iwloc_lsoff) = 0
-               rwork(rwloc_epin) = 0.01_dp
-            else
-               if (iwork(iwloc_mxnit) <= 0) goto 725
-               if (iwork(iwloc_mxnj) <= 0) goto 725
-               if (iwork(iwloc_mxnh) <= 0) goto 725
-               lsoff = iwork(iwloc_lsoff)
-               if (lsoff < 0 .or. lsoff > 1) goto 725
-               if (rwork(rwloc_epin) <= zero) goto 725
-            end if
-         end if
-
-         ! Below is the computation and checking of the work array lengths LENIW and LENRW,
-         ! using direct methods (INFO(12) = 0) or the Krylov methods (INFO(12) = 1).
-         lenic = 0
-         if (info(10) == 1 .or. info(10) == 3) lenic = neq
-         lenid = 0
-         if (info(11) == 1 .or. info(16) == 1) lenid = neq
-         if (info(12) == 0) then
-
-            ! Compute MTYPE, etc. Check ML and MU.
-            ncphi = max(mxord + 1, 4)
-            if (info(6) == 0) then
-               lenpd = neq**2
-               lenrw = 60 + 3*nrt + (ncphi + 3)*neq + lenpd
-               if (info(5) == 0) then
-                  iwork(iwloc_mtype) = 2
-               else
-                  iwork(iwloc_mtype) = 1
-               end if
-            else
-               if (iwork(iwloc_ml) < 0 .or. iwork(iwloc_ml) >= neq) goto 717
-               if (iwork(iwloc_mu) < 0 .or. iwork(iwloc_mu) >= neq) goto 718
-               lenpd = (2*iwork(iwloc_ml) + iwork(iwloc_mu) + 1)*neq
-               if (info(5) == 0) then
-                  iwork(iwloc_mtype) = 5
-                  mband = iwork(iwloc_ml) + iwork(iwloc_mu) + 1
-                  msave = (neq/mband) + 1
-                  lenrw = 60 + 3*nrt + (ncphi + 3)*neq + lenpd + 2*msave
-               else
-                  iwork(iwloc_mtype) = 4
-                  lenrw = 60 + 3*nrt + (ncphi + 3)*neq + lenpd
-               end if
-            end if
-
-            ! Compute LENIW, LENWP, LENIWP.
-            leniw = 40 + lenic + lenid + neq
-            lenwp = 0
-            leniwp = 0
-
-         else if (info(12) == 1) then
-            ncphi = mxord + 1
-            maxl = iwork(iwloc_maxl)
-            lenwp = iwork(iwloc_lenwp)
-            leniwp = iwork(iwloc_leniwp)
-            lenpd = (maxl + 3 + min(1, maxl - iwork(iwloc_kmp)))*neq &
-                    + (maxl + 3)*maxl + 1 + lenwp
-            lenrw = 60 + 3*nrt + (mxord + 5)*neq + lenpd
-            leniw = 40 + lenic + lenid + leniwp
-         end if
-         if (info(16) /= 0) lenrw = lenrw + neq
-
-         ! Check lengths of RWORK and IWORK.
-         iwork(iwloc_leniw) = leniw
-         iwork(iwloc_lenrw) = lenrw
-         iwork(iwloc_npd) = lenpd
-         iwork(iwloc_lrwp) = lenpd - lenwp + 1
-         if (lrw < lenrw) goto 704
-         if (liw < leniw) goto 705
-
-         ! Save the values that are needed in the calls that follow.
-         iwork(iwloc_lid) = lid
-         iwork(iwloc_liwp) = lid + lenid
-         iwork(iwloc_ncphi) = ncphi
-         iwork(iwloc_nonneg) = nonneg
-
-         ! Check ICNSTR for legality.
-         if (lenic > 0) then
-            do i = 1, neq
-               ici = iwork(iwloc_icns - 1 + i)
-               if (ici < -2 .or. ici > 2) goto 726
-            end do
-         end if
-
-         ! Check Y for consistency with constraints.
-         if (lenic > 0) then
-            call dcnst0(neq, y, iwork(iwloc_icns), iret)
-            if (iret /= 0) goto 727
-         end if
-
-         ! Check ID for legality and set INDEX = 0 or 1.
-         iindex = 1
-         if (lenid > 0) then
-            iindex = 0
-            do i = 1, neq
-               if (iwork(lid - 1 + i) /= 1 .and. iwork(lid - 1 + i) /= -1) goto 724
-               if (iwork(lid - 1 + i) == -1) iindex = 1
-            end do
-         end if
-
-         ! Check to see that TOUT is different from T, and NRT .ge. 0.
-         if (tout == t) goto 719
-         if (nrt < 0) goto 730
-
-         ! Check HMAX.
-         if (info(7) /= 0) then
-            hmax = rwork(rwloc_hmax)
-            if (hmax <= zero) goto 710
-         end if
-
-         ! Initialize counters and other flags.
-         iwork(iwloc_nst) = 0
-         iwork(iwloc_nre) = 0
-         iwork(iwloc_nje) = 0
-         iwork(iwloc_netf) = 0
-         iwork(iwloc_ncfn) = 0
-         iwork(iwloc_nni) = 0
-         iwork(iwloc_nli) = 0
-         iwork(iwloc_nps) = 0
-         iwork(iwloc_ncfl) = 0
-         iwork(iwloc_nrtfn) = 0
-         iwork(iwloc_kprint) = info(18)
-         idid = 1
-
+         call check_first_call(neq, nrt, t, tout, y, info, lrw, liw, idid, rwork, &
+                               iwork, map, ierr)
+      else if (info(1) == 1) then
+         call recall_map(iwork, map)
+         ierr = 0
       else
-
-         !--------------------------------------------------------------------------------
-         ! This block is for continuation calls only. Here we check INFO(1), and if the last
-         ! step was interrupted, we check whether appropriate action was taken.
-         !--------------------------------------------------------------------------------
-
-         if (info(1) /= 1) then
-            itemp = 1
-            if (info(1) /= -1) goto 701
-
-            ! If we are here, the last step was interrupted by an error condition from
-            ! DDSTP, and appropriate action was not taken. This is a fatal error.
-            msg = 'DASKR--  THE LAST STEP TERMINATED WITH A NEGATIVE'
-            call xerrwd(msg, 49, 201, 0, 0, 0, 0, 0, zero, zero)
-            msg = 'DASKR--  VALUE (=I1) OF IDID AND NO APPROPRIATE'
-            call xerrwd(msg, 47, 202, 0, 1, idid, 0, 0, zero, zero)
-            msg = 'DASKR--  ACTION WAS TAKEN. RUN TERMINATED'
-            call xerrwd(msg, 41, 203, 1, 0, 0, 0, 0, zero, zero)
-            return
-         end if
-
-         ! Recover the values kept from the initial call. `ncphi` must not be
-         ! recomputed: it sets the layout of RWORK, and the caller can lower the maximum
-         ! order between calls.
-         lid = iwork(iwloc_lid)
-         ncphi = iwork(iwloc_ncphi)
-         nonneg = iwork(iwloc_nonneg)
-
+         ierr = illegal_info
+      end if
+      if (ierr == 0) then
+         iwork(iwloc_nstl) = iwork(iwloc_nst)
+         call check_tolerances(neq, info(2), rtol, atol, ierr)
+      end if
+      if (ierr /= 0) then
+         call reject_input(ierr, liw, info, idid, iwork)
+         return
       end if
 
-      !-----------------------------------------------------------------------------------
-      ! This block is executed on all calls.
-      !
-      ! Counters are saved for later checks of performance. Then the error tolerance
-      ! parameters are checked, and the work array pointers are set.
-      !-----------------------------------------------------------------------------------
+      call set_offsets(neq, nrt, info, map)
 
-      ! Save counters for use later.
-      iwork(iwloc_nstl) = iwork(iwloc_nst)
-      nli0 = iwork(iwloc_nli)
-      nni0 = iwork(iwloc_nni)
-      ncfn0 = iwork(iwloc_ncfn)
-      ncfl0 = iwork(iwloc_ncfl)
-      nwarn = 0
+      ! Prepare the integration. If this is enough to return, `finished` is set.
+      if (info(1) == 0) then
+         call start_first_call(res, jac, psol, rt, neq, nrt, t, tout, y, yprime, info, &
+                               rtol, atol, idid, rwork, iwork, rpar, ipar, jroot, map, &
+                               tn, h, tstop, ierr, finished)
+      else
+         call start_continuation(rt, neq, nrt, t, tout, y, yprime, info, idid, rwork, &
+                                 iwork, rpar, ipar, jroot, map, tn, h, tstop, ierr, &
+                                 finished)
+      end if
+      if (ierr /= 0) then
+         call reject_input(ierr, liw, info, idid, iwork)
+         return
+      end if
+      if (finished) return
 
-      ! Check RTOL and ATOL.
-      nzflg = 0
+      call integrate(res, jac, psol, rt, neq, nrt, t, tout, y, yprime, info, rtol, atol, &
+                     idid, rwork, iwork, rpar, ipar, jroot, map, tn, h, tstop)
+
+   end subroutine ddaskr
+
+   !--------------------------------------------------------------------------------------
+   ! Checks of the input
+   !--------------------------------------------------------------------------------------
+
+   subroutine check_first_call(neq, nrt, t, tout, y, info, lrw, liw, idid, rwork, iwork, &
+                               map, ierr)
+   !! Checks the input of the first call, and initializes the counters. It also sets
+   !! `idid = 1` and saves in `iwork` the values that the continuation calls need.
+      integer, intent(in) :: neq, nrt, info(20), lrw, liw
+      real(dp), intent(in) :: t, tout, y(*)
+      integer, intent(inout) :: idid
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      type(workspace_map), intent(out) :: map
+      integer, intent(out) :: ierr
+
+      integer :: lenic, lenid
+
+      call check_info(info, ierr)
+      if (ierr /= 0) return
+
+      call check_options(neq, info, rwork, iwork, ierr)
+      if (ierr /= 0) return
+
+      ! Flags and location of the `id` array, which depend on the constraints
+      call set_constraint_layout(neq, info(10), map)
+      lenic = 0
+      if (info(10) == 1 .or. info(10) == 3) lenic = neq
+      lenid = 0
+      if (info(11) == 1 .or. info(16) == 1) lenid = neq
+
+      call check_lengths(neq, nrt, info, lrw, liw, lenic, lenid, iwork, map%ncphi, ierr)
+      if (ierr /= 0) return
+
+      ! Save the values that are needed in the calls that follow.
+      iwork(iwloc_lid) = map%lid
+      iwork(iwloc_liwp) = map%lid + lenid
+      iwork(iwloc_ncphi) = map%ncphi
+      iwork(iwloc_nonneg) = map%nonneg
+
+      call check_constraints(neq, y, lenic, iwork, ierr)
+      if (ierr /= 0) return
+
+      call check_id(neq, lenid, map%lid, iwork, map%iindex, ierr)
+      if (ierr /= 0) return
+
+      if (tout == t) then
+         ierr = illegal_tout_equal_t
+         return
+      end if
+      if (nrt < 0) then
+         ierr = illegal_nrt
+         return
+      end if
+      if (info(7) /= 0) then
+         if (rwork(rwloc_hmax) <= zero) then
+            ierr = illegal_hmax
+            return
+         end if
+      end if
+
+      ! Initialize counters and other flags.
+      iwork(iwloc_nst) = 0
+      iwork(iwloc_nre) = 0
+      iwork(iwloc_nje) = 0
+      iwork(iwloc_netf) = 0
+      iwork(iwloc_ncfn) = 0
+      iwork(iwloc_nni) = 0
+      iwork(iwloc_nli) = 0
+      iwork(iwloc_nps) = 0
+      iwork(iwloc_ncfl) = 0
+      iwork(iwloc_nrtfn) = 0
+      idid = 1
+   end subroutine check_first_call
+
+   subroutine check_info(info, ierr)
+   !! Checks that all elements of `info` are in the proper range. `info(1)` is checked
+   !! elsewhere, because it must be tested on every call. `info(18)` has no effect.
+      integer, intent(in) :: info(20)
+      integer, intent(out) :: ierr
+
+      ierr = 0
+      if (any(info(2:9) < 0 .or. info(2:9) > 1) &
+          .or. info(10) < 0 .or. info(10) > 3 &
+          .or. info(11) < 0 .or. info(11) > 2 &
+          .or. any(info(12:17) < 0 .or. info(12:17) > 1) &
+          .or. info(18) < 0 .or. info(18) > 2) ierr = illegal_info
+   end subroutine check_info
+
+   subroutine check_options(neq, info, rwork, iwork, ierr)
+   !! Checks `neq`, the maximum order, and the inputs of the Krylov solver and of the
+   !! initial condition calculation. It sets the default values of the latter two, if
+   !! indicated, and `iwork(iwloc_mxord)`.
+      integer, intent(in) :: neq, info(20)
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      integer, intent(out) :: ierr
+
+      integer :: mxord
+
+      ierr = 0
+      if (neq <= 0) then
+         ierr = illegal_neq
+         return
+      end if
+
+      ! Check and set the maximum order.
+      mxord = 5
+      if (info(9) /= 0) then
+         mxord = iwork(iwloc_mxord)
+         if (mxord < 1 .or. mxord > 5) then
+            ierr = illegal_maxord
+            return
+         end if
+      end if
+      iwork(iwloc_mxord) = mxord
+
+      ! Krylov solver: set the default values of `maxl`, `kmp`, `nrmax` and `epli`, or
+      ! verify the inputs.
+      if (info(12) /= 0) then
+         iwork(iwloc_miter) = info(12)
+         if (info(13) == 0) then
+            iwork(iwloc_maxl) = min(5, neq)
+            iwork(iwloc_kmp) = iwork(iwloc_maxl)
+            iwork(iwloc_nrmax) = 5
+            rwork(rwloc_epli) = 0.05_dp
+         else
+            if (iwork(iwloc_maxl) < 1 .or. iwork(iwloc_maxl) > neq) then
+               ierr = illegal_maxl
+            else if (iwork(iwloc_kmp) < 1 .or. iwork(iwloc_kmp) > iwork(iwloc_maxl)) then
+               ierr = illegal_kmp
+            else if (iwork(iwloc_nrmax) < 0) then
+               ierr = illegal_nrmax
+            else if (rwork(rwloc_epli) <= zero .or. rwork(rwloc_epli) >= one) then
+               ierr = illegal_epli
+            end if
+            if (ierr /= 0) return
+         end if
+      end if
+
+      ! Initial condition calculation: set the default values of the controls, or verify
+      ! the inputs.
+      if (info(11) /= 0) then
+         if (info(17) == 0) then
+            iwork(iwloc_mxnit) = 5
+            if (info(12) > 0) iwork(iwloc_mxnit) = 15
+            iwork(iwloc_mxnj) = 6
+            if (info(12) > 0) iwork(iwloc_mxnj) = 2
+            iwork(iwloc_mxnh) = 5
+            iwork(iwloc_lsoff) = 0
+            rwork(rwloc_epin) = 0.01_dp
+         else
+            if (iwork(iwloc_mxnit) <= 0 .or. iwork(iwloc_mxnj) <= 0 &
+                .or. iwork(iwloc_mxnh) <= 0 &
+                .or. iwork(iwloc_lsoff) < 0 .or. iwork(iwloc_lsoff) > 1 &
+                .or. rwork(rwloc_epin) <= zero) ierr = illegal_ic_controls
+         end if
+      end if
+   end subroutine check_options
+
+   subroutine set_constraint_layout(neq, info10, map)
+   !! Sets the flags of the constraints (`info(10)`) and the location of the `id` array.
+      integer, intent(in) :: neq, info10
+      type(workspace_map), intent(inout) :: map
+
+      map%icnflg = 0
+      map%nonneg = 0
+      map%lid = iwloc_icns
+      select case (info10)
+      case (0)
+         continue
+      case (1)
+         map%icnflg = 1
+         map%lid = iwloc_icns + neq
+      case (2)
+         map%nonneg = 1
+      case default
+         map%icnflg = 1
+         map%nonneg = 1
+         map%lid = iwloc_icns + neq
+      end select
+   end subroutine set_constraint_layout
+
+   subroutine check_lengths(neq, nrt, info, lrw, liw, lenic, lenid, iwork, ncphi, ierr)
+   !! Computes the type of the iteration matrix, the number of columns of `phi` and the
+   !! lengths of the work arrays, that direct (`info(12) = 0`) or Krylov (`info(12) = 1`)
+   !! methods need, stores them in `iwork`, and checks them against `lrw` and `liw`.
+      integer, intent(in) :: neq, nrt, info(20), lrw, liw, lenic, lenid
+      integer, intent(inout) :: iwork(*)
+      integer, intent(out) :: ncphi, ierr
+
+      integer :: leniw, leniwp, lenpd, lenrw, lenwp, maxl, mband, msave, mxord
+
+      ierr = 0
+      mxord = iwork(iwloc_mxord)
+      if (info(12) == 0) then
+
+         ! Compute `mtype`, etc. Check `ml` and `mu`.
+         ncphi = max(mxord + 1, 4)
+         if (info(6) == 0) then
+            lenpd = neq**2
+            lenrw = 60 + 3*nrt + (ncphi + 3)*neq + lenpd
+            if (info(5) == 0) then
+               iwork(iwloc_mtype) = 2
+            else
+               iwork(iwloc_mtype) = 1
+            end if
+         else
+            if (iwork(iwloc_ml) < 0 .or. iwork(iwloc_ml) >= neq) then
+               ierr = illegal_ml
+               return
+            end if
+            if (iwork(iwloc_mu) < 0 .or. iwork(iwloc_mu) >= neq) then
+               ierr = illegal_mu
+               return
+            end if
+            lenpd = (2*iwork(iwloc_ml) + iwork(iwloc_mu) + 1)*neq
+            if (info(5) == 0) then
+               iwork(iwloc_mtype) = 5
+               mband = iwork(iwloc_ml) + iwork(iwloc_mu) + 1
+               msave = (neq/mband) + 1
+               lenrw = 60 + 3*nrt + (ncphi + 3)*neq + lenpd + 2*msave
+            else
+               iwork(iwloc_mtype) = 4
+               lenrw = 60 + 3*nrt + (ncphi + 3)*neq + lenpd
+            end if
+         end if
+
+         ! Compute `leniw`, `lenwp`, `leniwp`.
+         leniw = 40 + lenic + lenid + neq
+         lenwp = 0
+         leniwp = 0
+
+      else
+         ncphi = mxord + 1
+         maxl = iwork(iwloc_maxl)
+         lenwp = iwork(iwloc_lenwp)
+         leniwp = iwork(iwloc_leniwp)
+         lenpd = (maxl + 3 + min(1, maxl - iwork(iwloc_kmp)))*neq &
+                 + (maxl + 3)*maxl + 1 + lenwp
+         lenrw = 60 + 3*nrt + (mxord + 5)*neq + lenpd
+         leniw = 40 + lenic + lenid + leniwp
+      end if
+      if (info(16) /= 0) lenrw = lenrw + neq
+
+      iwork(iwloc_leniw) = leniw
+      iwork(iwloc_lenrw) = lenrw
+      iwork(iwloc_npd) = lenpd
+      iwork(iwloc_lrwp) = lenpd - lenwp + 1
+      if (lrw < lenrw) then
+         ierr = illegal_lrw
+      else if (liw < leniw) then
+         ierr = illegal_liw
+      end if
+   end subroutine check_lengths
+
+   subroutine check_constraints(neq, y, lenic, iwork, ierr)
+   !! Checks the constraint types for legality, and `y` for consistency with them.
+      integer, intent(in) :: neq, lenic
+      real(dp), intent(in) :: y(*)
+      integer, intent(in) :: iwork(*)
+      integer, intent(out) :: ierr
+
+      integer :: i, ici, iret
+
+      ierr = 0
+      if (lenic <= 0) return
+      do i = 1, neq
+         ici = iwork(iwloc_icns - 1 + i)
+         if (ici < -2 .or. ici > 2) then
+            ierr = illegal_icnstr
+            return
+         end if
+      end do
+      call dcnst0(neq, y, iwork(iwloc_icns), iret)
+      if (iret /= 0) ierr = illegal_y_constraints
+   end subroutine check_constraints
+
+   subroutine check_id(neq, lenid, lid, iwork, iindex, ierr)
+   !! Checks the `id` array for legality, and sets `iindex = 0` if there is no algebraic
+   !! variable, `1` otherwise (also when `id` is not used).
+      integer, intent(in) :: neq, lenid, lid
+      integer, intent(in) :: iwork(*)
+      integer, intent(out) :: iindex, ierr
+
+      integer :: i
+
+      ierr = 0
+      iindex = 1
+      if (lenid <= 0) return
+      iindex = 0
+      do i = 1, neq
+         if (iwork(lid - 1 + i) /= 1 .and. iwork(lid - 1 + i) /= -1) then
+            ierr = illegal_id
+            return
+         end if
+         if (iwork(lid - 1 + i) == -1) iindex = 1
+      end do
+   end subroutine check_id
+
+   subroutine check_tolerances(neq, iwt, rtol, atol, ierr)
+   !! Checks `rtol` and `atol`: no negative element, and not all zero.
+      integer, intent(in) :: neq, iwt
+      real(dp), intent(in) :: rtol(*), atol(*)
+      integer, intent(out) :: ierr
+
+      integer :: i
+      logical :: nonzero
+      real(dp) :: atoli, rtoli
+
+      ierr = 0
+      nonzero = .false.
       rtoli = rtol(1)
       atoli = atol(1)
       do i = 1, neq
-         if (info(2) == 1) rtoli = rtol(i)
-         if (info(2) == 1) atoli = atol(i)
-         if (rtoli > zero .or. atoli > zero) nzflg = 1
-         if (rtoli < zero) goto 706
-         if (atoli < zero) goto 707
+         if (iwt == 1) rtoli = rtol(i)
+         if (iwt == 1) atoli = atol(i)
+         if (rtoli > zero .or. atoli > zero) nonzero = .true.
+         if (rtoli < zero) then
+            ierr = illegal_rtol
+            return
+         end if
+         if (atoli < zero) then
+            ierr = illegal_atol
+            return
+         end if
       end do
-      if (nzflg == 0) goto 708
+      if (.not. nonzero) ierr = illegal_tol_zero
+   end subroutine check_tolerances
 
-      ! Set pointers to RWORK and IWORK segments. For direct methods, SAVR is not used.
-      lsavr = rwloc_delta
-      if (info(12) /= 0) lsavr = rwloc_delta + neq
-      le = lsavr + neq
-      lwt = le + neq
-      lvt = lwt
-      if (info(16) /= 0) lvt = lwt + neq
-      lphi = lvt + neq
-      lr0 = lphi + ncphi*neq
-      lr1 = lr0 + nrt
-      lrx = lr1 + nrt
-      lwm = lrx + nrt
+   subroutine reject_input(ierr, liw, info, idid, iwork)
+   !! The only exit for illegal input: stores the code in `iwork`, and sets `info(1) = -1`
+   !! and `idid = -33`.
+      integer, intent(in) :: ierr, liw
+      integer, intent(inout) :: info(20), idid, iwork(*)
 
-      if (info(1) == 0) then
+      if (liw >= iwloc_ierr) iwork(iwloc_ierr) = ierr
+      info(1) = -1
+      idid = idid_illegal_input
+   end subroutine reject_input
 
-         !--------------------------------------------------------------------------------
-         ! This block is executed on the initial call only. Set the initial step size, the
-         ! error weight vector, and PHI. Compute unknown initial components of Y and YPRIME,
-         ! if requested.
-         !--------------------------------------------------------------------------------
+   !--------------------------------------------------------------------------------------
+   ! Layout of the work arrays
+   !--------------------------------------------------------------------------------------
 
-         tn = t
-         idid = 1
+   subroutine recall_map(iwork, map)
+   !! Recovers the values kept from the first call. `ncphi` must not be recomputed: it
+   !! sets the layout of `rwork`, and the caller can lower the maximum order between
+   !! calls.
+      integer, intent(in) :: iwork(*)
+      type(workspace_map), intent(out) :: map
 
-         ! Set error weight array WT and altered weight array VT.
-         call ddawts(neq, info(2), rtol, atol, y, rwork(lwt), rpar, ipar)
-         call dinvwt(neq, rwork(lwt), ier)
-         if (ier /= 0) goto 713
-         if (info(16) /= 0) then
-            do i = 1, neq
-               rwork(lvt + i - 1) = max(iwork(lid + i - 1), 0)*rwork(lwt + i - 1)
-            end do
+      map%lid = iwork(iwloc_lid)
+      map%ncphi = iwork(iwloc_ncphi)
+      map%nonneg = iwork(iwloc_nonneg)
+   end subroutine recall_map
+
+   subroutine set_offsets(neq, nrt, info, map)
+   !! Sets the positions of the segments of `rwork`. For direct methods, `savr` is not
+   !! used.
+      integer, intent(in) :: neq, nrt, info(20)
+      type(workspace_map), intent(inout) :: map
+
+      map%lsavr = rwloc_delta
+      if (info(12) /= 0) map%lsavr = rwloc_delta + neq
+      map%le = map%lsavr + neq
+      map%lwt = map%le + neq
+      map%lvt = map%lwt
+      if (info(16) /= 0) map%lvt = map%lwt + neq
+      map%lphi = map%lvt + neq
+      map%lr0 = map%lphi + map%ncphi*neq
+      map%lr1 = map%lr0 + nrt
+      map%lrx = map%lr1 + nrt
+      map%lwm = map%lrx + nrt
+   end subroutine set_offsets
+
+   !--------------------------------------------------------------------------------------
+   ! Start of the integration
+   !--------------------------------------------------------------------------------------
+
+   subroutine start_first_call(res, jac, psol, rt, neq, nrt, t, tout, y, yprime, info, &
+                               rtol, atol, idid, rwork, iwork, rpar, ipar, jroot, map, &
+                               tn, h, tstop, ierr, finished)
+   !! First call: sets the initial step size, the error weights and `phi`, and computes
+   !! the unknown initial components of `y` and `yprime`, if requested. If it is enough
+   !! to return (initial condition calculation failed, or `info(14) = 1`), it does so and
+   !! sets `finished`.
+      procedure(res_t) :: res
+      external :: jac
+      procedure(psol_t) :: psol
+      procedure(rt_t) :: rt
+      integer, intent(in) :: neq, nrt
+      real(dp), intent(inout) :: t
+      real(dp), intent(in) :: tout
+      real(dp), intent(inout) :: y(*), yprime(*)
+      integer, intent(inout) :: info(20)
+      real(dp), intent(inout) :: rtol(*), atol(*)
+      integer, intent(inout) :: idid
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*), jroot(*)
+      type(workspace_map), intent(in) :: map
+      real(dp), intent(out) :: tn, h, tstop
+      integer, intent(out) :: ierr
+      logical, intent(out) :: finished
+
+      integer :: i, ier, irt, itemp
+      real(dp) :: h0, hmin, tdist, uround
+
+      ierr = 0
+      finished = .false.
+      tstop = zero
+      h = zero
+      h0 = zero
+      tn = t
+      idid = 1
+
+      ! Set error weight array `wt` and altered weight array `vt`.
+      call set_weights(neq, info, rtol, atol, y, rwork, iwork, map, rpar, ipar, .true., &
+                       ier)
+      if (ier /= 0) then
+         ierr = illegal_weight
+         return
+      end if
+
+      ! Compute unit roundoff and `hmin`.
+      uround = epsilon(one)
+      rwork(rwloc_round) = uround
+      hmin = 4.0_dp*uround*max(abs(t), abs(tout))
+
+      ! Set/check `stptol` control for the initial condition calculation.
+      if (info(11) /= 0) then
+         if (info(17) == 0) then
+            rwork(rwloc_stol) = uround**0.6667_dp
+         else if (rwork(rwloc_stol) <= zero) then
+            ierr = illegal_ic_controls
+            return
+         end if
+      end if
+
+      ! Compute `epcon` and the square root of `neq` and its reciprocal, used inside the
+      ! iterative solver.
+      rwork(rwloc_epcon) = 0.33_dp
+      rwork(rwloc_sqrn) = sqrt(real(neq, dp))
+      rwork(rwloc_rsqrn) = 1.0_dp/rwork(rwloc_sqrn)
+
+      ! Check initial interval to see that it is long enough.
+      tdist = abs(tout - t)
+      if (tdist < hmin) then
+         ierr = illegal_tout_too_close
+         return
+      end if
+
+      call check_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, rpar, &
+                                ipar, h0, tstop, ierr)
+      if (ierr /= 0) return
+
+      if (info(11) /= 0) then
+
+         call compute_initial_conditions(res, jac, psol, neq, tdist, tn, y, yprime, &
+                                         info, rtol, atol, idid, rwork, iwork, rpar, &
+                                         ipar, map, h0, ierr)
+         if (ierr /= 0) return
+         if (idid < 0) then
+            ! `h` is still zero, as in the original.
+            call failure_return(tn, h, rwork, info, t)
+            finished = .true.
+            return
          end if
 
-         ! Compute unit roundoff and HMIN.
-         uround = epsilon(one)
-         rwork(rwloc_round) = uround
-         hmin = 4.0_dp*uround*max(abs(t), abs(tout))
-
-         ! Set/check STPTOL control for initial condition calculation.
-         if (info(11) /= 0) then
-            if (info(17) == 0) then
-               rwork(rwloc_stol) = uround**0.6667_dp
-            else
-               if (rwork(rwloc_stol) <= zero) goto 725
-            end if
+         ! If `info(14) = 1`, return now with `idid = 4`.
+         if (info(14) == 1) then
+            idid = idid_initial_conditions
+            h = h0
+            if (info(11) == 1) rwork(rwloc_hold) = h0
+            call success_return(tn, t, h, rwork)
+            finished = .true.
+            return
          end if
 
-         ! Compute EPCON and square root of NEQ and its reciprocal, used inside iterative
-         ! solver.
-         rwork(rwloc_epcon) = 0.33_dp
-         floatn = neq
-         rwork(rwloc_sqrn) = sqrt(floatn)
-         rwork(rwloc_rsqrn) = 1.0_dp/rwork(rwloc_sqrn)
-
-         ! Check initial interval to see that it is long enough.
-         tdist = abs(tout - t)
-         if (tdist < hmin) goto 714
-
-         ! Check H0, if this was input.
-         if (info(8) /= 0) then
-            h0 = rwork(rwloc_h)
-            if ((tout - t)*h0 < zero) goto 711
-            if (h0 == zero) goto 712
-         else
-            ! Compute initial stepsize, to be used by either DDSTP or DDASIC, depending on
-            ! INFO(11).
-            h0 = 0.001_dp*tdist
-            ypnorm = ddwnrm(neq, yprime, rwork(lvt), rpar, ipar)
-            if (ypnorm > 0.5_dp/h0) h0 = 0.5_dp/ypnorm
-            h0 = sign(h0, tout - t)
+         ! Update the `wt` and `vt` arrays one more time, with the new `y`.
+         call set_weights(neq, info, rtol, atol, y, rwork, iwork, map, rpar, ipar, &
+                          .true., ier)
+         if (ier /= 0) then
+            ierr = illegal_weight
+            return
          end if
 
-         ! Adjust H0 if necessary to meet HMAX bound.
-         if (info(7) /= 0) then
-            rh = abs(h0)/rwork(rwloc_hmax)
-            if (rh > one) h0 = h0/rh
-         end if
-
-         ! Check against TSTOP, if applicable.
-         if (info(4) /= 0) then
-            tstop = rwork(rwloc_tstop)
-            if ((tstop - t)*h0 < zero) goto 715
-            if ((t + h0 - tstop)*h0 > zero) h0 = tstop - t
-            if ((tstop - tout)*h0 < zero) goto 709
-         end if
-
-         if (info(11) /= 0) then
-
-            ! Compute unknown components of initial Y and YPRIME, depending on INFO(11) and
-            ! INFO(12). INFO(12) represents the nonlinear solver type (direct/Krylov). Pass
-            ! the name of the specific nonlinear solver, depending on INFO(12). The location
-            ! of the work arrays SAVR, YIC, YPIC, PWK also differ in the two cases.
-            ! For use in stopping tests, pass TSCALE = TDIST if INDEX = 0.
-            nwt = 1
-            epconi = rwork(rwloc_epin)*rwork(rwloc_epcon)
-            tscale = zero
-            if (iindex == 0) tscale = tdist
-            do
-               if (info(12) == 0) then
-                  lyic = lphi + 2*neq
-                  lypic = lyic + neq
-                  lpwk = lypic
-                  call ddasic(tn, y, yprime, neq, info(11), iwork(lid), &
-                              res, jac, psol, h0, tscale, rwork(lwt), nwt, idid, rpar, &
-                              ipar, &
-                              rwork(lphi), rwork(lsavr), rwork(rwloc_delta), rwork(le), &
-                              rwork(lyic), rwork(lypic), rwork(lpwk), rwork(lwm), iwork, &
-                              rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
-                              rwork(rwloc_rsqrn), epconi, rwork(rwloc_stol), info(15), &
-                              icnflg, iwork(iwloc_icns), ddasid)
-               else
-                  lyic = lwm
-                  lypic = lyic + neq
-                  lpwk = lypic + neq
-                  call ddasic(tn, y, yprime, neq, info(11), iwork(lid), &
-                              res, jac, psol, h0, tscale, rwork(lwt), nwt, idid, rpar, &
-                              ipar, &
-                              rwork(lphi), rwork(lsavr), rwork(rwloc_delta), rwork(le), &
-                              rwork(lyic), rwork(lypic), rwork(lpwk), rwork(lwm), iwork, &
-                              rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
-                              rwork(rwloc_rsqrn), epconi, rwork(rwloc_stol), info(15), &
-                              icnflg, iwork(iwloc_icns), ddasik)
-               end if
-
-               if (idid < 0) goto 600
-
-               ! DDASIC was successful. If this was the first call to DDASIC, update the WT
-               ! array (with the current Y) and call it again.
-               if (nwt == 2) exit
-               nwt = 2
-               call ddawts(neq, info(2), rtol, atol, y, rwork(lwt), rpar, ipar)
-               call dinvwt(neq, rwork(lwt), ier)
-               if (ier /= 0) goto 713
-            end do
-
-            ! If INFO(14) = 1, return now with IDID = 4.
-            if (info(14) == 1) then
-               idid = 4
-               h = h0
-               if (info(11) == 1) rwork(rwloc_hold) = h0
-               goto 590
-            end if
-
-            ! Update the WT and VT arrays one more time, with the new Y.
-            call ddawts(neq, info(2), rtol, atol, y, rwork(lwt), rpar, ipar)
-            call dinvwt(neq, rwork(lwt), ier)
-            if (ier /= 0) goto 713
-            if (info(16) /= 0) then
-               do i = 1, neq
-                  rwork(lvt + i - 1) = max(iwork(lid + i - 1), 0)*rwork(lwt + i - 1)
-               end do
-            end if
-
-            ! Reset the initial stepsize to be used by DDSTP. Use H0, if this was input.
-            ! Otherwise, recompute H0, and adjust it if necessary to meet HMAX bound.
-            if (info(8) /= 0) then
-               h0 = rwork(rwloc_h)
-            else
-               h0 = 0.001_dp*tdist
-               ypnorm = ddwnrm(neq, yprime, rwork(lvt), rpar, ipar)
-               if (ypnorm > 0.5_dp/h0) h0 = 0.5_dp/ypnorm
-               h0 = sign(h0, tout - t)
-            end if
-
-            if (info(7) /= 0) then
-               rh = abs(h0)/rwork(rwloc_hmax)
-               if (rh > one) h0 = h0/rh
-            end if
-
-            ! Check against TSTOP, if applicable.
-            if (info(4) /= 0) then
-               tstop = rwork(rwloc_tstop)
-               if ((t + h0 - tstop)*h0 > zero) h0 = tstop - t
-            end if
-
-         end if
-
-         ! Load H and RWORK(LH) with H0.
-         h = h0
-         rwork(rwloc_h) = h
-
-         ! Load Y and H*YPRIME into PHI(*,1) and PHI(*,2).
-         itemp = lphi + neq
-         do i = 1, neq
-            rwork(lphi + i - 1) = y(i)
-            rwork(itemp + i - 1) = h*yprime(i)
-         end do
-
-         ! Initialize T0 in RWORK; check for a zero of R near initial T.
-         rwork(rwloc_t0) = t
-         iwork(iwloc_irfnd) = 0
-         rwork(rwloc_psi) = h
-         rwork(rwloc_psi + 1) = 2.0_dp*h
-         iwork(iwloc_kold) = 1
-         if (nrt /= 0) then
-            call drchek(1, rt, nrt, neq, t, tout, y, yprime, rwork(lphi), &
-                        rwork(rwloc_psi), iwork(iwloc_kold), rwork(lr0), rwork(lr1), &
-                        rwork(lrx), jroot, irt, rwork(rwloc_round), info(3), &
-                        rwork, iwork, rpar, ipar)
-            if (irt < 0) goto 731
-         end if
-
-      else
-
-         !--------------------------------------------------------------------------------
-         ! This block is for continuation calls only. Its purpose is to check stop
-         ! conditions before taking a step. Adjust H if necessary to meet HMAX bound.
-         !--------------------------------------------------------------------------------
-
-         uround = rwork(rwloc_round)
-         done = .false.
-         tn = rwork(rwloc_tn)
-         h = rwork(rwloc_h)
-         if (nrt /= 0) then
-            ! Check for a zero of R near TN.
-            call drchek(2, rt, nrt, neq, tn, tout, y, yprime, rwork(lphi), &
-                        rwork(rwloc_psi), iwork(iwloc_kold), rwork(lr0), rwork(lr1), &
-                        rwork(lrx), jroot, irt, rwork(rwloc_round), info(3), &
-                        rwork, iwork, rpar, ipar)
-            if (irt < 0) goto 731
-            if (irt == 1) then
-               iwork(iwloc_irfnd) = 1
-               idid = 5
-               t = rwork(rwloc_t0)
-               goto 590
-            end if
-         end if
-
-         if (info(7) /= 0) then
-            rh = abs(h)/rwork(rwloc_hmax)
-            if (rh > one) h = h/rh
-         end if
-         if (t == tout) goto 719
-         if ((t - tout)*h > zero) goto 711
-
-         if (info(4) /= 1) then
-
-            ! No TSTOP.
-            if (info(3) /= 1) then
-               ! Interval-output mode.
-               if ((tn - tout)*h >= zero) then
-                  call ddatrp(tn, tout, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                              rwork(rwloc_psi))
-                  t = tout
-                  idid = 3
-                  done = .true.
-               end if
-            else if ((tn - t)*h > zero) then
-               ! Intermediate-output mode.
-               if ((tn - tout)*h >= zero) then
-                  call ddatrp(tn, tout, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                              rwork(rwloc_psi))
-                  t = tout
-                  idid = 3
-               else
-                  call ddatrp(tn, tn, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                              rwork(rwloc_psi))
-                  t = tn
-                  idid = 1
-               end if
-               done = .true.
-            end if
-
-         else
-
-            ! TSTOP.
-            tstop = rwork(rwloc_tstop)
-            if ((tn - tstop)*h > zero) goto 715
-            if ((tstop - tout)*h < zero) goto 709
-            if (info(3) /= 1) then
-               ! Interval-output mode.
-               if ((tn - tout)*h >= zero) then
-                  call ddatrp(tn, tout, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                              rwork(rwloc_psi))
-                  t = tout
-                  idid = 3
-                  done = .true.
-               end if
-            else if ((tn - t)*h > zero) then
-               ! Intermediate-output mode.
-               if ((tn - tout)*h >= zero) then
-                  call ddatrp(tn, tout, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                              rwork(rwloc_psi))
-                  t = tout
-                  idid = 3
-               else
-                  call ddatrp(tn, tn, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                              rwork(rwloc_psi))
-                  t = tn
-                  idid = 1
-               end if
-               done = .true.
-            end if
-
-            if (.not. done) then
-               ! Check whether we are within roundoff of TSTOP.
-               if (abs(tn - tstop) > 100.0_dp*uround*(abs(tn) + abs(h))) then
-                  tnext = tn + h
-                  if ((tnext - tstop)*h > zero) then
-                     h = tstop - tn
-                     rwork(rwloc_h) = h
-                  end if
-               else
-                  call ddatrp(tn, tstop, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                              rwork(rwloc_psi))
-                  idid = 2
-                  t = tstop
-                  done = .true.
-               end if
-            end if
-
-         end if
-
-         if (done) goto 590
+         call reset_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, rpar, &
+                                   ipar, h0, tstop)
 
       end if
 
-      !-----------------------------------------------------------------------------------
-      ! The next block contains the call to the one-step integrator DDSTP. This is a looping
-      ! point for the integration steps. Check for too many steps. Check for poor
-      ! Newton/Krylov performance. Update WT. Check for too much accuracy requested.
-      ! Compute minimum stepsize.
-      !-----------------------------------------------------------------------------------
+      ! Load `h` and `rwork(rwloc_h)` with `h0`.
+      h = h0
+      rwork(rwloc_h) = h
 
+      ! Load `y` and `h*yprime` into `phi(*,1)` and `phi(*,2)`.
+      itemp = map%lphi + neq
+      do i = 1, neq
+         rwork(map%lphi + i - 1) = y(i)
+         rwork(itemp + i - 1) = h*yprime(i)
+      end do
+
+      ! Initialize `t0` in `rwork`; check for a zero of `r` near the initial `t`.
+      rwork(rwloc_t0) = t
+      iwork(iwloc_irfnd) = 0
+      rwork(rwloc_psi) = h
+      rwork(rwloc_psi + 1) = 2.0_dp*h
+      iwork(iwloc_kold) = 1
+      if (nrt /= 0) then
+         call drchek(1, rt, nrt, neq, t, tout, y, yprime, rwork(map%lphi), &
+                     rwork(rwloc_psi), iwork(iwloc_kold), rwork(map%lr0), &
+                     rwork(map%lr1), rwork(map%lrx), jroot, irt, rwork(rwloc_round), &
+                     info(3), rwork, iwork, rpar, ipar)
+         if (irt < 0) ierr = illegal_roots_too_close
+      end if
+   end subroutine start_first_call
+
+   subroutine check_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, rpar, &
+                                   ipar, h0, tstop, ierr)
+   !! Sets the initial step size `h0`, to be used by `ddstp` or `ddasic`, depending on
+   !! `info(11)`, and checks it against `hmax` and `tstop`. Reads `tstop` if used.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, tout, tdist, yprime(*)
+      integer, intent(in) :: info(20)
+      real(dp), intent(in) :: rwork(*)
+      type(workspace_map), intent(in) :: map
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+      real(dp), intent(out) :: h0
+      real(dp), intent(inout) :: tstop
+      integer, intent(out) :: ierr
+
+      ierr = 0
+      if (info(8) /= 0) then
+         ! Check `h0`, which was input.
+         h0 = rwork(rwloc_h)
+         if ((tout - t)*h0 < zero) then
+            ierr = illegal_tout_behind_t
+            return
+         end if
+         if (h0 == zero) then
+            ierr = illegal_h0
+            return
+         end if
+      else
+         h0 = default_stepsize(neq, t, tout, tdist, yprime, rwork(map%lvt), rpar, ipar)
+      end if
+
+      ! Adjust `h0` if necessary to meet the `hmax` bound.
+      if (info(7) /= 0) call apply_hmax(rwork(rwloc_hmax), h0)
+
+      ! Check against `tstop`, if applicable.
+      if (info(4) /= 0) then
+         tstop = rwork(rwloc_tstop)
+         if ((tstop - t)*h0 < zero) then
+            ierr = illegal_tstop_behind_t
+            return
+         end if
+         if ((t + h0 - tstop)*h0 > zero) h0 = tstop - t
+         if ((tstop - tout)*h0 < zero) ierr = illegal_tstop_behind_tout
+      end if
+   end subroutine check_first_stepsize
+
+   subroutine reset_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, rpar, &
+                                   ipar, h0, tstop)
+   !! Resets the initial step size to be used by `ddstp`, after the initial condition
+   !! calculation. Uses `h0`, if this was input. Otherwise, recomputes it, with the new
+   !! `yprime`. It is adjusted to meet the `hmax` and `tstop` bounds. Unlike
+   !! [[check_first_stepsize]], it checks nothing.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, tout, tdist, yprime(*)
+      integer, intent(in) :: info(20)
+      real(dp), intent(in) :: rwork(*)
+      type(workspace_map), intent(in) :: map
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+      real(dp), intent(out) :: h0
+      real(dp), intent(inout) :: tstop
+
+      if (info(8) /= 0) then
+         h0 = rwork(rwloc_h)
+      else
+         h0 = default_stepsize(neq, t, tout, tdist, yprime, rwork(map%lvt), rpar, ipar)
+      end if
+
+      if (info(7) /= 0) call apply_hmax(rwork(rwloc_hmax), h0)
+
+      if (info(4) /= 0) then
+         tstop = rwork(rwloc_tstop)
+         if ((t + h0 - tstop)*h0 > zero) h0 = tstop - t
+      end if
+   end subroutine reset_first_stepsize
+
+   function default_stepsize(neq, t, tout, tdist, yprime, vt, rpar, ipar) result(h0)
+   !! Initial step size when the caller gives none: a fraction of the interval, reduced if
+   !! `yprime` is large, with the sign of the direction of integration.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, tout, tdist, yprime(*), vt(*)
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+      real(dp) :: h0
+
+      real(dp) :: ypnorm
+
+      h0 = 0.001_dp*tdist
+      ypnorm = ddwnrm(neq, yprime, vt, rpar, ipar)
+      if (ypnorm > 0.5_dp/h0) h0 = 0.5_dp/ypnorm
+      h0 = sign(h0, tout - t)
+   end function default_stepsize
+
+   subroutine apply_hmax(hmax, h)
+   !! Reduces `abs(h)` to `hmax`, if it is larger.
+      real(dp), intent(in) :: hmax
+      real(dp), intent(inout) :: h
+
+      real(dp) :: rh
+
+      rh = abs(h)/hmax
+      if (rh > one) h = h/rh
+   end subroutine apply_hmax
+
+   subroutine set_weights(neq, info, rtol, atol, y, rwork, iwork, map, rpar, ipar, &
+                          with_vt, ier)
+   !! Sets the error weights `wt` from `y` (inverted: `ier /= 0` if one is not positive)
+   !! and, if `with_vt` and `info(16) /= 0`, the altered weights `vt`, in which the
+   !! algebraic variables have no weight.
+      integer, intent(in) :: neq, info(20)
+      real(dp), intent(in) :: rtol(*), atol(*), y(*)
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(in) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+      logical, intent(in) :: with_vt
+      integer, intent(out) :: ier
+
+      integer :: i
+
+      call ddawts(neq, info(2), rtol, atol, y, rwork(map%lwt), rpar, ipar)
+      call dinvwt(neq, rwork(map%lwt), ier)
+      if (ier /= 0) return
+      if (with_vt .and. info(16) /= 0) then
+         do i = 1, neq
+            rwork(map%lvt + i - 1) = max(iwork(map%lid + i - 1), 0)*rwork(map%lwt + i - 1)
+         end do
+      end if
+   end subroutine set_weights
+
+   subroutine compute_initial_conditions(res, jac, psol, neq, tdist, tn, y, yprime, &
+                                         info, rtol, atol, idid, rwork, iwork, rpar, &
+                                         ipar, map, h0, ierr)
+   !! Computes the unknown components of the initial `y` and `yprime` with `ddasic`,
+   !! depending on `info(11)`. The first time, the weights are those of the given `y`;
+   !! then they are updated with the computed `y`, and `ddasic` is called again.
+   !! `idid < 0` if `ddasic` fails; `ierr /= 0` if an error weight is not positive.
+      procedure(res_t) :: res
+      external :: jac
+      procedure(psol_t) :: psol
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: tdist
+      real(dp), intent(inout) :: tn, y(*), yprime(*)
+      integer, intent(in) :: info(20)
+      real(dp), intent(in) :: rtol(*), atol(*)
+      integer, intent(inout) :: idid
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+      type(workspace_map), intent(in) :: map
+      real(dp), intent(inout) :: h0
+      integer, intent(out) :: ierr
+
+      integer :: ier, nwt
+      real(dp) :: epconi, tscale
+
+      ierr = 0
+      nwt = 1
+      epconi = rwork(rwloc_epin)*rwork(rwloc_epcon)
+      ! For use in stopping tests, pass `tscale = tdist` if `index = 0`.
+      tscale = zero
+      if (map%iindex == 0) tscale = tdist
+      do
+         call call_ddasic(res, jac, psol, neq, tn, y, yprime, info, h0, tscale, nwt, &
+                          idid, rwork, iwork, rpar, ipar, map, epconi)
+         if (idid < 0) return
+
+         ! `ddasic` was successful. If this was the first call, update the `wt` array
+         ! (with the current `y`) and call it again.
+         if (nwt == 2) exit
+         nwt = 2
+         call set_weights(neq, info, rtol, atol, y, rwork, iwork, map, rpar, ipar, &
+                          .false., ier)
+         if (ier /= 0) then
+            ierr = illegal_weight
+            return
+         end if
+      end do
+   end subroutine compute_initial_conditions
+
+   subroutine call_ddasic(res, jac, psol, neq, tn, y, yprime, info, h0, tscale, nwt, &
+                          idid, rwork, iwork, rpar, ipar, map, epconi)
+   !! Calls `ddasic` with the nonlinear solver that `info(12)` selects (direct or
+   !! Krylov). The location of the work arrays `yic`, `ypic`, `pwk` also differs.
+      procedure(res_t) :: res
+      external :: jac
+      procedure(psol_t) :: psol
+      integer, intent(in) :: neq, info(20), nwt
+      real(dp), intent(inout) :: tn, y(*), yprime(*), h0
+      real(dp), intent(in) :: tscale, epconi
+      integer, intent(inout) :: idid
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+      type(workspace_map), intent(in) :: map
+
+      integer :: lpwk, lyic, lypic
+
+      if (info(12) == 0) then
+         lyic = map%lphi + 2*neq
+         lypic = lyic + neq
+         lpwk = lypic
+         call ddasic(tn, y, yprime, neq, info(11), iwork(map%lid), &
+                     res, jac, psol, h0, tscale, rwork(map%lwt), nwt, idid, rpar, &
+                     ipar, &
+                     rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
+                     rwork(map%le), &
+                     rwork(lyic), rwork(lypic), rwork(lpwk), rwork(map%lwm), iwork, &
+                     rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
+                     rwork(rwloc_rsqrn), epconi, rwork(rwloc_stol), info(15), &
+                     map%icnflg, iwork(iwloc_icns), ddasid)
+      else
+         lyic = map%lwm
+         lypic = lyic + neq
+         lpwk = lypic + neq
+         call ddasic(tn, y, yprime, neq, info(11), iwork(map%lid), &
+                     res, jac, psol, h0, tscale, rwork(map%lwt), nwt, idid, rpar, &
+                     ipar, &
+                     rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
+                     rwork(map%le), &
+                     rwork(lyic), rwork(lypic), rwork(lpwk), rwork(map%lwm), iwork, &
+                     rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
+                     rwork(rwloc_rsqrn), epconi, rwork(rwloc_stol), info(15), &
+                     map%icnflg, iwork(iwloc_icns), ddasik)
+      end if
+   end subroutine call_ddasic
+
+   subroutine start_continuation(rt, neq, nrt, t, tout, y, yprime, info, idid, rwork, &
+                                 iwork, rpar, ipar, jroot, map, tn, h, tstop, ierr, &
+                                 finished)
+   !! Continuation call: checks for a root near `tn`, and the stop conditions before
+   !! taking a step. If one of them is enough to return, it does so and sets `finished`.
+   !! Adjusts `h` if necessary to meet the `hmax` bound.
+      procedure(rt_t) :: rt
+      integer, intent(in) :: neq, nrt
+      real(dp), intent(inout) :: t
+      real(dp), intent(in) :: tout
+      real(dp), intent(inout) :: y(*), yprime(*)
+      integer, intent(in) :: info(20)
+      integer, intent(inout) :: idid
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*), jroot(*)
+      type(workspace_map), intent(in) :: map
+      real(dp), intent(out) :: tn, h
+      real(dp), intent(inout) :: tstop
+      integer, intent(out) :: ierr
+      logical, intent(out) :: finished
+
+      integer :: irt
+
+      ierr = 0
+      finished = .false.
+      tn = rwork(rwloc_tn)
+      h = rwork(rwloc_h)
+
+      if (nrt /= 0) then
+         ! Check for a zero of `r` near `tn`.
+         call drchek(2, rt, nrt, neq, tn, tout, y, yprime, rwork(map%lphi), &
+                     rwork(rwloc_psi), iwork(iwloc_kold), rwork(map%lr0), &
+                     rwork(map%lr1), rwork(map%lrx), jroot, irt, rwork(rwloc_round), &
+                     info(3), rwork, iwork, rpar, ipar)
+         if (irt < 0) then
+            ierr = illegal_roots_too_close
+            return
+         end if
+         if (irt == 1) then
+            call root_found(t, idid, rwork, iwork)
+            call success_return(tn, t, h, rwork)
+            finished = .true.
+            return
+         end if
+      end if
+
+      if (info(7) /= 0) call apply_hmax(rwork(rwloc_hmax), h)
+      if (t == tout) then
+         ierr = illegal_tout_equal_t
+         return
+      end if
+      if ((t - tout)*h > zero) then
+         ierr = illegal_tout_behind_t
+         return
+      end if
+
+      call stop_tests_before_step(neq, tout, tn, info, y, yprime, rwork, iwork, map, &
+                                  t, h, idid, tstop, finished, ierr)
+      if (ierr /= 0) return
+      if (finished) call success_return(tn, t, h, rwork)
+   end subroutine start_continuation
+
+   !--------------------------------------------------------------------------------------
+   ! Integration steps
+   !--------------------------------------------------------------------------------------
+
+   subroutine integrate(res, jac, psol, rt, neq, nrt, t, tout, y, yprime, info, rtol, &
+                        atol, idid, rwork, iwork, rpar, ipar, jroot, map, tn, h, tstop)
+   !! Loop of the integration steps: checks for too many steps, updates the error
+   !! weights, checks for too much accuracy requested, computes the minimum step size,
+   !! calls the one-step integrator, and tests for roots and for the stop conditions.
+   !! It returns when the task is completed or interrupted.
+      procedure(res_t) :: res
+      external :: jac
+      procedure(psol_t) :: psol
+      procedure(rt_t) :: rt
+      integer, intent(in) :: neq, nrt
+      real(dp), intent(inout) :: t
+      real(dp), intent(in) :: tout
+      real(dp), intent(inout) :: y(*), yprime(*)
+      integer, intent(inout) :: info(20)
+      real(dp), intent(inout) :: rtol(*), atol(*)
+      integer, intent(inout) :: idid
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*), jroot(*)
+      type(workspace_map), intent(in) :: map
+      real(dp), intent(inout) :: tn, h, tstop
+
+      integer :: ier, irt
+      logical :: done, ok
+      real(dp) :: hmin, uround
+
+      uround = rwork(rwloc_round)
       do
 
          ! Check for too many steps.
          if ((iwork(iwloc_nst) - iwork(iwloc_nstl)) >= 500) then
-            idid = -1
-            goto 600
+            idid = idid_too_many_steps
+            call failure_return(tn, h, rwork, info, t)
+            return
          end if
 
-         ! Check for poor Newton/Krylov performance.
-         if (info(12) /= 0) then
-            nstd = iwork(iwloc_nst) - iwork(iwloc_nstl)
-            nnid = iwork(iwloc_nni) - nni0
-            if (nstd >= 10 .and. nnid /= 0) then
-               avlin = real(iwork(iwloc_nli) - nli0, dp)/real(nnid, dp)
-               rcfn = real(iwork(iwloc_ncfn) - ncfn0, dp)/real(nstd, dp)
-               rcfl = real(iwork(iwloc_ncfl) - ncfl0, dp)/real(nnid, dp)
-               fmaxl = iwork(iwloc_maxl)
-               lavl = avlin > fmaxl
-               lcfn = rcfn > 0.9_dp
-               lcfl = rcfl > 0.9_dp
-               lwarn = lavl .or. lcfn .or. lcfl
-               if (lwarn) then
-                  nwarn = nwarn + 1
-                  if (nwarn <= 10) then
-                     if (lavl) then
-                        msg = 'DASKR-- Warning. Poor iterative algorithm performance   '
-                        call xerrwd(msg, 56, 501, 0, 0, 0, 0, 0, zero, zero)
-                        msg = '      at T = R1. Average no. of linear iterations = R2  '
-                        call xerrwd(msg, 56, 501, 0, 0, 0, 0, 2, tn, avlin)
-                     end if
-                     if (lcfn) then
-                        msg = 'DASKR-- Warning. Poor iterative algorithm performance   '
-                        call xerrwd(msg, 56, 502, 0, 0, 0, 0, 0, zero, zero)
-                        msg = '      at T = R1. Nonlinear convergence failure rate = R2'
-                        call xerrwd(msg, 56, 502, 0, 0, 0, 0, 2, tn, rcfn)
-                     end if
-                     if (lcfl) then
-                        msg = 'DASKR-- Warning. Poor iterative algorithm performance   '
-                        call xerrwd(msg, 56, 503, 0, 0, 0, 0, 0, zero, zero)
-                        msg = '      at T = R1. Linear convergence failure rate = R2   '
-                        call xerrwd(msg, 56, 503, 0, 0, 0, 0, 2, tn, rcfl)
-                     end if
-                  end if
-               end if
-            end if
-         end if
-
-         ! Update WT and VT, if this is not the first call.
-         call ddawts(neq, info(2), rtol, atol, rwork(lphi), rwork(lwt), rpar, ipar)
-         call dinvwt(neq, rwork(lwt), ier)
+         ! Update `wt` and `vt`.
+         call set_weights(neq, info, rtol, atol, rwork(map%lphi), rwork, iwork, map, &
+                          rpar, ipar, .true., ier)
          if (ier /= 0) then
-            idid = -3
-            goto 600
-         end if
-         if (info(16) /= 0) then
-            do i = 1, neq
-               rwork(lvt + i - 1) = max(iwork(lid + i - 1), 0)*rwork(lwt + i - 1)
-            end do
+            idid = idid_zero_weight
+            call failure_return(tn, h, rwork, info, t)
+            return
          end if
 
          ! Test for too much accuracy requested.
-         r = ddwnrm(neq, rwork(lphi), rwork(lwt), rpar, ipar)*100.0_dp*uround
-         if (.not. (r <= one)) then
-            ! Multiply RTOL and ATOL by R and return.
-            if (info(2) == 1) then
-               do i = 1, neq
-                  rtol(i) = r*rtol(i)
-                  atol(i) = r*atol(i)
-               end do
-            else
-               rtol(1) = r*rtol(1)
-               atol(1) = r*atol(1)
-            end if
-            idid = -2
-            goto 600
+         call check_accuracy(neq, info(2), rwork(map%lphi), rwork(map%lwt), uround, &
+                             rpar, ipar, rtol, atol, ok)
+         if (.not. ok) then
+            idid = idid_too_much_accuracy
+            call failure_return(tn, h, rwork, info, t)
+            return
          end if
 
          ! Compute minimum stepsize.
          hmin = 4.0_dp*uround*max(abs(tn), abs(tout))
 
-         ! Test H vs. HMAX
-         if (info(7) /= 0) then
-            rh = abs(h)/rwork(rwloc_hmax)
-            if (rh > one) h = h/rh
+         ! Test `h` vs. `hmax`.
+         if (info(7) /= 0) call apply_hmax(rwork(rwloc_hmax), h)
+
+         call take_step(res, jac, psol, neq, tn, y, yprime, h, info, idid, rwork, iwork, &
+                        rpar, ipar, map, hmin)
+         if (idid < 0) then
+            call failure_return(tn, h, rwork, info, t)
+            return
          end if
 
-         ! Call the one-step integrator. Note that INFO(12) represents the nonlinear solver
-         ! type. Pass the required nonlinear solver, depending upon INFO(12).
-         if (info(12) == 0) then
-            call ddstp(tn, y, yprime, neq, &
-                       res, jac, psol, h, rwork(lwt), rwork(lvt), info(1), idid, rpar, &
-                       ipar, &
-                       rwork(lphi), rwork(lsavr), rwork(rwloc_delta), rwork(le), &
-                       rwork(lwm), iwork, &
-                       rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
-                       rwork(rwloc_psi), rwork(rwloc_sigma), &
-                       rwork(rwloc_cj), rwork(rwloc_cjold), rwork(rwloc_hold), &
-                       rwork(rwloc_s), hmin, &
-                       rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
-                       rwork(rwloc_rsqrn), &
-                       rwork(rwloc_epcon), iwork(iwloc_phase), iwork(iwloc_jcalc), &
-                       info(15), iwork(iwloc_k), iwork(iwloc_kold), iwork(iwloc_ns), &
-                       nonneg, &
-                       info(12), &
-                       dnedd)
-         else
-            call ddstp(tn, y, yprime, neq, &
-                       res, jac, psol, h, rwork(lwt), rwork(lvt), info(1), idid, rpar, &
-                       ipar, &
-                       rwork(lphi), rwork(lsavr), rwork(rwloc_delta), rwork(le), &
-                       rwork(lwm), iwork, &
-                       rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
-                       rwork(rwloc_psi), rwork(rwloc_sigma), &
-                       rwork(rwloc_cj), rwork(rwloc_cjold), rwork(rwloc_hold), &
-                       rwork(rwloc_s), hmin, &
-                       rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
-                       rwork(rwloc_rsqrn), &
-                       rwork(rwloc_epcon), iwork(iwloc_phase), iwork(iwloc_jcalc), &
-                       info(15), iwork(iwloc_k), iwork(iwloc_kold), iwork(iwloc_ns), &
-                       nonneg, &
-                       info(12), &
-                       dnedk)
-         end if
-
-         if (idid < 0) goto 600
-
-         !--------------------------------------------------------------------------------
-         ! This block handles the case of a successful return from DDSTP (IDID=1). Test for
-         ! stop conditions.
-         !--------------------------------------------------------------------------------
-
+         ! Successful step (`idid = 1`). Test for roots and for stop conditions.
          if (nrt /= 0) then
-            ! Check for a zero of R near TN.
-            call drchek(3, rt, nrt, neq, tn, tout, y, yprime, rwork(lphi), &
-                        rwork(rwloc_psi), iwork(iwloc_kold), rwork(lr0), rwork(lr1), &
-                        rwork(lrx), jroot, irt, rwork(rwloc_round), info(3), &
-                        rwork, iwork, rpar, ipar)
+            ! Check for a zero of `r` near `tn`.
+            call drchek(3, rt, nrt, neq, tn, tout, y, yprime, rwork(map%lphi), &
+                        rwork(rwloc_psi), iwork(iwloc_kold), rwork(map%lr0), &
+                        rwork(map%lr1), rwork(map%lrx), jroot, irt, rwork(rwloc_round), &
+                        info(3), rwork, iwork, rpar, ipar)
             if (irt == 1) then
-               iwork(iwloc_irfnd) = 1
-               idid = 5
-               t = rwork(rwloc_t0)
-               goto 590
+               call root_found(t, idid, rwork, iwork)
+               call success_return(tn, t, h, rwork)
+               return
             end if
          end if
 
-         if (info(4) == 0) then
-
-            ! Stopping tests for the case of no TSTOP.
-            if ((tn - tout)*h >= zero) then
-               call ddatrp(tn, tout, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                           rwork(rwloc_psi))
-               t = tout
-               idid = 3
-               goto 590
-            end if
-            if (info(3) == 0) cycle
-            t = tn
-            idid = 1
-            goto 590
-
+         call stop_tests_after_step(neq, tout, tn, info, y, yprime, rwork, iwork, map, &
+                                    tstop, uround, t, h, idid, done)
+         if (done) then
+            call success_return(tn, t, h, rwork)
+            return
          end if
-
-         if (info(3) == 0) then
-
-            ! Stopping tests for the TSTOP case, interval-output mode.
-            if (abs(tn - tstop) <= 100.0_dp*uround*(abs(tn) + abs(h))) then
-               call ddatrp(tn, tstop, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                           rwork(rwloc_psi))
-               t = tstop
-               idid = 2
-               goto 590
-            end if
-            if ((tn - tout)*h >= zero) then
-               call ddatrp(tn, tout, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                           rwork(rwloc_psi))
-               t = tout
-               idid = 3
-               goto 590
-            end if
-            tnext = tn + h
-            if ((tnext - tstop)*h > zero) h = tstop - tn
-            cycle
-
-         end if
-
-         ! Stopping tests for the TSTOP case, intermediate-output mode.
-         if (abs(tn - tstop) <= 100.0_dp*uround*(abs(tn) + abs(h))) then
-            call ddatrp(tn, tstop, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                        rwork(rwloc_psi))
-            t = tstop
-            idid = 2
-            goto 590
-         end if
-         if ((tn - tout)*h >= zero) then
-            call ddatrp(tn, tout, y, yprime, neq, iwork(iwloc_kold), rwork(lphi), &
-                        rwork(rwloc_psi))
-            t = tout
-            idid = 3
-            goto 590
-         end if
-         t = tn
-         idid = 1
-         goto 590
 
       end do
+   end subroutine integrate
 
-      !-----------------------------------------------------------------------------------
-      ! All successful returns from DASKR are made from this block.
-      !-----------------------------------------------------------------------------------
+   subroutine check_accuracy(neq, iwt, phi, wt, uround, rpar, ipar, rtol, atol, ok)
+   !! Tests for too much accuracy requested. If so (`ok = .false.`), multiplies `rtol` and
+   !! `atol` by the factor that the machine precision requires.
+      integer, intent(in) :: neq, iwt
+      real(dp), intent(in) :: phi(*), wt(*), uround
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+      real(dp), intent(inout) :: rtol(*), atol(*)
+      logical, intent(out) :: ok
 
-   590 continue
+      integer :: i
+      real(dp) :: r
+
+      r = ddwnrm(neq, phi, wt, rpar, ipar)*100.0_dp*uround
+      ok = r <= one
+      if (ok) return
+      if (iwt == 1) then
+         do i = 1, neq
+            rtol(i) = r*rtol(i)
+            atol(i) = r*atol(i)
+         end do
+      else
+         rtol(1) = r*rtol(1)
+         atol(1) = r*atol(1)
+      end if
+   end subroutine check_accuracy
+
+   subroutine take_step(res, jac, psol, neq, tn, y, yprime, h, info, idid, rwork, iwork, &
+                        rpar, ipar, map, hmin)
+   !! Calls the one-step integrator `ddstp` with the nonlinear solver that `info(12)`
+   !! selects (direct or Krylov).
+      procedure(res_t) :: res
+      external :: jac
+      procedure(psol_t) :: psol
+      integer, intent(in) :: neq
+      real(dp), intent(inout) :: tn, y(*), yprime(*), h
+      integer, intent(inout) :: info(20)
+      integer, intent(inout) :: idid
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+      type(workspace_map), intent(in) :: map
+      real(dp), intent(in) :: hmin
+
+      if (info(12) == 0) then
+         call ddstp(tn, y, yprime, neq, &
+                    res, jac, psol, h, rwork(map%lwt), rwork(map%lvt), info(1), idid, &
+                    rpar, ipar, &
+                    rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
+                    rwork(map%le), rwork(map%lwm), iwork, &
+                    rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
+                    rwork(rwloc_psi), rwork(rwloc_sigma), &
+                    rwork(rwloc_cj), rwork(rwloc_cjold), rwork(rwloc_hold), &
+                    rwork(rwloc_s), hmin, &
+                    rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
+                    rwork(rwloc_rsqrn), &
+                    rwork(rwloc_epcon), iwork(iwloc_phase), iwork(iwloc_jcalc), &
+                    info(15), iwork(iwloc_k), iwork(iwloc_kold), iwork(iwloc_ns), &
+                    map%nonneg, &
+                    info(12), &
+                    dnedd)
+      else
+         call ddstp(tn, y, yprime, neq, &
+                    res, jac, psol, h, rwork(map%lwt), rwork(map%lvt), info(1), idid, &
+                    rpar, ipar, &
+                    rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
+                    rwork(map%le), rwork(map%lwm), iwork, &
+                    rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
+                    rwork(rwloc_psi), rwork(rwloc_sigma), &
+                    rwork(rwloc_cj), rwork(rwloc_cjold), rwork(rwloc_hold), &
+                    rwork(rwloc_s), hmin, &
+                    rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
+                    rwork(rwloc_rsqrn), &
+                    rwork(rwloc_epcon), iwork(iwloc_phase), iwork(iwloc_jcalc), &
+                    info(15), iwork(iwloc_k), iwork(iwloc_kold), iwork(iwloc_ns), &
+                    map%nonneg, &
+                    info(12), &
+                    dnedk)
+      end if
+   end subroutine take_step
+
+   !--------------------------------------------------------------------------------------
+   ! Stop tests
+   !--------------------------------------------------------------------------------------
+
+   subroutine stop_tests_before_step(neq, tout, tn, info, y, yprime, rwork, iwork, map, &
+                                     t, h, idid, tstop, done, ierr)
+   !! Continuation call: checks the stop conditions before taking a step. If `tout`,
+   !! the next step (intermediate-output mode) or `tstop` was reached, interpolates, sets
+   !! `t` and `idid`, and `done`. Otherwise, it adjusts `h` not to step over `tstop`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: tout, tn
+      integer, intent(in) :: info(20)
+      real(dp), intent(inout) :: y(*), yprime(*)
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(in) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+      real(dp), intent(inout) :: t, h
+      integer, intent(inout) :: idid
+      real(dp), intent(inout) :: tstop
+      logical, intent(out) :: done
+      integer, intent(out) :: ierr
+
+      real(dp) :: tnext
+
+      ierr = 0
+      done = .false.
+
+      if (info(4) == 1) then
+         tstop = rwork(rwloc_tstop)
+         if ((tn - tstop)*h > zero) then
+            ierr = illegal_tstop_behind_t
+            return
+         end if
+         if ((tstop - tout)*h < zero) then
+            ierr = illegal_tstop_behind_tout
+            return
+         end if
+      end if
+
+      if (info(3) /= 1) then
+         ! Interval-output mode.
+         if ((tn - tout)*h >= zero) then
+            call interpolate_output(tout, idid_tout_reached, neq, tn, y, yprime, rwork, &
+                                    iwork, map, t, idid)
+            done = .true.
+         end if
+      else if ((tn - t)*h > zero) then
+         ! Intermediate-output mode.
+         if ((tn - tout)*h >= zero) then
+            call interpolate_output(tout, idid_tout_reached, neq, tn, y, yprime, rwork, &
+                                    iwork, map, t, idid)
+         else
+            call interpolate_output(tn, idid_step_taken, neq, tn, y, yprime, rwork, &
+                                    iwork, map, t, idid)
+         end if
+         done = .true.
+      end if
+      if (done .or. info(4) /= 1) return
+
+      ! Check whether we are within roundoff of `tstop`.
+      if (abs(tn - tstop) > 100.0_dp*rwork(rwloc_round)*(abs(tn) + abs(h))) then
+         tnext = tn + h
+         if ((tnext - tstop)*h > zero) then
+            h = tstop - tn
+            rwork(rwloc_h) = h
+         end if
+      else
+         call interpolate_output(tstop, idid_tstop_reached, neq, tn, y, yprime, rwork, &
+                                 iwork, map, t, idid)
+         done = .true.
+      end if
+   end subroutine stop_tests_before_step
+
+   subroutine stop_tests_after_step(neq, tout, tn, info, y, yprime, rwork, iwork, map, &
+                                    tstop, uround, t, h, idid, done)
+   !! Checks the stop conditions after a successful step: `tstop` (if `info(4) /= 0`),
+   !! then `tout`, then the intermediate-output mode (`info(3) /= 0`). If one is met,
+   !! interpolates, sets `t` and `idid`, and `done`. Otherwise, it adjusts `h` not to
+   !! step over `tstop`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: tout, tn
+      integer, intent(in) :: info(20)
+      real(dp), intent(inout) :: y(*), yprime(*)
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(in) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+      real(dp), intent(in) :: tstop, uround
+      real(dp), intent(inout) :: t, h
+      integer, intent(inout) :: idid
+      logical, intent(out) :: done
+
+      real(dp) :: tnext
+
+      done = .true.
+      if (info(4) /= 0) then
+         if (abs(tn - tstop) <= 100.0_dp*uround*(abs(tn) + abs(h))) then
+            call interpolate_output(tstop, idid_tstop_reached, neq, tn, y, yprime, &
+                                    rwork, iwork, map, t, idid)
+            return
+         end if
+      end if
+      if ((tn - tout)*h >= zero) then
+         call interpolate_output(tout, idid_tout_reached, neq, tn, y, yprime, rwork, &
+                                 iwork, map, t, idid)
+         return
+      end if
+      if (info(3) /= 0) then
+         t = tn
+         idid = idid_step_taken
+         return
+      end if
+
+      ! Continue stepping, but not past `tstop`.
+      done = .false.
+      if (info(4) /= 0) then
+         tnext = tn + h
+         if ((tnext - tstop)*h > zero) h = tstop - tn
+      end if
+   end subroutine stop_tests_after_step
+
+   subroutine interpolate_output(tt, code, neq, tn, y, yprime, rwork, iwork, map, t, idid)
+   !! Interpolates the solution at `tt` into `y` and `yprime`, and sets `t = tt` and
+   !! `idid = code`.
+      real(dp), intent(in) :: tt
+      integer, intent(in) :: code, neq
+      real(dp), intent(in) :: tn
+      real(dp), intent(inout) :: y(*), yprime(*)
+      real(dp), intent(in) :: rwork(*)
+      integer, intent(in) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+      real(dp), intent(out) :: t
+      integer, intent(out) :: idid
+
+      call ddatrp(tn, tt, y, yprime, neq, iwork(iwloc_kold), rwork(map%lphi), &
+                  rwork(rwloc_psi))
+      t = tt
+      idid = code
+   end subroutine interpolate_output
+
+   subroutine root_found(t, idid, rwork, iwork)
+   !! A root was found: flags it, and returns the point where it is.
+      real(dp), intent(out) :: t
+      integer, intent(out) :: idid
+      real(dp), intent(in) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+
+      iwork(iwloc_irfnd) = 1
+      idid = idid_root_found
+      t = rwork(rwloc_t0)
+   end subroutine root_found
+
+   !--------------------------------------------------------------------------------------
+   ! Returns
+   !--------------------------------------------------------------------------------------
+
+   subroutine success_return(tn, t, h, rwork)
+   !! All successful returns: saves `tn`, the last `t` and `h` for the next call.
+      real(dp), intent(in) :: tn, t, h
+      real(dp), intent(inout) :: rwork(*)
+
       rwork(rwloc_tn) = tn
       rwork(rwloc_tlast) = t
       rwork(rwloc_h) = h
-      return
+   end subroutine success_return
 
-      !-----------------------------------------------------------------------------------
-      ! This block handles all unsuccessful returns other than for illegal input.
-      !-----------------------------------------------------------------------------------
-
-   600 continue
-      select case (-idid)
-
-      case (4)
-         continue
-
-      case (2)
-         ! Too much accuracy for machine precision.
-         msg = 'DASKR--  AT T (=R1) TOO MUCH ACCURACY REQUESTED'
-         call xerrwd(msg, 47, 620, 0, 0, 0, 0, 1, tn, zero)
-         msg = 'DASKR--  FOR PRECISION OF MACHINE. RTOL AND ATOL'
-         call xerrwd(msg, 48, 621, 0, 0, 0, 0, 0, zero, zero)
-         msg = 'DASKR--  WERE INCREASED BY A FACTOR R (=R1)'
-         call xerrwd(msg, 43, 622, 0, 0, 0, 0, 1, r, zero)
-
-      case (3)
-         ! WT(I) .LE. 0.0D0 for some I (not at start of problem).
-         msg = 'DASKR--  AT T (=R1) SOME ELEMENT OF WT'
-         call xerrwd(msg, 38, 630, 0, 0, 0, 0, 1, tn, zero)
-         msg = 'DASKR--  HAS BECOME .LE. 0.0'
-         call xerrwd(msg, 28, 631, 0, 0, 0, 0, 0, zero, zero)
-
-      case (5)
-         ! The preconditioner had repeated failures.
-         msg = 'DASKR--  AT T (=R1) AND STEPSIZE H (=R2) THE'
-         call xerrwd(msg, 44, 655, 0, 0, 0, 0, 2, tn, h)
-         msg = 'DASKR--  PRECONDITIONER HAD REPEATED FAILURES.'
-         call xerrwd(msg, 46, 656, 0, 0, 0, 0, 0, zero, zero)
-
-      case (6)
-         ! Error test failed repeatedly or with H=HMIN.
-         msg = 'DASKR--  AT T (=R1) AND STEPSIZE H (=R2) THE'
-         call xerrwd(msg, 44, 640, 0, 0, 0, 0, 2, tn, h)
-         msg = 'DASKR--  ERROR TEST FAILED REPEATEDLY OR WITH ABS(H)=HMIN'
-         call xerrwd(msg, 57, 641, 0, 0, 0, 0, 0, zero, zero)
-
-      case (7)
-         ! Nonlinear solver failed to converge repeatedly or with H=HMIN.
-         msg = 'DASKR--  AT T (=R1) AND STEPSIZE H (=R2) THE'
-         call xerrwd(msg, 44, 650, 0, 0, 0, 0, 2, tn, h)
-         msg = 'DASKR--  NONLINEAR SOLVER FAILED TO CONVERGE'
-         call xerrwd(msg, 44, 651, 0, 0, 0, 0, 0, zero, zero)
-         msg = 'DASKR--  REPEATEDLY OR WITH ABS(H)=HMIN'
-         call xerrwd(msg, 40, 652, 0, 0, 0, 0, 0, zero, zero)
-
-      case (8)
-         ! The iteration matrix is singular.
-         msg = 'DASKR--  AT T (=R1) AND STEPSIZE H (=R2) THE'
-         call xerrwd(msg, 44, 660, 0, 0, 0, 0, 2, tn, h)
-         msg = 'DASKR--  ITERATION MATRIX IS SINGULAR.'
-         call xerrwd(msg, 38, 661, 0, 0, 0, 0, 0, zero, zero)
-
-      case (9)
-         ! Nonlinear system failure preceded by error test failures.
-         msg = 'DASKR--  AT T (=R1) AND STEPSIZE H (=R2) THE'
-         call xerrwd(msg, 44, 670, 0, 0, 0, 0, 2, tn, h)
-         msg = 'DASKR--  NONLINEAR SOLVER COULD NOT CONVERGE.'
-         call xerrwd(msg, 45, 671, 0, 0, 0, 0, 0, zero, zero)
-         msg = 'DASKR--  ALSO, THE ERROR TEST FAILED REPEATEDLY.'
-         call xerrwd(msg, 49, 672, 0, 0, 0, 0, 0, zero, zero)
-
-      case (10)
-         ! Nonlinear system failure because IRES = -1.
-         msg = 'DASKR--  AT T (=R1) AND STEPSIZE H (=R2) THE'
-         call xerrwd(msg, 44, 675, 0, 0, 0, 0, 2, tn, h)
-         msg = 'DASKR--  NONLINEAR SYSTEM SOLVER COULD NOT CONVERGE'
-         call xerrwd(msg, 51, 676, 0, 0, 0, 0, 0, zero, zero)
-         msg = 'DASKR--  BECAUSE IRES WAS EQUAL TO MINUS ONE'
-         call xerrwd(msg, 44, 677, 0, 0, 0, 0, 0, zero, zero)
-
-      case (11)
-         ! Failure because IRES = -2.
-         msg = 'DASKR--  AT T (=R1) AND STEPSIZE H (=R2)'
-         call xerrwd(msg, 40, 680, 0, 0, 0, 0, 2, tn, h)
-         msg = 'DASKR--  IRES WAS EQUAL TO MINUS TWO'
-         call xerrwd(msg, 36, 681, 0, 0, 0, 0, 0, zero, zero)
-
-      case (12)
-         ! Failed to compute initial YPRIME.
-         msg = 'DASKR--  AT T (=R1) AND STEPSIZE H (=R2) THE'
-         call xerrwd(msg, 44, 685, 0, 0, 0, 0, 0, zero, zero)
-         msg = 'DASKR--  INITIAL (Y,YPRIME) COULD NOT BE COMPUTED'
-         call xerrwd(msg, 49, 686, 0, 0, 0, 0, 2, tn, h0)
-
-      case (13)
-         ! Failure because IER was negative from PSOL.
-         msg = 'DASKR--  AT T (=R1) AND STEPSIZE H (=R2)'
-         call xerrwd(msg, 40, 690, 0, 0, 0, 0, 2, tn, h)
-         msg = 'DASKR--  IER WAS NEGATIVE FROM PSOL'
-         call xerrwd(msg, 35, 691, 0, 0, 0, 0, 0, zero, zero)
-
-      case (14)
-         ! Failure because the linear system solver could not converge.
-         msg = 'DASKR--  AT T (=R1) AND STEPSIZE H (=R2) THE'
-         call xerrwd(msg, 44, 695, 0, 0, 0, 0, 2, tn, h)
-         msg = 'DASKR--  LINEAR SYSTEM SOLVER COULD NOT CONVERGE.'
-         call xerrwd(msg, 50, 696, 0, 0, 0, 0, 0, zero, zero)
-
-      case default
-         ! The maximum number of steps was taken before reaching tout.
-         msg = 'DASKR--  AT CURRENT T (=R1)  500 STEPS'
-         call xerrwd(msg, 38, 610, 0, 0, 0, 0, 1, tn, zero)
-         msg = 'DASKR--  TAKEN ON THIS CALL BEFORE REACHING TOUT'
-         call xerrwd(msg, 48, 611, 0, 0, 0, 0, 0, zero, zero)
-
-      end select
+   subroutine failure_return(tn, h, rwork, info, t)
+   !! All unsuccessful returns other than for illegal input: `info(1) = -1`, `t = tn`;
+   !! saves `tn` and `h`.
+      real(dp), intent(in) :: tn, h
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: info(20)
+      real(dp), intent(out) :: t
 
       info(1) = -1
       t = tn
       rwork(rwloc_tn) = tn
       rwork(rwloc_h) = h
-      return
-
-      !-----------------------------------------------------------------------------------
-      ! This block handles all error returns due to illegal input, as detected before
-      ! calling DDSTP. First the error message routine is called. If this happens twice in
-      ! succession, execution is terminated.
-      !-----------------------------------------------------------------------------------
-
-   701 msg = 'DASKR--  ELEMENT (=I1) OF INFO VECTOR IS NOT VALID'
-      call xerrwd(msg, 50, 1, 0, 1, itemp, 0, 0, zero, zero)
-      goto 750
-   702 msg = 'DASKR--  NEQ (=I1) .LE. 0'
-      call xerrwd(msg, 25, 2, 0, 1, neq, 0, 0, zero, zero)
-      goto 750
-   703 msg = 'DASKR--  MAXORD (=I1) NOT IN RANGE'
-      call xerrwd(msg, 34, 3, 0, 1, mxord, 0, 0, zero, zero)
-      goto 750
-   704 msg = 'DASKR--  RWORK LENGTH NEEDED, LENRW (=I1), EXCEEDS LRW (=I2)'
-      call xerrwd(msg, 60, 4, 0, 2, lenrw, lrw, 0, zero, zero)
-      goto 750
-   705 msg = 'DASKR--  IWORK LENGTH NEEDED, LENIW (=I1), EXCEEDS LIW (=I2)'
-      call xerrwd(msg, 60, 5, 0, 2, leniw, liw, 0, zero, zero)
-      goto 750
-   706 msg = 'DASKR--  SOME ELEMENT OF RTOL IS .LT. 0'
-      call xerrwd(msg, 39, 6, 0, 0, 0, 0, 0, zero, zero)
-      goto 750
-   707 msg = 'DASKR--  SOME ELEMENT OF ATOL IS .LT. 0'
-      call xerrwd(msg, 39, 7, 0, 0, 0, 0, 0, zero, zero)
-      goto 750
-   708 msg = 'DASKR--  ALL ELEMENTS OF RTOL AND ATOL ARE ZERO'
-      call xerrwd(msg, 47, 8, 0, 0, 0, 0, 0, zero, zero)
-      goto 750
-   709 msg = 'DASKR--  INFO(4) = 1 AND TSTOP (=R1) BEHIND TOUT (=R2)'
-      call xerrwd(msg, 54, 9, 0, 0, 0, 0, 2, tstop, tout)
-      goto 750
-   710 msg = 'DASKR--  HMAX (=R1) .LT. 0.0'
-      call xerrwd(msg, 28, 10, 0, 0, 0, 0, 1, hmax, zero)
-      goto 750
-   711 msg = 'DASKR--  TOUT (=R1) BEHIND T (=R2)'
-      call xerrwd(msg, 34, 11, 0, 0, 0, 0, 2, tout, t)
-      goto 750
-   712 msg = 'DASKR--  INFO(8)=1 AND H0=0.0'
-      call xerrwd(msg, 29, 12, 0, 0, 0, 0, 0, zero, zero)
-      goto 750
-   713 msg = 'DASKR--  SOME ELEMENT OF WT IS .LE. 0.0'
-      call xerrwd(msg, 39, 13, 0, 0, 0, 0, 0, zero, zero)
-      goto 750
-   714 msg = 'DASKR-- TOUT (=R1) TOO CLOSE TO T (=R2) TO START INTEGRATION'
-      call xerrwd(msg, 60, 14, 0, 0, 0, 0, 2, tout, t)
-      goto 750
-   715 msg = 'DASKR--  INFO(4)=1 AND TSTOP (=R1) BEHIND T (=R2)'
-      call xerrwd(msg, 49, 15, 0, 0, 0, 0, 2, tstop, t)
-      goto 750
-   717 msg = 'DASKR--  ML (=I1) ILLEGAL. EITHER .LT. 0 OR .GT. NEQ'
-      call xerrwd(msg, 52, 17, 0, 1, iwork(iwloc_ml), 0, 0, zero, zero)
-      goto 750
-   718 msg = 'DASKR--  MU (=I1) ILLEGAL. EITHER .LT. 0 OR .GT. NEQ'
-      call xerrwd(msg, 52, 18, 0, 1, iwork(iwloc_mu), 0, 0, zero, zero)
-      goto 750
-   719 msg = 'DASKR--  TOUT (=R1) IS EQUAL TO T (=R2)'
-      call xerrwd(msg, 39, 19, 0, 0, 0, 0, 2, tout, t)
-      goto 750
-   720 msg = 'DASKR--  MAXL (=I1) ILLEGAL. EITHER .LT. 1 OR .GT. NEQ'
-      call xerrwd(msg, 54, 20, 0, 1, iwork(iwloc_maxl), 0, 0, zero, zero)
-      goto 750
-   721 msg = 'DASKR--  KMP (=I1) ILLEGAL. EITHER .LT. 1 OR .GT. MAXL'
-      call xerrwd(msg, 54, 21, 0, 1, iwork(iwloc_kmp), 0, 0, zero, zero)
-      goto 750
-   722 msg = 'DASKR--  NRMAX (=I1) ILLEGAL. .LT. 0'
-      call xerrwd(msg, 36, 22, 0, 1, iwork(iwloc_nrmax), 0, 0, zero, zero)
-      goto 750
-   723 msg = 'DASKR--  EPLI (=R1) ILLEGAL. EITHER .LE. 0.D0 OR .GE. 1.D0'
-      call xerrwd(msg, 58, 23, 0, 0, 0, 0, 1, rwork(rwloc_epli), zero)
-      goto 750
-   724 msg = 'DASKR--  ILLEGAL IWORK VALUE FOR INFO(11) .NE. 0'
-      call xerrwd(msg, 48, 24, 0, 0, 0, 0, 0, zero, zero)
-      goto 750
-   725 msg = 'DASKR--  ONE OF THE INPUTS FOR INFO(17) = 1 IS ILLEGAL'
-      call xerrwd(msg, 54, 25, 0, 0, 0, 0, 0, zero, zero)
-      goto 750
-   726 msg = 'DASKR--  ILLEGAL IWORK VALUE FOR INFO(10) .NE. 0'
-      call xerrwd(msg, 48, 26, 0, 0, 0, 0, 0, zero, zero)
-      goto 750
-   727 msg = 'DASKR--  Y(I) AND IWORK(40+I) (I=I1) INCONSISTENT'
-      call xerrwd(msg, 49, 27, 0, 1, iret, 0, 0, zero, zero)
-      goto 750
-   730 msg = 'DASKR--  NRT (=I1) .LT. 0'
-      call xerrwd(msg, 25, 30, 1, 1, nrt, 0, 0, zero, zero)
-      goto 750
-   731 msg = 'DASKR--  R IS ILL-DEFINED.  ZERO VALUES WERE FOUND AT TWO'
-      call xerrwd(msg, 57, 31, 1, 0, 0, 0, 0, zero, zero)
-      msg = '         VERY CLOSE T VALUES, AT T = R1'
-      call xerrwd(msg, 39, 31, 1, 0, 0, 0, 1, rwork(rwloc_t0), zero)
-
-   750 continue
-      if (info(1) /= -1) then
-         info(1) = -1
-         idid = -33
-         return
-      end if
-      msg = 'DASKR--  REPEATED OCCURRENCES OF ILLEGAL INPUT'
-      call xerrwd(msg, 46, 701, 0, 0, 0, 0, 0, zero, zero)
-      msg = 'DASKR--  RUN TERMINATED. APPARENT INFINITE LOOP'
-      call xerrwd(msg, 47, 702, 1, 0, 0, 0, 0, zero, zero)
-
-   end subroutine ddaskr
+   end subroutine failure_return
 
 end module daskr_driver

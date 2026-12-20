@@ -3,6 +3,7 @@ tests = [
   'krdem2',
   'sparskit',
   'interleaved',
+  'illegal_input',
 ]
 
 foreach t : tests

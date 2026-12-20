@@ -14,7 +14,7 @@ module daskr_workspace
              iwloc_nje, iwloc_netf, iwloc_ncfn, iwloc_ncfl, iwloc_leniw, iwloc_lenrw, &
              iwloc_nni, iwloc_nli, iwloc_nps, iwloc_npd, iwloc_miter, iwloc_maxl, &
              iwloc_kmp, iwloc_nrmax, iwloc_lenwp, iwloc_leniwp, iwloc_lrwp, iwloc_liwp, &
-             iwloc_kprint, iwloc_mxnit, iwloc_mxnj, iwloc_mxnh, iwloc_lsoff, &
+             iwloc_ierr, iwloc_mxnit, iwloc_mxnj, iwloc_mxnh, iwloc_lsoff, &
              iwloc_nrtfn, iwloc_irfnd, iwloc_lid, iwloc_ncphi, iwloc_nonneg, &
              iwloc_icns, rwloc_tstop, rwloc_hmax, rwloc_h, rwloc_tn, rwloc_cj, &
              rwloc_cjold, rwloc_hold, rwloc_s, rwloc_round, rwloc_epli, rwloc_sqrn, &
@@ -86,8 +86,8 @@ module daskr_workspace
       !! location of the start of `rwp` in `rwork`
    integer, parameter :: iwloc_liwp = 30
       !! location of the start of `iwp` in `iwork`
-   integer, parameter :: iwloc_kprint = 31
-      !! flag to turn on printing in the initial condition calculation
+   integer, parameter :: iwloc_ierr = 31
+      !! code of the illegal input, when `ddaskr` returns `idid = -33`, otherwise 0
    integer, parameter :: iwloc_mxnit = 32
       !! maximum number of Newton iterations per Jacobian (or preconditioner) evaluation
       !! in the initial condition calculation

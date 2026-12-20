@@ -22,6 +22,14 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-20: tasks 2.1 to 2.4 done: no `goto`, message or `error stop` is left in `src/`. Results
+  identical bit by bit to those before the wave: all reference cases, and two programs with random
+  problems, options, failures and illegal input (40 000 and 10 000 cases), except the code in
+  `iwork(31)`. `test_illegal_input` triggers all codes. Still open for wave 3: the argument lists of
+  `nls`/`nlsic`, with their dummy and unused arguments, and `jstart`. For wave 4: programs need the
+  codes of `daskr_status_codes` from the module `daskr`. Behavior of the original that remains: to
+  continue with `info(1) = 1` after a failure in the first call, or after `idid = 4`, uses
+  uninitialized state (`k = 0`); the new API must make this impossible.
 - 2026-12-20: independent review of wave 1: one difference from the original, corrected. `ncphi`
   (number of columns of `phi`) was recomputed on continuation calls, so that lowering `iwork(3)`
   between calls moved the data in `rwork`. It is now kept in `iwork(39)`; `lenid` follows from

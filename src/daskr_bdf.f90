@@ -227,17 +227,17 @@ contains
             est = erk
             knew = k
 
-            if (k > 1) then
+            if (k /= 1) then
                delta = phi(:, kp1) + e
                erkm1 = sigma(k)*ddwnrm(neq, delta, vt, rpar, ipar)
                terkm1 = k*erkm1
-               if (k == 2) then
-                  lower = terkm1 <= terk/2
-               else
+               if (k > 2) then
                   delta = delta + phi(:, k)
                   erkm2 = sigma(k - 1)*ddwnrm(neq, delta, vt, rpar, ipar)
                   terkm2 = (k - 1)*erkm2
                   lower = .not. (max(terkm1, terkm2) > terk)
+               else
+                  lower = terkm1 <= terk/2
                end if
                if (lower) then
                   knew = km1
@@ -356,15 +356,15 @@ contains
             delta = e - phi(:, kp2)
             erkp1 = ddwnrm(neq, delta, vt, rpar, ipar)/(k + 2)
             terkp1 = (k + 2)*erkp1
-            if (k == 1) then
-               if (.not. (terkp1 >= terk/2)) then
+            if (k > 1) then
+               if (terkm1 <= min(terk, terkp1)) then
+                  k = km1
+                  est = erkm1
+               else if (.not. (terkp1 >= terk)) then
                   k = kp1
                   est = erkp1
                end if
-            else if (terkm1 <= min(terk, terkp1)) then
-               k = km1
-               est = erkm1
-            else if (.not. (terkp1 >= terk)) then
+            else if (.not. (terkp1 >= terk/2)) then
                k = kp1
                est = erkp1
             end if
