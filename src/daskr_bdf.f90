@@ -53,7 +53,7 @@ contains
          !! Weights for error control.
       real(dp), intent(inout) :: vt(neq)
          !! Masked weights for error control.
-      integer, intent(inout) :: jstart ! @todo: ? convert to logical
+      integer, intent(inout) :: jstart
          !! Flag indicating whether this is the first call to this routine.
          !! If `jstart = 0`, then this is the first call, otherwise it is not.
       integer, intent(inout) :: idid
@@ -75,26 +75,27 @@ contains
       integer, intent(inout) :: iwm(*)
          !! Integer workspace for the linear system solver.
       real(dp), intent(inout) :: alpha(*)
-         !! ??
+         !! Ratios of `h` to the sums of the last step sizes: `h/psi(i)`.
       real(dp), intent(inout) :: beta(*)
-         !! ??
+         !! Factors that change `phi` to the differences for the current step size.
       real(dp), intent(inout) :: gama(*)
-         !! ??
+         !! Coefficients of the predictor of `ydot`.
       real(dp), intent(inout) :: psi(*)
-         !! ??
+         !! Sums of the last step sizes: `psi(i)` is the distance from the new `t` to the
+         !! `i`-th point before it.
       real(dp), intent(inout) :: sigma(*)
-         !! ??
+         !! Coefficients of the error estimates.
       real(dp), intent(inout) :: cj
          !! Scalar used in forming the system Jacobian.
       real(dp), intent(inout) :: cjold
          !! Value of `cj` as of the last call to [[dmatd]]. Accounts for changes in `cj`
          !! needed to decide whether to call [[dmatd]].
       real(dp), intent(inout) :: hold
-         !! ??
+         !! Step size of the last successful step.
       real(dp), intent(inout) :: s
          !! Convergence factor for the Newton iteration.
       real(dp), intent(in) :: hmin
-         !! ??
+         !! Minimum step size.
       real(dp), intent(in) :: uround
          !! Unit roundoff.
       real(dp), intent(in) :: epli ! @note: not the same as 'epslin'!
@@ -107,17 +108,18 @@ contains
       real(dp), intent(in) :: epscon
          !! Tolerance for convergence of the Newton iteration.
       integer, intent(inout) :: iphase
-         !! ??
+         !! `0` in the initial phase, where the order is raised and the step size doubled
+         !! at every step; `1` afterwards.
       integer, intent(inout) :: jcalc
          !! Flag indicating whether the Jacobian matrix needs to be updated.
       integer, intent(in) :: jflg
          !! Flag indicating whether a `jac` routine is supplied by the user.
       integer, intent(inout) :: k
-         !! ??
+         !! Order of the method for the current step; on return, for the next step.
       integer, intent(inout) :: kold
-         !! ??
+         !! Order of the last successful step.
       integer, intent(inout) :: ns
-         !! ??
+         !! Number of steps taken with the current step size and order.
       integer, intent(in) :: nonneg
          !! Flag indicating whether nonnegativity constraints are imposed on the solution.
       integer, intent(in) :: ntype
@@ -127,19 +129,16 @@ contains
       external :: nls
          !! Nonlinear solver of one step: [[dnedd]] or [[dnedk]].
 
-      integer :: i, iernls, j, j1, kdiff, km1, knew, kp1, kp2, ncf, nef, nsp1
+      integer :: i, iernls, j, kdiff, km1, knew, kp1, kp2, ncf, nef, nsp1
       real(dp) :: alpha0, alphas, cjlast, ck, enorm, erk, erkm1, erkm2, erkp1, err, est, &
-                  hnew, r, temp1, temp2, terk, terkm1, terkm2, terkp1, told
+                  r, temp1, temp2, terk, terkm1, terkm2, terkp1, told
+      logical :: lower, retry
 
-      ! BLOCK 1.
-      ! Initialize. On the first call, set the order to 1 and initialize other variables.
-
-      ! Initializations for all calls
       told = t
       ncf = 0
       nef = 0
 
-      ! If this is the first step, perform other initializations
+      ! On the first step, set the order to 1 and initialize other variables.
       if (jstart == 0) then
          k = 1
          kold = 0
@@ -150,9 +149,12 @@ contains
          ns = 0
       end if
 
-      ! BLOCK 2
-      ! Compute coefficients of formulas for this step.
+      ! Try the step, until it is successful or there have been too many failures.
       do
+
+         !--------------------------------------------------------------------------------
+         ! Compute the coefficients of the formulas for this step.
+         !--------------------------------------------------------------------------------
 
          kp1 = k + 1
          kp2 = k + 2
@@ -162,13 +164,11 @@ contains
          nsp1 = ns + 1
 
          if (kp1 >= ns) then
-
             beta(1) = one
             alpha(1) = one
             temp1 = h
             gama(1) = zero
             sigma(1) = one
-
             do i = 2, kp1
                temp2 = psi(i - 1)
                psi(i - 1) = temp1
@@ -178,12 +178,9 @@ contains
                sigma(i) = (i - 1)*sigma(i - 1)*alpha(i)
                gama(i) = gama(i - 1) + alpha(i - 1)/h
             end do
-
             psi(kp1) = temp1
-
          end if
 
-         ! Compute ALPHAS, ALPHA0
          alphas = zero
          alpha0 = zero
          do i = 1, k
@@ -191,249 +188,207 @@ contains
             alpha0 = alpha0 - alpha(i)
          end do
 
-         ! Compute leading coefficient CJ
+         ! Leading coefficient
          cjlast = cj
          cj = -alphas/h
 
-         ! Compute variable stepsize error coefficient CK
+         ! Error coefficient for variable step size
          ck = abs(alpha(kp1) + alphas - alpha0)
          ck = max(ck, alpha(kp1))
 
          ! Change PHI to PHI STAR
-         if (kp1 >= nsp1) then
-            do j = nsp1, kp1
-               phi(:, j) = beta(j)*phi(:, j)
-            end do
-         end if
+         do j = nsp1, kp1
+            phi(:, j) = beta(j)*phi(:, j)
+         end do
 
-         ! Update time
          t = t + h
-
-         ! Initialize IDID to 1
          idid = 1
 
-         ! BLOCK 3
-         ! Call the nonlinear system solver to obtain the solution and derivative.
+         !--------------------------------------------------------------------------------
+         ! Solve the nonlinear system to obtain the solution and its derivative.
+         !--------------------------------------------------------------------------------
+
          call nls(t, y, ydot, neq, &
                   res, jac, psol, h, wt, jstart, idid, rpar, ipar, phi, gama, &
                   savr, delta, e, rwm, iwm, cj, cjold, cjlast, s, &
                   uround, epli, sqrtn, rsqrtn, epscon, jcalc, jflg, kp1, &
                   nonneg, ntype, iernls)
 
-         if (iernls /= 0) goto 600
+         if (iernls == 0) then
 
-         ! BLOCK 4
-         ! Estimate the errors at orders K,K-1,K-2 as if constant stepsize was used.
-         ! Estimate the local error at order K and test whether the current step is
-         ! successful.
+            !-----------------------------------------------------------------------------
+            ! Estimate the errors at orders `k`, `k-1` and `k-2`, as if a constant step
+            ! size was used, and decide whether to lower the order.
+            !-----------------------------------------------------------------------------
 
-         ! Estimate errors at orders K,K-1,K-2
-         enorm = ddwnrm(neq, e, vt, rpar, ipar)
-         erk = sigma(k + 1)*enorm
-         terk = (k + 1)*erk
-         est = erk
-         knew = k
+            enorm = ddwnrm(neq, e, vt, rpar, ipar)
+            erk = sigma(k + 1)*enorm
+            terk = (k + 1)*erk
+            est = erk
+            knew = k
 
-         if (k == 1) goto 430
-         delta = phi(:, kp1) + e
-         erkm1 = sigma(k)*ddwnrm(neq, delta, vt, rpar, ipar)
-         terkm1 = k*erkm1
-         if (k > 2) goto 410
-         if (terkm1 <= terk/2) goto 420
-         goto 430
+            if (k > 1) then
+               delta = phi(:, kp1) + e
+               erkm1 = sigma(k)*ddwnrm(neq, delta, vt, rpar, ipar)
+               terkm1 = k*erkm1
+               if (k == 2) then
+                  lower = terkm1 <= terk/2
+               else
+                  delta = delta + phi(:, k)
+                  erkm2 = sigma(k - 1)*ddwnrm(neq, delta, vt, rpar, ipar)
+                  terkm2 = (k - 1)*erkm2
+                  lower = .not. (max(terkm1, terkm2) > terk)
+               end if
+               if (lower) then
+                  knew = km1
+                  est = erkm1
+               end if
+            end if
 
-   410   continue
-         delta = delta + phi(:, k)
-         erkm2 = sigma(k - 1)*ddwnrm(neq, delta, vt, rpar, ipar)
-         terkm2 = (k - 1)*erkm2
-         if (max(terkm1, terkm2) > terk) goto 430
+            ! Error test with the local error of this step
+            err = ck*enorm
+            if (.not. (err > one)) exit
 
-         ! Lower the order
-   420   continue
-         knew = k - 1
-         est = erkm1
-
-         ! Calculate the local error for the current step to see if the step was
-         ! successful
-   430   continue
-         err = ck*enorm
-         if (err > one) goto 600
-
-         ! BLOCK 5
-         ! The step is successful. Determine the best order and stepsize for
-         ! the next step. Update the differences for the next step.
-         idid = 1
-         iwm(iwloc_nst) = iwm(iwloc_nst) + 1
-         kdiff = k - kold
-         kold = k
-         hold = h
-
-         ! Estimate the error at order K+1 unless already decided to lower order,
-         ! or already using maximum order,
-         ! or stepsize not constant,
-         ! or order raised in previous step
-         if (knew == km1 .or. k == iwm(iwloc_mxord)) iphase = 1
-         if (iphase == 0) goto 545
-         if (knew == km1) goto 540
-         if (k == iwm(iwloc_mxord)) goto 550
-         if (kp1 >= ns .or. kdiff == 1) goto 550
-
-         delta = e - phi(:, kp2)
-         erkp1 = ddwnrm(neq, delta, vt, rpar, ipar)/(k + 2)
-         terkp1 = (k + 2)*erkp1
-         if (k > 1) goto 520
-         if (terkp1 >= terk/2) goto 550
-         goto 530
-
-   520   continue
-         if (terkm1 <= min(terk, terkp1)) goto 540
-         if (terkp1 >= terk .or. k == iwm(iwloc_mxord)) goto 550
-
-         ! Raise order
-   530   continue
-         k = kp1
-         est = erkp1
-         goto 550
-
-         ! Lower order
-   540   continue
-         k = km1
-         est = erkm1
-         goto 550
-
-         ! If IPHASE = 0, increase order by one and multiply stepsize by factor two
-   545   continue
-         k = kp1
-         hnew = 2*h
-         h = hnew
-         goto 575
-
-         ! Determine the appropriate stepsize for the next step.
-   550   continue
-         hnew = h
-         temp2 = real(k + 1, dp)
-         r = (2*est + 1e-4_dp)**(-1/temp2)
-         if (r < two) goto 555
-         hnew = 2*h
-         goto 560
-
-   555   continue
-         if (r > one) goto 560
-         r = max(0.5_dp, min(0.9_dp, r))
-         hnew = h*r
-
-   560   continue
-         h = hnew
-
-         ! Update differences for next step
-   575   continue
-         if (kold == iwm(iwloc_mxord)) goto 585
-         phi(:, kp2) = e
-
-   585   continue
-         phi(:, kp1) = phi(:, kp1) + e
-         do j1 = 2, kp1
-            j = kp1 - j1 + 1
-            phi(:, j) = phi(:, j) + phi(:, j + 1)
-         end do
-         jstart = 1
-         return
-
-         ! BLOCK 6
-         ! The step is unsuccessful. Restore X, PSI, PHI
-         ! Determine appropriate stepsize for continuing the integration,
-         ! or exit with an error flag if there have been many failures.
-   600   continue
-         iphase = 1
-
-         ! Restore X, PHI, PSI
-         t = told
-         if (kp1 >= nsp1) then
-            do j = nsp1, kp1
-               temp1 = 1/beta(j)
-               phi(:, j) = temp1*phi(:, j)
-            end do
          end if
 
-         psi(1:kp1-1) = psi(2:kp1) - h
+         !--------------------------------------------------------------------------------
+         ! The step is unsuccessful. Restore `t`, `phi` and `psi`. Reduce the step
+         ! size and try again, or return with an error flag.
+         !--------------------------------------------------------------------------------
 
-         ! Test whether failure is due to nonlinear solver or error test
-         if (iernls == 0) goto 660
-         iwm(iwloc_ncfn) = iwm(iwloc_ncfn) + 1
+         iphase = 1
+         t = told
+         do j = nsp1, kp1
+            temp1 = 1/beta(j)
+            phi(:, j) = temp1*phi(:, j)
+         end do
+         psi(1:kp1 - 1) = psi(2:kp1) - h
 
-         ! The nonlinear solver failed to converge.
-         ! Determine the cause of the failure and take appropriate action.
-         ! If IERNLS < 0, then return.  Otherwise, reduce the stepsize
-         ! and try again, unless too many failures have occurred.
-         if (iernls < 0) goto 675
-         ncf = ncf + 1
-         r = 0.25_dp
-         h = h*r
-         if (ncf < 10 .and. abs(h) >= hmin) goto 690
-         if (idid == 1) idid = -7
-         if (nef >= 3) idid = -9
-         goto 675
+         if (iernls < 0) then
 
-         ! The nonlinear solver converged, and the cause of the failure was the error
-         ! estimate exceeding the tolerance.
-   660   continue
-         nef = nef + 1
-         iwm(iwloc_netf) = iwm(iwloc_netf) + 1
-         if (nef > 1) goto 665
+            ! The nonlinear solver failed, and cannot recover.
+            iwm(iwloc_ncfn) = iwm(iwloc_ncfn) + 1
+            retry = .false.
 
-         ! On first error test failure, keep current order or lower order by one.
-         ! Compute new stepsize based on differences of the solution.
-         k = knew
-         temp2 = real(k + 1, dp)
-         r = 0.9_dp*(2*est + 1e-4_dp)**(-1/temp2)
-         r = max(0.25_dp, min(0.9_dp, r))
-         h = h*r
-         if (abs(h) >= hmin) goto 690
-         idid = -6
-         goto 675
+         else if (iernls > 0) then
 
-         ! On second error test failure, use the current order or decrease order by one.
-         ! Reduce the stepsize by a factor of one quarter.
-   665   continue
-         if (nef > 2) goto 670
-         k = knew
-         r = 0.25_dp
-         h = r*h
-         if (abs(h) >= hmin) goto 690
-         idid = -6
-         goto 675
+            ! The nonlinear solver failed to converge.
+            iwm(iwloc_ncfn) = iwm(iwloc_ncfn) + 1
+            ncf = ncf + 1
+            r = 0.25_dp
+            h = h*r
+            retry = ncf < 10 .and. abs(h) >= hmin
+            if (.not. retry) then
+               if (idid == 1) idid = -7
+               if (nef >= 3) idid = -9
+            end if
 
-         ! On third and subsequent error test failures, set the order to one,
-         ! and reduce the stepsize by a factor of one quarter.
-   670   continue
-         k = 1
-         r = 0.25_dp
-         h = r*h
-         if (abs(h) >= hmin) goto 690
-         idid = -6
-         goto 675
+         else
 
-         ! For all crashes, restore Y to its last value,
-         ! interpolate to find YPRIME at last X, and return.
+            ! The error test failed. The first time, the new step size depends on the
+            ! error estimate; from the third time on, the order is set to 1.
+            nef = nef + 1
+            iwm(iwloc_netf) = iwm(iwloc_netf) + 1
+            if (nef == 1) then
+               k = knew
+               temp2 = real(k + 1, dp)
+               r = 0.9_dp*(2*est + 1e-4_dp)**(-1/temp2)
+               r = max(0.25_dp, min(0.9_dp, r))
+            else if (nef == 2) then
+               k = knew
+               r = 0.25_dp
+            else
+               k = 1
+               r = 0.25_dp
+            end if
+            h = h*r
+            retry = abs(h) >= hmin
+            if (.not. retry) idid = -6
 
-         ! Before returning, verify that the user has not set IDID to a nonnegative value.
-         ! If the user has set IDID to a nonnegative value, then reset IDID to be -7,
-         ! indicating a failure in the nonlinear system solver.
-   675   continue
-         call ddatrp(t, t, y, ydot, neq, k, phi, psi)
-         jstart = 1
-         if (idid >= 0) idid = -7
-         return
+         end if
 
-         ! Go back and try this step again.
-         ! If this is the first step, reset PSI(1) and rescale PHI(*,2).
-   690   continue
+         if (.not. retry) then
+            ! Restore `y` to its last value, and interpolate to find `ydot`. The callbacks
+            ! could have changed `idid` to a nonnegative value.
+            call ddatrp(t, t, y, ydot, neq, k, phi, psi)
+            jstart = 1
+            if (idid >= 0) idid = -7
+            return
+         end if
+
          if (kold == 0) then
+            ! First step
             psi(1) = h
             phi(:, 2) = r*phi(:, 2)
          end if
 
       end do
+
+      !-----------------------------------------------------------------------------------
+      ! The step is successful. Determine the best order and step size for the next step.
+      !-----------------------------------------------------------------------------------
+
+      idid = 1
+      iwm(iwloc_nst) = iwm(iwloc_nst) + 1
+      kdiff = k - kold
+      kold = k
+      hold = h
+
+      if (knew == km1 .or. k == iwm(iwloc_mxord)) iphase = 1
+
+      if (iphase == 0) then
+
+         ! Initial phase: raise the order and double the step size.
+         k = kp1
+         h = 2*h
+
+      else
+
+         if (knew == km1) then
+
+            k = km1
+            est = erkm1
+
+         else if (.not. (k == iwm(iwloc_mxord) .or. kp1 >= ns .or. kdiff == 1)) then
+
+            ! Estimate the error at order `k+1`, unless the order is already the maximum,
+            ! the step size was not constant, or the previous step raised the order.
+            delta = e - phi(:, kp2)
+            erkp1 = ddwnrm(neq, delta, vt, rpar, ipar)/(k + 2)
+            terkp1 = (k + 2)*erkp1
+            if (k == 1) then
+               if (.not. (terkp1 >= terk/2)) then
+                  k = kp1
+                  est = erkp1
+               end if
+            else if (terkm1 <= min(terk, terkp1)) then
+               k = km1
+               est = erkm1
+            else if (.not. (terkp1 >= terk)) then
+               k = kp1
+               est = erkp1
+            end if
+
+         end if
+
+         temp2 = real(k + 1, dp)
+         r = (2*est + 1e-4_dp)**(-1/temp2)
+         if (.not. (r < two)) then
+            h = 2*h
+         else if (.not. (r > one)) then
+            r = max(0.5_dp, min(0.9_dp, r))
+            h = h*r
+         end if
+
+      end if
+
+      ! Update the differences for the next step.
+      if (kold /= iwm(iwloc_mxord)) phi(:, kp2) = e
+      phi(:, kp1) = phi(:, kp1) + e
+      do j = kp1 - 1, 1, -1
+         phi(:, j) = phi(:, j) + phi(:, j + 1)
+      end do
+      jstart = 1
 
    end subroutine ddstp
 
