@@ -1108,7 +1108,7 @@ contains
 
       ! The maximum number of iterations was done. Set IERNEW and return.
       if (ismaxit) then
-         if ((rate <= ratemax) .or. (fnorm <= fnorm0/10)) then
+         if ((rate <= ratemax) .or. (fnorm <= 0.1_dp*fnorm0)) then
             iernew = 1
          else
             iernew = 2

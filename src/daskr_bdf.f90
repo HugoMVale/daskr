@@ -354,7 +354,7 @@ contains
             ! Estimate the error at order `k+1`, unless the order is already the maximum,
             ! the step size was not constant, or the previous step raised the order.
             delta = e - phi(:, kp2)
-            erkp1 = ddwnrm(neq, delta, vt, rpar, ipar)/(k + 2)
+            erkp1 = (one/(k + 2))*ddwnrm(neq, delta, vt, rpar, ipar)
             terkp1 = (k + 2)*erkp1
             if (k > 1) then
                if (terkm1 <= min(terk, terkp1)) then

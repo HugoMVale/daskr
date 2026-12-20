@@ -604,17 +604,17 @@ contains
       ! Correct if relative correction exceeds 1000*(unit roundoff).
       ! Finally, correct SNORMW using the dot products involved.
       snormw = dnrm2(n, vnew, 1)
-      ! The test is done in floating point: `vnorm + snormw/1000 == vnorm` holds if
+      ! The test is done in floating point: `vnorm + snormw/1000 = vnorm` holds if
       ! `snormw` is smaller than about 1000 times the unit roundoff times `vnorm`, that
       ! is, if the orthogonalization cancelled almost all of `vnew`. Otherwise, return.
-      if (vnorm + snormw/1000 /= vnorm) return
+      if (vnorm + 0.001_dp*snormw /= vnorm) return
 
       sumdsq = zero
       do i = i0, ll
          tem = -ddot(n, v(1, i), 1, vnew, 1)
          ! Skip the correction if it is negligible: adding `tem/1000` to `hes(i,ll)` does
          ! not change it in floating point.
-         if (hes(i, ll) + tem/1000 == hes(i, ll)) cycle
+         if (hes(i, ll) + 0.001_dp*tem == hes(i, ll)) cycle
          hes(i, ll) = hes(i, ll) - tem
          call daxpy(n, tem, v(1, i), 1, vnew, 1)
          sumdsq = sumdsq + tem**2
