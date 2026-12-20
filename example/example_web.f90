@@ -759,8 +759,8 @@ program example_web
    !       MAXM    which must be >= MAX(MX,MY).
 
    ! Open output files.
-   open (newunit=ldout, file='./example/example_web_d.out', action="write", position="rewind")
-   open (newunit=lcout, file='./example/example_web_c.out', action="write", position="rewind")
+   open (newunit=ldout, file='example_web_d.out', action="write", position="rewind")
+   open (newunit=lcout, file='example_web_c.out', action="write", position="rewind")
 
    ! Call SETPAR to set basic problem parameters.
    call setpar
