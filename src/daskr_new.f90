@@ -73,9 +73,9 @@ module daskr
    end interface
 
    ! `rwork` indices
-   integer, parameter :: rwloc_cj = 1
+   integer, parameter :: rwloc_cj = 5
       !! `cj`: scalar used in forming the system Jacobian
-   integer, parameter :: rwloc_cjold = 2
+   integer, parameter :: rwloc_cjold = 6
       !! `cjold`: scalar used in forming the system Jacobian on last step
    integer, parameter :: rwloc_h = 3
       !! `h`: step size for next step
@@ -187,7 +187,7 @@ subroutine ddstp( &
    integer, intent(inout) :: jstart ! @todo: ? convert to logical
       !! Flag indicating whether this is the first call to this routine.
       !! If `jstart = 0`, then this is the first call, otherwise it is not.
-   integer, intent(out) :: idid
+   integer, intent(inout) :: idid
       !! Completion flag.
    real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
@@ -195,7 +195,7 @@ subroutine ddstp( &
       !! User integer workspace.
    real(dp), intent(inout) :: phi(neq, *)
       !! Array of divided differences used by the Newton iteration.
-   real(dp), intent(out) :: savr(neq)
+   real(dp), intent(inout) :: savr(neq)
       !! Real work array.
    real(dp), intent(inout) :: delta(neq)
       !! Real work array.
@@ -205,24 +205,24 @@ subroutine ddstp( &
       !! Real workspace for the linear system solver.
    integer, intent(inout) :: iwm(*)
       !! Integer workspace for the linear system solver.
-   real(dp), intent(out) :: alpha(*)
+   real(dp), intent(inout) :: alpha(*)
       !! ??
-   real(dp), intent(out) :: beta(*)
+   real(dp), intent(inout) :: beta(*)
       !! ??
-   real(dp), intent(out) :: gama(*)
+   real(dp), intent(inout) :: gama(*)
       !! ??
    real(dp), intent(inout) :: psi(*)
       !! ??
-   real(dp), intent(out) :: sigma(*)
+   real(dp), intent(inout) :: sigma(*)
       !! ??
    real(dp), intent(inout) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(dp), intent(out) :: cjold
+   real(dp), intent(inout) :: cjold
       !! Value of `cj` as of the last call to [[ditmd]]. Accounts for changes in `cj`
       !! needed to decide whether to call [[ditmd]].
-   real(dp), intent(out) :: hold
+   real(dp), intent(inout) :: hold
       !! ??
-   real(dp), intent(out) :: s
+   real(dp), intent(inout) :: s
       !! Convergence factor for the Newton iteration.
    real(dp), intent(in) :: hmin
       !! ??
@@ -239,7 +239,7 @@ subroutine ddstp( &
       !! Tolerance for convergence of the Newton iteration.
    integer, intent(inout) :: iphase
       !! ??
-   integer, intent(out) :: jcalc
+   integer, intent(inout) :: jcalc
       !! Flag indicating whether the Jacobian matrix needs to be updated.
    integer, intent(in) :: jflg
       !! Flag indicating whether a `jac` routine is supplied by the user.
@@ -915,7 +915,7 @@ subroutine ddasid( &
       !! User real workspace.
    integer, intent(inout) :: ipar(*)
       !! User integer workspace.
-   real(dp), intent(out) :: dum3(neq)
+   real(dp), intent(inout) :: dum3(neq)
       !! Dummy argument.
    real(dp), intent(inout) :: delta(neq)
       !! Real work array.
@@ -953,7 +953,7 @@ subroutine ddasid( &
       !! Constraint flag. If nonzero, then constraint violations in the proposed new
       !! approximate solution will be checked for, and the maximum step length will be
       !! adjusted accordingly.
-   integer, intent(out) :: icnstr(neq)
+   integer, intent(in) :: icnstr(neq)
       !! Flags for checking constraints.
    integer, intent(out) :: iernls
       !! Error flag for nonlinear solver.
@@ -1103,7 +1103,7 @@ subroutine dnsid( &
       !! Constraint flag. If nonzero, then constraint violations in the proposed new
       !! approximate solution will be checked for, and the maximum step length will be
       !! adjusted accordingly.
-   integer, intent(out) :: icnstr(neq)
+   integer, intent(in) :: icnstr(neq)
       !! Flags for checking constraints.
    integer, intent(out) :: iernew
       !! Error flag for the Newton iteration.
@@ -1122,6 +1122,7 @@ subroutine dnsid( &
    rate = one
    rlx = 0.4_dp
    iernew = 0
+   ires = 0
 
    ! Compute a new step vector DELTA by back-substitution.
    call dslvd(neq, delta, rwm, iwm)
@@ -1235,7 +1236,7 @@ subroutine dlinsd( &
       !! `2`: a failure in `res`.
    procedure(res_t) :: res
       !! User-defined residuals routine.
-   integer, intent(out) :: ires
+   integer, intent(inout) :: ires
       !! Error flag from `res`.
    real(dp), intent(inout) :: rwm(*)
       !! Real workspace for the linear system solver.
@@ -1257,7 +1258,7 @@ subroutine dlinsd( &
       !! Constraint flag. If nonzero, then constraint violations in the proposed new
       !! approximate solution will be checked for, and the maximum step length will be
       !! adjusted accordingly.
-   integer, intent(out) :: icnstr(neq)
+   integer, intent(in) :: icnstr(neq)
       !! Flags for checking constraints.
    real(dp), intent(in) :: rlx
       !! Factor for restricting update size in [[dcnstr]].
@@ -1465,7 +1466,7 @@ subroutine dnedd( &
    integer, intent(in) :: jstart ! @todo: ? convert to logical
       !! Flag indicating whether this is the first call to this routine.
       !! If `jstart = 0`, then this is the first call, otherwise it is not.
-   integer, intent(out) :: idid
+   integer, intent(inout) :: idid
       !! Completion flag.
    real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
@@ -1487,12 +1488,12 @@ subroutine dnedd( &
       !! Integer workspace for the linear system solver.
    real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(dp), intent(out) :: cjold
+   real(dp), intent(inout) :: cjold
       !! Value of `cj` as of the last call to [[dmatd]]. Accounts for changes in `cj`
       !! needed to decide whether to call [[dmatd]].
    real(dp), intent(in) :: cjlast
       !! Previous value of `cj`.
-   real(dp), intent(out) :: s
+   real(dp), intent(inout) :: s
       !! Convergence factor for the Newton iteration. See [[dnsd]] and [[dnsk]] for
       !! details. On the first Newton iteration with an updated preconditioner, `s = 100`.
       !! The value of `s` is preserved from call to call so that the rate estimate from
@@ -1507,7 +1508,7 @@ subroutine dnedd( &
       !! Dummy argument.
    real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
-   integer, intent(out) :: jcalc
+   integer, intent(inout) :: jcalc
       !! Flag indicating whether the Jacobian matrix needs to be updated.
       !! `-1`: call [[dmatd]] to update the Jacobian matrix.
       !!  `0`: Jacobian matrix is up-to-date.
@@ -1708,7 +1709,7 @@ subroutine dnsd( &
       !! Flag indicating whether or not to multiply `delta` by `confac`.
    integer, intent(in) :: maxit
       !! Maximum number of Newton iterations allowed.
-   integer, intent(out) :: ires
+   integer, intent(inout) :: ires
       !! Error flag from `res`.
       !! If `ires == -1`, then `iernew = 1`.
       !! If `ires < -1`, then `iernew = -1`.
@@ -1836,7 +1837,7 @@ subroutine dmatd( &
       !! Integer workspace containing matrix information.
    procedure(res_t) :: res
       !! User-defined residuals routine.
-   integer, intent(out) :: ires
+   integer, intent(inout) :: ires
       !! Error flag from `res`.
    real(dp), intent(in) :: uround ! @todo: remove this
       !! Unit roundoff error.
@@ -2089,7 +2090,7 @@ subroutine ddasik( &
       !! Constraint flag. If nonzero, then constraint violations in the proposed new
       !! approximate solution will be checked for, and the maximum step length will be
       !! adjusted accordingly.
-   integer, intent(out) :: icnstr(neq)
+   integer, intent(in) :: icnstr(neq)
       !! Flags for checking constraints.
    integer, intent(out) :: iernls
       !! Error flag for nonlinear solver.
@@ -2249,7 +2250,7 @@ subroutine dnsik( &
       !! Constraint flag. If nonzero, then constraint violations in the proposed new
       !! approximate solution will be checked for, and the maximum step length will be
       !! adjusted accordingly.
-   integer, intent(out) :: icnstr(neq)
+   integer, intent(in) :: icnstr(neq)
       !! Flags for checking constraints.
    integer, intent(out) :: iernew
       !! Error flag for the Newton iteration.
@@ -2393,7 +2394,7 @@ subroutine dlinsk( &
       !! Independent variable.
    real(dp), intent(inout) :: ydot(neq)
       !! On entry, the current derivative vector. On return, the new derivative vector.
-   real(dp), intent(out) :: savr(neq)
+   real(dp), intent(inout) :: savr(neq)
       !! New residual vector.
    real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
@@ -2423,7 +2424,7 @@ subroutine dlinsk( &
       !! `2`: a failure in `res` or `psol`.
    procedure(res_t) :: res
       !! User-defined residuals routine.
-   integer, intent(out) :: ires
+   integer, intent(inout) :: ires
       !! Error flag from `res`.
    procedure(psol_t) :: psol
       !! User-defined preconditioner routine.
@@ -2457,7 +2458,7 @@ subroutine dlinsk( &
       !! Constraint flag. If nonzero, then constraint violations in the proposed new
       !! approximate solution will be checked for, and the maximum step length will be
       !! adjusted accordingly.
-   integer, intent(out) :: icnstr(neq)
+   integer, intent(in) :: icnstr(neq)
       !! Flags for checking constraints.
    real(dp), intent(in) :: rlx
       !! Factor for restricting update size in [[dcnstr]].
@@ -2694,7 +2695,7 @@ subroutine dnedk( &
    integer, intent(in) :: jstart ! @todo: ? convert to logical
       !! Flag indicating whether this is the first call to this routine.
       !! If `jstart = 0`, then this is the first call, otherwise it is not.
-   integer, intent(out) :: idid
+   integer, intent(inout) :: idid
       !! Completion flag.
    real(dp), intent(inout) :: rpar(*)
       !! User real workspace.
@@ -2716,12 +2717,12 @@ subroutine dnedk( &
       !! Integer workspace for the linear system solver.
    real(dp), intent(in) :: cj
       !! Scalar used in forming the system Jacobian.
-   real(dp), intent(out) :: cjold
+   real(dp), intent(inout) :: cjold
       !! Value of `cj` as of the last call to [[ditmd]]. Accounts for changes in `cj`
       !! needed to decide whether to call [[ditmd]].
    real(dp), intent(in) :: cjlast
       !! Previous value of `cj`.
-   real(dp), intent(out) :: s
+   real(dp), intent(inout) :: s
       !! Convergence factor for the Newton iteration. See [[dnsk]] for details. On the
       !! first Newton iteration with an updated preconditioner, `s = 100`. The value of
       !! `s` is preserved from call to call so that the rate estimate from a previous
@@ -2737,7 +2738,7 @@ subroutine dnedk( &
       !! Reciprocal of square root of `neq`.
    real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
-   integer, intent(out) :: jcalc
+   integer, intent(inout) :: jcalc
       !! Flag indicating whether the Jacobian matrix needs to be updated.
       !! `-1`: call [[ditmd]] to update the Jacobian matrix.
       !!  `0`: Jacobian matrix is up-to-date.
@@ -2931,7 +2932,7 @@ subroutine dnsk( &
       !! Tolerance for linear system solver.
    real(dp), intent(in) :: epscon
       !! Tolerance for convergence of the Newton iteration.
-   real(dp), intent(out) :: s
+   real(dp), intent(inout) :: s
       !! Convergence factor for the Newton iteration. `s=rate/(1 - rate)`, where
       !! `rate` is the estimated rate of convergence of the Newton iteration.
       !! The closer `rate` is to 0, the faster the Newton iteration is converging.
@@ -2945,7 +2946,7 @@ subroutine dnsk( &
       !! Flag indicating whether or not to multiply `delta` by `confac`.
    integer, intent(in) :: maxit
       !! Maximum number of Newton iterations allowed.
-   integer, intent(out) :: ires
+   integer, intent(inout) :: ires
       !! Error flag from `res`. If `ires < -1`, then `iernew = -1`.
    integer, intent(out) :: iersl
       !! Error flag from the linear system solver. See [[dslvk]] for details.
@@ -3189,7 +3190,7 @@ subroutine dspigm( &
       !! Current derivatives of dependent variables.
    real(dp), intent(in) :: savr(neq)
       !! Current residual evaluated at `(t, y, ydot)`.
-   real(dp), intent(inout) :: r(neq)
+   real(dp), intent(inout) :: r(neq + 1)
       !! On entry, the right hand side vector. Also used as workspace when computing
       !! the final approximation and will therefore be destroyed. `r` is the same as
       !! `v(:,maxl+1)` in the call to this routine.
@@ -3206,7 +3207,7 @@ subroutine dspigm( &
       !! Scalar used in forming the system Jacobian.
    procedure(res_t) :: res
       !! User-defined residuals routine.
-   integer, intent(out) :: ires
+   integer, intent(inout) :: ires
       !! Error flag from `res`.
    integer, intent(inout) :: nres
       !! Number of calls to `res`.
@@ -3222,7 +3223,7 @@ subroutine dspigm( &
    real(dp), intent(out) :: hes(maxl + 1, maxl)
       !! Upper triangular factor of the QR decomposition of the upper Hessenberg matrix
       !! whose entries are the scaled inner-products of `A*v(:,i)` and `v(:,k)`.
-   real(dp), intent(out) :: q(2*maxl)
+   real(dp), intent(inout) :: q(2*maxl)
       !! Components of the Givens rotations used in the QR decomposition of `hes`. It is
       !! loaded in [[dheqr]] and used in [[dhels]].
    integer, intent(out) :: lgmr
@@ -3279,9 +3280,9 @@ subroutine dspigm( &
       call psol(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, r, epslin, ierr, rpar, ipar)
       npsol = 1
       if (ierr /= 0) goto 300
-      v(:, 1) = r*wght
+      v(:, 1) = r(1:neq)*wght
    else
-      v(:, 1) = r
+      v(:, 1) = r(1:neq)
    end if
 
    ! Calculate norm of scaled vector V(:,1) and normalize it
@@ -3607,7 +3608,7 @@ pure subroutine dheqr(a, lda, n, q, info, ijob)
       !! Leading dimension of `a`.
    integer, intent(in) :: n
       !! Number of columns in `a` (originally a matrix with shape `(n+1, n)`).
-   real(dp), intent(out) :: q(2*n)
+   real(dp), intent(inout) :: q(2*n)
       !! Coefficients of the Givens rotations used in decomposing `a`.
    integer, intent(out) :: info
       !! Info flag.

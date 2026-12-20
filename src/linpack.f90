@@ -138,7 +138,7 @@ contains
             !  Compute multipliers.
             !
             t = -one/abd(m, k)
-            call dscal(lm, t, abd(m + 1, k), 1)
+            call dscal(lm, t, abd(m + 1:, k), 1)
             !
             !  Row elimination with column indexing.
             !
@@ -153,7 +153,7 @@ contains
                   abd(l, j) = abd(mm, j)
                   abd(mm, j) = t
                end if
-               call daxpy(lm, t, abd(m + 1, k), 1, abd(mm + 1, j), 1)
+               call daxpy(lm, t, abd(m + 1:, k), 1, abd(mm + 1, j), 1)
             end do
 
          end if

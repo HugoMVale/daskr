@@ -488,7 +488,7 @@ contains
          !! Current derivatives of dependent variables (not used).
       real(dp), intent(in) :: r0(*)
          !! Current residual evaluated at `(t, y, ydot)` (not used).
-      real(dp), intent(in) :: wk(*)
+      real(dp), intent(inout) :: wk(*)
          !! Real work space available to this subroutine.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
@@ -804,11 +804,11 @@ contains
          !! Problem size.
       integer, intent(in) :: nnzmx
          !! Maximum number of nonzeroes in Jacobian.
-      real(dp), intent(in) :: jac(nnzmx)
+      real(dp), intent(inout) :: jac(nnzmx)
          !! Nonzero Jacobian elements.
-      integer, intent(in) :: ja(nnzmx)
+      integer, intent(inout) :: ja(nnzmx)
          !! Column indices of nonzero Jacobian elements.
-      integer, intent(in) :: ia(neq + 1)
+      integer, intent(inout) :: ia(neq + 1)
          !! Indices of 1st nonzero element in each row.
       real(dp), intent(inout) :: awk(nnzmx)
          !! Work array.

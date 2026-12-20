@@ -199,7 +199,7 @@ contains
         !! Current derivatives of dependent variables (not used).
       real(dp), intent(in) :: savr(*)
         !! Current residual evaluated at `(t, y, ydot)` (not used).
-      real(dp), intent(in) :: wk(*)
+      real(dp), intent(inout) :: wk(*)
         !! Real work space available to this subroutine (not used).
       real(dp), intent(in) :: cj
         !! Scalar used in forming the system Jacobian (not used).

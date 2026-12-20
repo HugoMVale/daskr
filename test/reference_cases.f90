@@ -86,7 +86,8 @@ module reference_cases
       'rob_ic1_own_kry', 'vdp_ic2', 'vdp_ic2_kry', 'vdp_ic2_con1', &
       'rob_con1_dir', 'rob_con1_kry', 'rob_con2_dir', 'rob_con2_kry', &
       'rob_con3_dir', 'rob_con3_kry', 'rob_con2_ic1_dir', 'rob_loose', &
-      'heat_kry_ban', 'heat_kry_ilut', 'heat_kry_ilutp', 'heat_kry_nojac', &
+      'heat_kry_ban', 'heat_kry_ban0', 'heat_kry_ilut', 'heat_kry_ilutp', &
+      'heat_kry_nojac', &
       'heat_kry_small', 'heat_kry_restart', 'rob_kry_ban', &
       'web_dir', 'web_kry_rbd', 'web_kry_rbg', 'web2_kry_rbg', &
       'fail_nsteps', 'fail_toomuch', 'fail_zeroatol', 'fail_singular', 'fail_errtest', &
@@ -1037,6 +1038,11 @@ contains
          call krylov(c, pre_ban)
          c%ml = 1
          c%mu = 1
+      case ('heat_kry_ban0')
+         call set_prob(c, p_heat)
+         call krylov(c, pre_ban)
+         c%ml = 0
+         c%mu = 0
       case ('heat_kry_ilut')
          call set_prob(c, p_heat)
          call krylov(c, pre_ilu)
