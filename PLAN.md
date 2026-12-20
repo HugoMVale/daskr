@@ -12,7 +12,7 @@ To resume the work, read [Status](#status), then the section of the current wave
 |:----:|-------------------------------------------|-------------|
 |  0   | Safety net: reference tests, known errors | done        |
 |  1   | Complete the translation to free form     | done        |
-|  2   | Remove `goto` and messages                | in progress |
+|  2   | Remove `goto` and messages                | done        |
 |  3   | State types instead of `rwork`/`iwork`    | to do       |
 |  4   | Fortran API                               | to do       |
 |  5   | C API                                     | to do       |
@@ -22,6 +22,14 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-20: independent review of wave 2: no errors in the new control flow. Corrected: writes
+  beyond the end of work arrays with `lrw < 60` or `liw < 40`; four expressions that differed from
+  the original in the last bit. The 131 reference cases are now equal to the original bit by bit
+  (gfortran -O0, reference BLAS); keep this in wave 3, as far as possible. The tests detect all 35
+  relevant errors, of 169 inserted, that they did not detect before. Known difference: if `t`, `tout`
+  or `h` is NaN, the stop tests of the driver take the other branch than the original. For wave 3,
+  formal aliasing that the state types must remove: `wt`/`vt` in `ddstp` if `info(16) = 0`; `r` and
+  `dl` with `v` and `wk` in `dspigm`; `yic`, `ypic`, `pwk` with `wm` in the Krylov `ddasic`.
 - 2026-12-20: tasks 2.1 to 2.4 done: no `goto`, message or `error stop` is left in `src/`. Results
   identical bit by bit to those before the wave: all reference cases, and two programs with random
   problems, options, failures and illegal input (40 000 and 10 000 cases), except the code in
