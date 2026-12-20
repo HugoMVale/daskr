@@ -2578,7 +2578,7 @@ subroutine dfnrmk( &
 !! where \(P\) is the preconditioner matrix and \(G\) is the DAE equation vector.
 
    use daskr_kinds, only: rk, zero
-   use blas_interfaces, only: dcopy, dscal
+   use daskr_blas_interfaces, only: dcopy, dscal
    use daskr
    implicit none
 
@@ -3041,7 +3041,7 @@ subroutine dslvk( &
 
    use daskr_kinds, only: rk, zero
    use daskr
-   use blas_interfaces, only: dscal, dcopy
+   use daskr_blas_interfaces, only: dscal, dcopy
    implicit none
 
    integer, intent(in) :: neq
@@ -3174,7 +3174,7 @@ subroutine dspigm( &
 
    use daskr_kinds, only: rk, zero, one
    use daskr
-   use blas_interfaces, only: daxpy, dcopy, dnrm2, dscal
+   use daskr_blas_interfaces, only: daxpy, dcopy, dnrm2, dscal
 
    implicit none
 
@@ -3525,7 +3525,7 @@ pure subroutine dorth(vnew, v, hes, n, ll, ldhes, kmp, snormw)
 !! reorthogonalization.
 
    use daskr_kinds, only: rk, zero
-   use blas_interfaces, only: daxpy, ddot, dnrm2
+   use daskr_blas_interfaces, only: daxpy, ddot, dnrm2
    implicit none
 
    real(rk), intent(inout) :: vnew(n)
@@ -3734,7 +3734,7 @@ pure subroutine dhels(a, lda, n, q, b)
 !! except that \(A\) is an upper Hessenberg matrix.
 
    use daskr_kinds, only: rk
-   use blas_interfaces, only: daxpy
+   use daskr_blas_interfaces, only: daxpy
    implicit none
 
    real(rk), intent(in) :: a(lda, n)

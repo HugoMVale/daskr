@@ -60,7 +60,7 @@ contains
       !      subroutine, but it does indicate that DGBSL will divide by zero if
       !      called.  Use RCOND in DGBCO for a reliable indication of singularity.
 
-      use blas_interfaces, only: idamax, daxpy, dscal
+      use daskr_blas_interfaces, only: idamax, daxpy, dscal
 
       real(rk), intent(inout) :: abd(lda, n)
       integer, intent(in) :: lda
@@ -234,7 +234,7 @@ contains
       !    0, solve A*X=B.
       !    nonzero, solve A'*X=B.
 
-      use blas_interfaces, only: daxpy, ddot
+      use daskr_blas_interfaces, only: daxpy, ddot
 
       real(rk), intent(in) :: abd(lda, n)
       integer, intent(in) :: lda
@@ -365,7 +365,7 @@ contains
       !    but it does indicate that DGESL or DGEDI will divide by zero if called.
       !    Use RCOND in DGECO for a reliable indication of singularity.
 
-      use blas_interfaces, only: idamax
+      use daskr_blas_interfaces, only: idamax
 
       real(rk), intent(inout) :: a(lda, n)
       integer, intent(in) :: lda

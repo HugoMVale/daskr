@@ -94,7 +94,7 @@ endif
 # Sources
 daskr_source = files(
   'src/daskr_kinds.F90',
-  'src/blas_interfaces.f90',
+  'src/daskr_blas_interfaces.f90',
   'src/daskr_banpre.f90',
   'src/daskr_ilupre.f90',
   'src/daskr_rbdpre.f90',
