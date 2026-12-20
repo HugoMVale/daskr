@@ -13,7 +13,7 @@ module daskr_norms
 
 contains
 
-   pure subroutine ddawts(neq, iwt, rtol, atol, y, wt, rpar, ipar)
+   pure subroutine ddawts(neq, iwt, rtol, atol, y, wt)
    !! This subroutine sets the error weight vector, `wt`, according to:
    !!```
    !!     wt(i) = rtol(i) * abs(y(i)) + atol(i)
@@ -35,10 +35,6 @@ contains
          !! Solution vector.
       real(dp), intent(out) :: wt(neq)
          !! Error weight vector.
-      real(dp), intent(in) :: rpar(*)
-         !! User real workspace.
-      integer, intent(in) :: ipar(*)
-         !! User integer workspace.
 
       if (iwt == 0) then
          wt = rtol(1)*abs(y) + atol(1)
@@ -77,7 +73,7 @@ contains
 
    end subroutine dinvwt
 
-   real(dp) pure function ddwnrm(neq, v, rwt, rpar, ipar)
+   real(dp) pure function ddwnrm(neq, v, rwt)
    !! This function computes the weighted root-mean-square norm of the vector `v` with
    !! reciprocal weights `rwt`:
    !!
@@ -90,10 +86,6 @@ contains
          !! Vector.
       real(dp), intent(in) :: rwt(neq)
          !! Reciprocal weights.
-      real(dp), intent(in) :: rpar(*)
-         !! User real workspace.
-      integer, intent(in) :: ipar(*)
-         !! User integer workspace.
 
       integer :: i
       real(dp) :: accum, vmax

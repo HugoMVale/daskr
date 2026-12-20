@@ -49,10 +49,10 @@ contains
       procedure(res_t) :: res
       procedure(psol_t) :: psol
       procedure(rt_t) :: rt
-      real(dp), intent(in), target :: rpar(*)
-      integer, intent(in), target :: ipar(*)
-      real(dp), intent(in), target, contiguous :: rwp(:)
-      integer, intent(in), target, contiguous :: iwp(:)
+      real(dp), intent(inout), target :: rpar(*)
+      integer, intent(inout), target :: ipar(*)
+      real(dp), intent(inout), target, contiguous :: rwp(:)
+      integer, intent(inout), target, contiguous :: iwp(:)
 
       self%neq = neq
       self%nrt = nrt

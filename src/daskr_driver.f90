@@ -6,7 +6,9 @@ module daskr_driver
 !! The legacy driver [[ddaskr]], with the calling sequence of the original DASKR.
 
    use daskr_kinds, only: dp, zero, one
-   use daskr_problem, only: psol_t, res_t, rt_t
+   use daskr_legacy, only: legacy_init, legacy_problem, legacy_set_jac, legacy_set_jack
+   use daskr_problem, only: dae_problem, psol_t, res_t, rt_t
+   use daskr_statistics, only: solver_statistics
    use daskr_status_codes, only: idid_illegal_input, idid_initial_conditions, &
       idid_root_found, idid_step_taken, idid_too_many_steps, idid_too_much_accuracy, &
       idid_tout_reached, idid_tstop_reached, idid_zero_weight, illegal_atol, &
@@ -874,7 +876,7 @@ contains
          !! Integer parameter array, used like `rpar`.
       ! `jac` has two possible interfaces, depending on the method: [[jac_t]] if direct
       ! (`info(12) = 0`), [[jack_t]] if Krylov (`info(12) = 1`). It remains an `external`
-      ! dummy argument until wave 3.
+      ! dummy argument until the legacy driver is removed.
       external :: jac
          !! Optional user-defined routine that relates to the Jacobian matrix of the
          !! nonlinear system that the code must solve at each `t` step. The role of `jac`
@@ -1050,12 +1052,6 @@ contains
 
       type(workspace_map) :: map
       integer :: ierr
-      logical :: finished
-      real(dp) :: h, tn, tstop
-
-      tstop = zero
-      h = zero
-      tn = zero
 
       ! After a failure, or after illegal input, the caller must set `info(1) = 1`
       ! (if possible) or restart. Without it, nothing is done, and nothing is changed.
@@ -1084,26 +1080,75 @@ contains
 
       call set_offsets(neq, nrt, info, map)
 
+      call run_call(res, jac, psol, rt, neq, nrt, t, tout, y, yprime, info, rtol, atol, &
+                    idid, rwork, liw, iwork, rpar, ipar, jroot, map)
+
+   end subroutine ddaskr
+
+   subroutine run_call(res, jac, psol, rt, neq, nrt, t, tout, y, yprime, info, rtol, &
+                       atol, idid, rwork, liw, iwork, rpar, ipar, jroot, map)
+   !! The part of [[ddaskr]] after the checks of the input. `rpar`, `ipar`, `rwork` and
+   !! `iwork` have the `target` attribute here, because the problem points to them.
+   !! The counters are copied from `iwork` and back at every return.
+      procedure(res_t) :: res
+      external :: jac
+      procedure(psol_t) :: psol
+      procedure(rt_t) :: rt
+      integer, intent(in) :: neq, nrt, liw
+      real(dp), intent(inout) :: t
+      real(dp), intent(in) :: tout
+      real(dp), intent(inout) :: y(*), yprime(*)
+      integer, intent(inout) :: info(20)
+      real(dp), intent(inout) :: rtol(*), atol(*)
+      integer, intent(inout) :: idid
+      real(dp), intent(inout), target :: rwork(*)
+      integer, intent(inout), target :: iwork(*)
+      real(dp), intent(inout), target :: rpar(*)
+      integer, intent(inout), target :: ipar(*)
+      integer, intent(inout) :: jroot(*)
+      type(workspace_map), intent(in) :: map
+
+      type(legacy_problem) :: problem
+      type(solver_statistics) :: stats
+      integer :: ierr
+      logical :: finished
+      real(dp) :: h, tn, tstop
+
+      tstop = zero
+      h = zero
+      tn = zero
+
+      ! The problem with the callbacks of DASKR, and the counters
+      call init_problem(problem, neq, nrt, res, psol, rt, jac, info(12), rpar, ipar, &
+                        rwork, iwork, map)
+      call load_statistics(iwork, stats)
+
       ! Prepare the integration. If this is enough to return, `finished` is set.
       if (info(1) == 0) then
-         call start_first_call(res, jac, psol, rt, neq, nrt, t, tout, y, yprime, info, &
-                               rtol, atol, idid, rwork, iwork, rpar, ipar, jroot, map, &
+         call start_first_call(problem, stats, neq, nrt, t, tout, y, yprime, info, &
+                               rtol, atol, idid, rwork, iwork, jroot, map, &
                                tn, h, tstop, ierr, finished)
       else
-         call start_continuation(rt, neq, nrt, t, tout, y, yprime, info, idid, rwork, &
-                                 iwork, rpar, ipar, jroot, map, tn, h, tstop, ierr, &
+         call start_continuation(problem, stats, neq, nrt, t, tout, y, yprime, info, &
+                                 idid, rwork, iwork, jroot, map, tn, h, tstop, ierr, &
                                  finished)
       end if
       if (ierr /= 0) then
+         call store_statistics(stats, iwork)
          call reject_input(ierr, liw, info, idid, iwork)
          return
       end if
-      if (finished) return
+      if (finished) then
+         call store_statistics(stats, iwork)
+         return
+      end if
 
-      call integrate(res, jac, psol, rt, neq, nrt, t, tout, y, yprime, info, rtol, atol, &
-                     idid, rwork, iwork, rpar, ipar, jroot, map, tn, h, tstop)
+      call integrate(problem, stats, neq, nrt, t, tout, y, yprime, info, rtol, atol, &
+                     idid, rwork, iwork, jroot, map, tn, h, tstop)
+      call store_statistics(stats, iwork)
 
-   end subroutine ddaskr
+
+   end subroutine run_call
 
    !--------------------------------------------------------------------------------------
    ! Checks of the input
@@ -1458,6 +1503,77 @@ contains
    end subroutine reject_input
 
    !--------------------------------------------------------------------------------------
+   ! The problem and the counters
+   !--------------------------------------------------------------------------------------
+
+   subroutine init_problem(problem, neq, nrt, res, psol, rt, jac, info12, rpar, ipar, &
+                           rwork, iwork, map)
+   !! Builds the problem of this call: the callbacks, and the user's arrays `rpar` and
+   !! `ipar`, and the parts `wp` and `iwp` of `rwork` and `iwork` that belong to the
+   !! preconditioner (empty for the direct methods).
+      type(legacy_problem), intent(out) :: problem
+      integer, intent(in) :: neq, nrt, info12
+      procedure(res_t) :: res
+      procedure(psol_t) :: psol
+      procedure(rt_t) :: rt
+      external :: jac
+      real(dp), intent(inout), target :: rpar(*)
+      integer, intent(inout), target :: ipar(*)
+      real(dp), intent(inout), target :: rwork(*)
+      integer, intent(inout), target :: iwork(*)
+      type(workspace_map), intent(in) :: map
+
+      integer :: lrwp, liwp
+
+      if (info12 == 0) then
+         call legacy_init(problem, neq, nrt, res, psol, rt, rpar, ipar, &
+                          rwork(map%lwm:map%lwm - 1), iwork(1:0))
+         call legacy_set_jac(problem, jac)
+      else
+         lrwp = map%lwm + iwork(iwloc_lrwp) - 1
+         liwp = iwork(iwloc_liwp)
+         call legacy_init(problem, neq, nrt, res, psol, rt, rpar, ipar, &
+                          rwork(lrwp:lrwp + iwork(iwloc_lenwp) - 1), &
+                          iwork(liwp:liwp + iwork(iwloc_leniwp) - 1))
+         call legacy_set_jack(problem, jac)
+      end if
+   end subroutine init_problem
+
+   subroutine load_statistics(iwork, stats)
+   !! Copies the counters from `iwork`.
+      integer, intent(in) :: iwork(*)
+      type(solver_statistics), intent(out) :: stats
+
+      stats%nst = iwork(iwloc_nst)
+      stats%nre = iwork(iwloc_nre)
+      stats%nje = iwork(iwloc_nje)
+      stats%netf = iwork(iwloc_netf)
+      stats%ncfn = iwork(iwloc_ncfn)
+      stats%ncfl = iwork(iwloc_ncfl)
+      stats%nni = iwork(iwloc_nni)
+      stats%nli = iwork(iwloc_nli)
+      stats%nps = iwork(iwloc_nps)
+      stats%nrte = iwork(iwloc_nrtfn)
+   end subroutine load_statistics
+
+   subroutine store_statistics(stats, iwork)
+   !! Copies the counters to `iwork`.
+      type(solver_statistics), intent(in) :: stats
+      integer, intent(inout) :: iwork(*)
+
+      iwork(iwloc_nst) = stats%nst
+      iwork(iwloc_nre) = stats%nre
+      iwork(iwloc_nje) = stats%nje
+      iwork(iwloc_netf) = stats%netf
+      iwork(iwloc_ncfn) = stats%ncfn
+      iwork(iwloc_ncfl) = stats%ncfl
+      iwork(iwloc_nni) = stats%nni
+      iwork(iwloc_nli) = stats%nli
+      iwork(iwloc_nps) = stats%nps
+      iwork(iwloc_nrtfn) = stats%nrte
+   end subroutine store_statistics
+
+   !--------------------------------------------------------------------------------------
    ! Layout of the work arrays
    !--------------------------------------------------------------------------------------
 
@@ -1496,17 +1612,15 @@ contains
    ! Start of the integration
    !--------------------------------------------------------------------------------------
 
-   subroutine start_first_call(res, jac, psol, rt, neq, nrt, t, tout, y, yprime, info, &
-                               rtol, atol, idid, rwork, iwork, rpar, ipar, jroot, map, &
+   subroutine start_first_call(problem, stats, neq, nrt, t, tout, y, yprime, info, &
+                               rtol, atol, idid, rwork, iwork, jroot, map, &
                                tn, h, tstop, ierr, finished)
    !! First call: sets the initial step size, the error weights and `phi`, and computes
    !! the unknown initial components of `y` and `yprime`, if requested. If it is enough
    !! to return (initial condition calculation failed, or `info(14) = 1`), it does so and
    !! sets `finished`.
-      procedure(res_t) :: res
-      external :: jac
-      procedure(psol_t) :: psol
-      procedure(rt_t) :: rt
+      class(dae_problem), intent(inout) :: problem
+      type(solver_statistics), intent(inout) :: stats
       integer, intent(in) :: neq, nrt
       real(dp), intent(inout) :: t
       real(dp), intent(in) :: tout
@@ -1516,8 +1630,7 @@ contains
       integer, intent(inout) :: idid
       real(dp), intent(inout) :: rwork(*)
       integer, intent(inout) :: iwork(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*), jroot(*)
+      integer, intent(inout) :: jroot(*)
       type(workspace_map), intent(in) :: map
       real(dp), intent(out) :: tn, h, tstop
       integer, intent(out) :: ierr
@@ -1535,8 +1648,7 @@ contains
       idid = 1
 
       ! Set error weight array `wt` and altered weight array `vt`.
-      call set_weights(neq, info, rtol, atol, y, rwork, iwork, map, rpar, ipar, .true., &
-                       ier)
+      call set_weights(neq, info, rtol, atol, y, rwork, iwork, map, .true., ier)
       if (ier /= 0) then
          ierr = illegal_weight
          return
@@ -1570,15 +1682,15 @@ contains
          return
       end if
 
-      call check_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, rpar, &
-                                ipar, h0, tstop, ierr)
+      call check_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, h0, &
+                                tstop, ierr)
       if (ierr /= 0) return
 
       if (info(11) /= 0) then
 
-         call compute_initial_conditions(res, jac, psol, neq, tdist, tn, y, yprime, &
-                                         info, rtol, atol, idid, rwork, iwork, rpar, &
-                                         ipar, map, h0, ierr)
+         call compute_initial_conditions(problem, stats, neq, tdist, tn, y, yprime, &
+                                         info, rtol, atol, idid, rwork, iwork, map, &
+                                         h0, ierr)
          if (ierr /= 0) return
          if (idid < 0) then
             ! `h` is still zero, as in the original.
@@ -1598,15 +1710,14 @@ contains
          end if
 
          ! Update the `wt` and `vt` arrays one more time, with the new `y`.
-         call set_weights(neq, info, rtol, atol, y, rwork, iwork, map, rpar, ipar, &
-                          .true., ier)
+         call set_weights(neq, info, rtol, atol, y, rwork, iwork, map, .true., ier)
          if (ier /= 0) then
             ierr = illegal_weight
             return
          end if
 
-         call reset_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, rpar, &
-                                   ipar, h0, tstop)
+         call reset_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, h0, &
+                                   tstop)
 
       end if
 
@@ -1628,16 +1739,16 @@ contains
       rwork(rwloc_psi + 1) = 2.0_dp*h
       iwork(iwloc_kold) = 1
       if (nrt /= 0) then
-         call drchek(1, rt, nrt, neq, t, tout, y, yprime, rwork(map%lphi), &
+         call drchek(1, problem, stats, nrt, neq, t, tout, y, yprime, rwork(map%lphi), &
                      rwork(rwloc_psi), iwork(iwloc_kold), rwork(map%lr0), &
                      rwork(map%lr1), rwork(map%lrx), jroot, irt, rwork(rwloc_round), &
-                     info(3), rwork, iwork, rpar, ipar)
+                     info(3), rwork, iwork)
          if (irt < 0) ierr = illegal_roots_too_close
       end if
    end subroutine start_first_call
 
-   subroutine check_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, rpar, &
-                                   ipar, h0, tstop, ierr)
+   subroutine check_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, h0, &
+                                   tstop, ierr)
    !! Sets the initial step size `h0`, to be used by `ddstp` or `ddasic`, depending on
    !! `info(11)`, and checks it against `hmax` and `tstop`. Reads `tstop` if used.
       integer, intent(in) :: neq
@@ -1645,8 +1756,6 @@ contains
       integer, intent(in) :: info(20)
       real(dp), intent(in) :: rwork(*)
       type(workspace_map), intent(in) :: map
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
       real(dp), intent(out) :: h0
       real(dp), intent(inout) :: tstop
       integer, intent(out) :: ierr
@@ -1664,7 +1773,7 @@ contains
             return
          end if
       else
-         h0 = default_stepsize(neq, t, tout, tdist, yprime, rwork(map%lvt), rpar, ipar)
+         h0 = default_stepsize(neq, t, tout, tdist, yprime, rwork(map%lvt))
       end if
 
       ! Adjust `h0` if necessary to meet the `hmax` bound.
@@ -1682,8 +1791,8 @@ contains
       end if
    end subroutine check_first_stepsize
 
-   subroutine reset_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, rpar, &
-                                   ipar, h0, tstop)
+   subroutine reset_first_stepsize(neq, t, tout, tdist, yprime, info, rwork, map, h0, &
+                                   tstop)
    !! Resets the initial step size to be used by `ddstp`, after the initial condition
    !! calculation. Uses `h0`, if this was input. Otherwise, recomputes it, with the new
    !! `yprime`. It is adjusted to meet the `hmax` and `tstop` bounds. Unlike
@@ -1693,15 +1802,13 @@ contains
       integer, intent(in) :: info(20)
       real(dp), intent(in) :: rwork(*)
       type(workspace_map), intent(in) :: map
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
       real(dp), intent(out) :: h0
       real(dp), intent(inout) :: tstop
 
       if (info(8) /= 0) then
          h0 = rwork(rwloc_h)
       else
-         h0 = default_stepsize(neq, t, tout, tdist, yprime, rwork(map%lvt), rpar, ipar)
+         h0 = default_stepsize(neq, t, tout, tdist, yprime, rwork(map%lvt))
       end if
 
       if (info(7) /= 0) call apply_hmax(rwork(rwloc_hmax), h0)
@@ -1712,19 +1819,17 @@ contains
       end if
    end subroutine reset_first_stepsize
 
-   function default_stepsize(neq, t, tout, tdist, yprime, vt, rpar, ipar) result(h0)
+   function default_stepsize(neq, t, tout, tdist, yprime, vt) result(h0)
    !! Initial step size when the caller gives none: a fraction of the interval, reduced if
    !! `yprime` is large, with the sign of the direction of integration.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, tout, tdist, yprime(*), vt(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
       real(dp) :: h0
 
       real(dp) :: ypnorm
 
       h0 = 0.001_dp*tdist
-      ypnorm = ddwnrm(neq, yprime, vt, rpar, ipar)
+      ypnorm = ddwnrm(neq, yprime, vt)
       if (ypnorm > 0.5_dp/h0) h0 = 0.5_dp/ypnorm
       h0 = sign(h0, tout - t)
    end function default_stepsize
@@ -1740,8 +1845,7 @@ contains
       if (rh > one) h = h/rh
    end subroutine apply_hmax
 
-   subroutine set_weights(neq, info, rtol, atol, y, rwork, iwork, map, rpar, ipar, &
-                          with_vt, ier)
+   subroutine set_weights(neq, info, rtol, atol, y, rwork, iwork, map, with_vt, ier)
    !! Sets the error weights `wt` from `y` (inverted: `ier /= 0` if one is not positive)
    !! and, if `with_vt` and `info(16) /= 0`, the altered weights `vt`, in which the
    !! algebraic variables have no weight.
@@ -1750,14 +1854,12 @@ contains
       real(dp), intent(inout) :: rwork(*)
       integer, intent(in) :: iwork(*)
       type(workspace_map), intent(in) :: map
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
       logical, intent(in) :: with_vt
       integer, intent(out) :: ier
 
       integer :: i
 
-      call ddawts(neq, info(2), rtol, atol, y, rwork(map%lwt), rpar, ipar)
+      call ddawts(neq, info(2), rtol, atol, y, rwork(map%lwt))
       call dinvwt(neq, rwork(map%lwt), ier)
       if (ier /= 0) return
       if (with_vt .and. info(16) /= 0) then
@@ -1767,16 +1869,15 @@ contains
       end if
    end subroutine set_weights
 
-   subroutine compute_initial_conditions(res, jac, psol, neq, tdist, tn, y, yprime, &
-                                         info, rtol, atol, idid, rwork, iwork, rpar, &
-                                         ipar, map, h0, ierr)
+   subroutine compute_initial_conditions(problem, stats, neq, tdist, tn, y, yprime, &
+                                         info, rtol, atol, idid, rwork, iwork, map, &
+                                         h0, ierr)
    !! Computes the unknown components of the initial `y` and `yprime` with `ddasic`,
    !! depending on `info(11)`. The first time, the weights are those of the given `y`;
    !! then they are updated with the computed `y`, and `ddasic` is called again.
    !! `idid < 0` if `ddasic` fails; `ierr /= 0` if an error weight is not positive.
-      procedure(res_t) :: res
-      external :: jac
-      procedure(psol_t) :: psol
+      class(dae_problem), intent(inout) :: problem
+      type(solver_statistics), intent(inout) :: stats
       integer, intent(in) :: neq
       real(dp), intent(in) :: tdist
       real(dp), intent(inout) :: tn, y(*), yprime(*)
@@ -1785,8 +1886,6 @@ contains
       integer, intent(inout) :: idid
       real(dp), intent(inout) :: rwork(*)
       integer, intent(inout) :: iwork(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
       type(workspace_map), intent(in) :: map
       real(dp), intent(inout) :: h0
       integer, intent(out) :: ierr
@@ -1801,16 +1900,15 @@ contains
       tscale = zero
       if (map%iindex == 0) tscale = tdist
       do
-         call call_ddasic(res, jac, psol, neq, tn, y, yprime, info, h0, tscale, nwt, &
-                          idid, rwork, iwork, rpar, ipar, map, epconi)
+         call call_ddasic(problem, stats, neq, tn, y, yprime, info, h0, tscale, nwt, &
+                          idid, rwork, iwork, map, epconi)
          if (idid < 0) return
 
          ! `ddasic` was successful. If this was the first call, update the `wt` array
          ! (with the current `y`) and call it again.
          if (nwt == 2) exit
          nwt = 2
-         call set_weights(neq, info, rtol, atol, y, rwork, iwork, map, rpar, ipar, &
-                          .false., ier)
+         call set_weights(neq, info, rtol, atol, y, rwork, iwork, map, .false., ier)
          if (ier /= 0) then
             ierr = illegal_weight
             return
@@ -1818,21 +1916,18 @@ contains
       end do
    end subroutine compute_initial_conditions
 
-   subroutine call_ddasic(res, jac, psol, neq, tn, y, yprime, info, h0, tscale, nwt, &
-                          idid, rwork, iwork, rpar, ipar, map, epconi)
+   subroutine call_ddasic(problem, stats, neq, tn, y, yprime, info, h0, tscale, nwt, &
+                          idid, rwork, iwork, map, epconi)
    !! Calls `ddasic` with the nonlinear solver that `info(12)` selects (direct or
    !! Krylov). The location of the work arrays `yic`, `ypic`, `pwk` also differs.
-      procedure(res_t) :: res
-      external :: jac
-      procedure(psol_t) :: psol
+      class(dae_problem), intent(inout) :: problem
+      type(solver_statistics), intent(inout) :: stats
       integer, intent(in) :: neq, info(20), nwt
       real(dp), intent(inout) :: tn, y(*), yprime(*), h0
       real(dp), intent(in) :: tscale, epconi
       integer, intent(inout) :: idid
       real(dp), intent(inout) :: rwork(*)
       integer, intent(inout) :: iwork(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
       type(workspace_map), intent(in) :: map
 
       integer :: lpwk, lyic, lypic
@@ -1842,8 +1937,7 @@ contains
          lypic = lyic + neq
          lpwk = lypic
          call ddasic(tn, y, yprime, neq, info(11), iwork(map%lid), &
-                     res, jac, psol, h0, tscale, rwork(map%lwt), nwt, idid, rpar, &
-                     ipar, &
+                     problem, stats, h0, tscale, rwork(map%lwt), nwt, idid, &
                      rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
                      rwork(map%le), &
                      rwork(lyic), rwork(lypic), rwork(lpwk), rwork(map%lwm), iwork, &
@@ -1855,8 +1949,7 @@ contains
          lypic = lyic + neq
          lpwk = lypic + neq
          call ddasic(tn, y, yprime, neq, info(11), iwork(map%lid), &
-                     res, jac, psol, h0, tscale, rwork(map%lwt), nwt, idid, rpar, &
-                     ipar, &
+                     problem, stats, h0, tscale, rwork(map%lwt), nwt, idid, &
                      rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
                      rwork(map%le), &
                      rwork(lyic), rwork(lypic), rwork(lpwk), rwork(map%lwm), iwork, &
@@ -1866,13 +1959,14 @@ contains
       end if
    end subroutine call_ddasic
 
-   subroutine start_continuation(rt, neq, nrt, t, tout, y, yprime, info, idid, rwork, &
-                                 iwork, rpar, ipar, jroot, map, tn, h, tstop, ierr, &
+   subroutine start_continuation(problem, stats, neq, nrt, t, tout, y, yprime, info, &
+                                 idid, rwork, iwork, jroot, map, tn, h, tstop, ierr, &
                                  finished)
    !! Continuation call: checks for a root near `tn`, and the stop conditions before
    !! taking a step. If one of them is enough to return, it does so and sets `finished`.
    !! Adjusts `h` if necessary to meet the `hmax` bound.
-      procedure(rt_t) :: rt
+      class(dae_problem), intent(inout) :: problem
+      type(solver_statistics), intent(inout) :: stats
       integer, intent(in) :: neq, nrt
       real(dp), intent(inout) :: t
       real(dp), intent(in) :: tout
@@ -1881,8 +1975,7 @@ contains
       integer, intent(inout) :: idid
       real(dp), intent(inout) :: rwork(*)
       integer, intent(inout) :: iwork(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*), jroot(*)
+      integer, intent(inout) :: jroot(*)
       type(workspace_map), intent(in) :: map
       real(dp), intent(out) :: tn, h
       real(dp), intent(inout) :: tstop
@@ -1898,10 +1991,10 @@ contains
 
       if (nrt /= 0) then
          ! Check for a zero of `r` near `tn`.
-         call drchek(2, rt, nrt, neq, tn, tout, y, yprime, rwork(map%lphi), &
+         call drchek(2, problem, stats, nrt, neq, tn, tout, y, yprime, rwork(map%lphi), &
                      rwork(rwloc_psi), iwork(iwloc_kold), rwork(map%lr0), &
                      rwork(map%lr1), rwork(map%lrx), jroot, irt, rwork(rwloc_round), &
-                     info(3), rwork, iwork, rpar, ipar)
+                     info(3), rwork, iwork)
          if (irt < 0) then
             ierr = illegal_roots_too_close
             return
@@ -1934,16 +2027,14 @@ contains
    ! Integration steps
    !--------------------------------------------------------------------------------------
 
-   subroutine integrate(res, jac, psol, rt, neq, nrt, t, tout, y, yprime, info, rtol, &
-                        atol, idid, rwork, iwork, rpar, ipar, jroot, map, tn, h, tstop)
+   subroutine integrate(problem, stats, neq, nrt, t, tout, y, yprime, info, rtol, &
+                        atol, idid, rwork, iwork, jroot, map, tn, h, tstop)
    !! Loop of the integration steps: checks for too many steps, updates the error
    !! weights, checks for too much accuracy requested, computes the minimum step size,
    !! calls the one-step integrator, and tests for roots and for the stop conditions.
    !! It returns when the task is completed or interrupted.
-      procedure(res_t) :: res
-      external :: jac
-      procedure(psol_t) :: psol
-      procedure(rt_t) :: rt
+      class(dae_problem), intent(inout) :: problem
+      type(solver_statistics), intent(inout) :: stats
       integer, intent(in) :: neq, nrt
       real(dp), intent(inout) :: t
       real(dp), intent(in) :: tout
@@ -1953,8 +2044,7 @@ contains
       integer, intent(inout) :: idid
       real(dp), intent(inout) :: rwork(*)
       integer, intent(inout) :: iwork(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*), jroot(*)
+      integer, intent(inout) :: jroot(*)
       type(workspace_map), intent(in) :: map
       real(dp), intent(inout) :: tn, h, tstop
 
@@ -1966,7 +2056,7 @@ contains
       do
 
          ! Check for too many steps.
-         if ((iwork(iwloc_nst) - iwork(iwloc_nstl)) >= 500) then
+         if ((stats%nst - iwork(iwloc_nstl)) >= 500) then
             idid = idid_too_many_steps
             call failure_return(tn, h, rwork, info, t)
             return
@@ -1974,7 +2064,7 @@ contains
 
          ! Update `wt` and `vt`.
          call set_weights(neq, info, rtol, atol, rwork(map%lphi), rwork, iwork, map, &
-                          rpar, ipar, .true., ier)
+                          .true., ier)
          if (ier /= 0) then
             idid = idid_zero_weight
             call failure_return(tn, h, rwork, info, t)
@@ -1983,7 +2073,7 @@ contains
 
          ! Test for too much accuracy requested.
          call check_accuracy(neq, info(2), rwork(map%lphi), rwork(map%lwt), uround, &
-                             rpar, ipar, rtol, atol, ok)
+                             rtol, atol, ok)
          if (.not. ok) then
             idid = idid_too_much_accuracy
             call failure_return(tn, h, rwork, info, t)
@@ -1996,8 +2086,8 @@ contains
          ! Test `h` vs. `hmax`.
          if (info(7) /= 0) call apply_hmax(rwork(rwloc_hmax), h)
 
-         call take_step(res, jac, psol, neq, tn, y, yprime, h, info, idid, rwork, iwork, &
-                        rpar, ipar, map, hmin)
+         call take_step(problem, stats, neq, tn, y, yprime, h, info, idid, rwork, iwork, &
+                        map, hmin)
          if (idid < 0) then
             call failure_return(tn, h, rwork, info, t)
             return
@@ -2006,10 +2096,11 @@ contains
          ! Successful step (`idid = 1`). Test for roots and for stop conditions.
          if (nrt /= 0) then
             ! Check for a zero of `r` near `tn`.
-            call drchek(3, rt, nrt, neq, tn, tout, y, yprime, rwork(map%lphi), &
+            call drchek(3, problem, stats, nrt, neq, tn, tout, y, yprime, &
+                        rwork(map%lphi), &
                         rwork(rwloc_psi), iwork(iwloc_kold), rwork(map%lr0), &
                         rwork(map%lr1), rwork(map%lrx), jroot, irt, rwork(rwloc_round), &
-                        info(3), rwork, iwork, rpar, ipar)
+                        info(3), rwork, iwork)
             if (irt == 1) then
                call root_found(t, idid, rwork, iwork)
                call success_return(tn, t, h, rwork)
@@ -2027,20 +2118,18 @@ contains
       end do
    end subroutine integrate
 
-   subroutine check_accuracy(neq, iwt, phi, wt, uround, rpar, ipar, rtol, atol, ok)
+   subroutine check_accuracy(neq, iwt, phi, wt, uround, rtol, atol, ok)
    !! Tests for too much accuracy requested. If so (`ok = .false.`), multiplies `rtol` and
    !! `atol` by the factor that the machine precision requires.
       integer, intent(in) :: neq, iwt
       real(dp), intent(in) :: phi(*), wt(*), uround
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
       real(dp), intent(inout) :: rtol(*), atol(*)
       logical, intent(out) :: ok
 
       integer :: i
       real(dp) :: r
 
-      r = ddwnrm(neq, phi, wt, rpar, ipar)*100.0_dp*uround
+      r = ddwnrm(neq, phi, wt)*100.0_dp*uround
       ok = r <= one
       if (ok) return
       if (iwt == 1) then
@@ -2054,28 +2143,24 @@ contains
       end if
    end subroutine check_accuracy
 
-   subroutine take_step(res, jac, psol, neq, tn, y, yprime, h, info, idid, rwork, iwork, &
-                        rpar, ipar, map, hmin)
+   subroutine take_step(problem, stats, neq, tn, y, yprime, h, info, idid, rwork, iwork, &
+                        map, hmin)
    !! Calls the one-step integrator `ddstp` with the nonlinear solver that `info(12)`
    !! selects (direct or Krylov).
-      procedure(res_t) :: res
-      external :: jac
-      procedure(psol_t) :: psol
+      class(dae_problem), intent(inout) :: problem
+      type(solver_statistics), intent(inout) :: stats
       integer, intent(in) :: neq
       real(dp), intent(inout) :: tn, y(*), yprime(*), h
       integer, intent(inout) :: info(20)
       integer, intent(inout) :: idid
       real(dp), intent(inout) :: rwork(*)
       integer, intent(inout) :: iwork(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
       type(workspace_map), intent(in) :: map
       real(dp), intent(in) :: hmin
 
       if (info(12) == 0) then
          call ddstp(tn, y, yprime, neq, &
-                    res, jac, psol, h, rwork(map%lwt), rwork(map%lvt), info(1), idid, &
-                    rpar, ipar, &
+                    problem, stats, h, rwork(map%lwt), rwork(map%lvt), info(1), idid, &
                     rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
                     rwork(map%le), rwork(map%lwm), iwork, &
                     rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
@@ -2091,8 +2176,7 @@ contains
                     dnedd)
       else
          call ddstp(tn, y, yprime, neq, &
-                    res, jac, psol, h, rwork(map%lwt), rwork(map%lvt), info(1), idid, &
-                    rpar, ipar, &
+                    problem, stats, h, rwork(map%lwt), rwork(map%lvt), info(1), idid, &
                     rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
                     rwork(map%le), rwork(map%lwm), iwork, &
                     rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &

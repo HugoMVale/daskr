@@ -7,9 +7,9 @@ module daskr_linear_solver
 
    use daskr_kinds, only: dp, zero
    use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
-   use daskr_problem, only: jac_t, res_t
-   use daskr_workspace, only: iwloc_liwp, iwloc_ml, iwloc_mtype, iwloc_mu, iwloc_npd, &
-          iwloc_nre
+   use daskr_problem, only: dae_problem
+   use daskr_statistics, only: solver_statistics
+   use daskr_workspace, only: iwloc_liwp, iwloc_ml, iwloc_mtype, iwloc_mu, iwloc_npd
    implicit none
    private
 
@@ -19,7 +19,7 @@ contains
 
    subroutine dmatd( &
       neq, t, y, ydot, delta, cj, h, ierr, ewt, e, &
-      rwm, iwm, res, ires, uround, jac, rpar, ipar)
+      rwm, iwm, problem, stats, ires, uround)
    !! This routine computes the iteration matrix:
    !!
    !! $$ J = \partial G/ \partial y + c_J \partial G/ \partial \dot{y} $$
@@ -54,18 +54,14 @@ contains
          !! of the iteration matrix.
       integer, intent(inout) :: iwm(*)
          !! Integer workspace containing matrix information.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual and Jacobian routines.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters; `nre` is updated.
       integer, intent(inout) :: ires
          !! Error flag from `res`.
       real(dp), intent(in) :: uround
          !! Unit roundoff error.
-      procedure(jac_t) :: jac
-         !! User-defined Jacobian routine.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
 
       integer :: i, i1, i2, ii, ipsave, isave, j, k, l, lenpd, lipvt, mba, mband, meb1, &
                  meband, msave, mtype, n, nrow
@@ -82,7 +78,7 @@ contains
          isdense = .true.
          lenpd = iwm(iwloc_npd)
          rwm(1:lenpd) = zero
-         call jac(t, y, ydot, rwm, cj, rpar, ipar)
+         call problem%jacobian(t, y, ydot, cj, lenpd, rwm)
 
       case (2)
          ! Dense finite-difference-generated matrix.
@@ -98,8 +94,8 @@ contains
             ypsave = ydot(i)
             y(i) = y(i) + del
             ydot(i) = ydot(i) + cj*del
-            call res(t, y, ydot, cj, e, ires, rpar, ipar)
-            iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+            call problem%residual(t, y, ydot, cj, e, ires)
+            stats%nre = stats%nre + 1
             if (ires < 0) return
             delinv = 1/del
             do l = 1, neq
@@ -115,7 +111,7 @@ contains
          isdense = .false.
          lenpd = iwm(iwloc_npd)
          rwm(1:lenpd) = zero
-         call jac(t, y, ydot, rwm, cj, rpar, ipar)
+         call problem%jacobian(t, y, ydot, cj, lenpd, rwm)
          meband = 2*iwm(iwloc_ml) + iwm(iwloc_mu) + 1
 
       case (5)
@@ -141,8 +137,8 @@ contains
                y(n) = y(n) + del
                ydot(n) = ydot(n) + cj*del
             end do
-            call res(t, y, ydot, cj, e, ires, rpar, ipar)
-            iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+            call problem%residual(t, y, ydot, cj, e, ires)
+            stats%nre = stats%nre + 1
             if (ires < 0) return
             do n = j, neq, mband
                k = (n - j)/mband + 1

@@ -22,6 +22,13 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-20: task 3.1 done. All internal procedures take `problem` (`class(dae_problem)`) and
+  `stats` (`solver_statistics`) instead of the callbacks, `rpar`, `ipar`, `rwp`, `iwp` and the
+  counters in `iwork`. Abstract interfaces `nls_t` and `nlsic_t` in `daskr_nonlinear`. The driver
+  builds a `legacy_problem` in `run_call` (its work arrays have `target`; `ddaskr` cannot, because
+  the tests call it through an implicit interface), and copies the counters from and to `iwork`
+  around each call. Results identical bit by bit: 131 reference cases, 40 000 random cases;
+  valgrind clean with gfortran and flang.
 - 2026-12-20: design of wave 3 approved by the maintainer, with the name `solver_state` (module
   `daskr_state`) instead of `integrator`. The legacy driver goes at the end of wave 4 (4.5), not 6.
 - 2026-12-20: independent review of wave 2: no errors in the new control flow. Corrected: writes

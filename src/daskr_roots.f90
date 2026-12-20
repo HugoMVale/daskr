@@ -7,8 +7,9 @@ module daskr_roots
 
    use daskr_kinds, only: dp, zero, half, one, two
    use daskr_blas_interfaces, only: dcopy
-   use daskr_problem, only: rt_t
-   use daskr_workspace, only: iwloc_irfnd, iwloc_nrtfn, rwloc_t0, rwloc_tlast
+   use daskr_problem, only: dae_problem
+   use daskr_statistics, only: solver_statistics
+   use daskr_workspace, only: iwloc_irfnd, rwloc_t0, rwloc_tlast
    use daskr_bdf, only: ddatrp
    implicit none
    private
@@ -17,16 +18,16 @@ module daskr_roots
 
 contains
 
-   subroutine drchek(job, rt, nrt, neq, tn, tout, y, yp, phi, psi, kold, r0, r1, rx, &
-                     jroot, irt, uround, info3, rwork, iwork, rpar, ipar)
+   subroutine drchek(job, problem, stats, nrt, neq, tn, tout, y, yp, phi, psi, kold, r0, &
+                     r1, rx, jroot, irt, uround, info3, rwork, iwork)
    !! This routine checks for the presence of a root of \(R(t,y,\dot{y})\) in the vicinity
    !! of the current \(t\), in a manner depending on the input flag `job`. It calls
    !! [[droots]] to locate the root as precisely as possible.
    !!
    !! The root search state (the time `t0` of the last evaluation of \(R\), the time
-   !! `tlast` of the last return of the solver, the number of calls to `rt`, and the flag
-   !! `irfnd`) is kept in `rwork(51)`, `rwork(52)`, `iwork(36)` and `iwork(37)`,
-   !! respectively.
+   !! `tlast` of the last return of the solver, and the flag `irfnd`) is kept in
+   !! `rwork(51)`, `rwork(52)` and `iwork(37)`, respectively. The number of calls to the
+   !! root functions is `stats%nrte`.
 
 
       integer, intent(in) :: job
@@ -38,8 +39,10 @@ contains
          !!   in the relevant part of the step last taken.
          !! * `3`: a successful step was just taken, and a root is sought in the interval
          !!   of the step.
-      procedure(rt_t) :: rt
-         !! User-defined root function [[rt_t]].
+      class(dae_problem), intent(inout) :: problem
+         !! The problem; its root functions are called.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters; `nrte` is updated.
       integer, intent(in) :: nrt
          !! Number of root functions.
       integer, intent(in) :: neq
@@ -86,11 +89,6 @@ contains
          !! Real work array of the solver.
       integer, intent(inout) :: iwork(*)
          !! Integer work array of the solver.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
-
 
       integer :: i, jflag, imax, last
       real(dp) :: h, hminr, t1, temp1, temp2, x, alpha, x2
@@ -112,8 +110,8 @@ contains
       case (1)
          ! Evaluate R at initial T (= RWORK(LT0)); check for zero values.
          call ddatrp(tn, rwork(rwloc_t0), y, yp, neq, kold, phi, psi)
-         call rt(neq, rwork(rwloc_t0), y, yp, nrt, r0, rpar, ipar)
-         iwork(iwloc_nrtfn) = 1
+         call problem%roots(rwork(rwloc_t0), y, yp, r0)
+         stats%nrte = 1
          zroot = any(abs(r0(1:nrt)) == zero)
          if (.not. zroot) return
          ! R has a zero at T. Look at R at T + (small increment).
@@ -123,8 +121,8 @@ contains
          do i = 1, neq
             y(i) = y(i) + temp2*phi(i, 2)
          end do
-         call rt(neq, rwork(rwloc_t0), y, yp, nrt, r0, rpar, ipar)
-         iwork(iwloc_nrtfn) = iwork(iwloc_nrtfn) + 1
+         call problem%roots(rwork(rwloc_t0), y, yp, r0)
+         stats%nrte = stats%nrte + 1
          zroot = any(abs(r0(1:nrt)) == zero)
          if (.not. zroot) return
          ! R has a zero at T and also close to T. Take error return.
@@ -135,8 +133,8 @@ contains
          if (iwork(iwloc_irfnd) /= 0) then
             ! If a root was found on the previous step, evaluate R0 = R(T0).
             call ddatrp(tn, rwork(rwloc_t0), y, yp, neq, kold, phi, psi)
-            call rt(neq, rwork(rwloc_t0), y, yp, nrt, r0, rpar, ipar)
-            iwork(iwloc_nrtfn) = iwork(iwloc_nrtfn) + 1
+            call problem%roots(rwork(rwloc_t0), y, yp, r0)
+            stats%nrte = stats%nrte + 1
             zroot = .false.
             do i = 1, nrt
                if (abs(r0(i)) == zero) then
@@ -156,8 +154,8 @@ contains
                      y(i) = y(i) + temp2*phi(i, 2)
                   end do
                end if
-               call rt(neq, rwork(rwloc_t0), y, yp, nrt, r0, rpar, ipar)
-               iwork(iwloc_nrtfn) = iwork(iwloc_nrtfn) + 1
+               call problem%roots(rwork(rwloc_t0), y, yp, r0)
+               stats%nrte = stats%nrte + 1
                do i = 1, nrt
                   if (abs(r0(i)) > zero) cycle
                   if (jroot(i) == 1) then
@@ -189,8 +187,8 @@ contains
          if ((t1 - rwork(rwloc_t0))*h <= zero) return
       end if
       call ddatrp(tn, t1, y, yp, neq, kold, phi, psi)
-      call rt(neq, t1, y, yp, nrt, r1, rpar, ipar)
-      iwork(iwloc_nrtfn) = iwork(iwloc_nrtfn) + 1
+      call problem%roots(t1, y, yp, r1)
+      stats%nrte = stats%nrte + 1
 
       ! Call DROOTS to search for root in interval from T0 to T1.
       jflag = 0
@@ -199,8 +197,8 @@ contains
                      x2, imax, last)
          if (jflag > 1) exit
          call ddatrp(tn, x, y, yp, neq, kold, phi, psi)
-         call rt(neq, x, y, yp, nrt, rx, rpar, ipar)
-         iwork(iwloc_nrtfn) = iwork(iwloc_nrtfn) + 1
+         call problem%roots(x, y, yp, rx)
+         stats%nrte = stats%nrte + 1
       end do
       rwork(rwloc_t0) = x
       call dcopy(nrt, rx, 1, r0, 1)

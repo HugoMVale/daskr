@@ -6,9 +6,11 @@ module daskr_bdf
 !! One step of the variable-order BDF method, and interpolation of the solution.
 
    use daskr_kinds, only: dp, zero, one, two
-   use daskr_problem, only: psol_t, res_t
-   use daskr_workspace, only: iwloc_mxord, iwloc_ncfn, iwloc_netf, iwloc_nst
+   use daskr_problem, only: dae_problem
+   use daskr_statistics, only: solver_statistics
+   use daskr_workspace, only: iwloc_mxord
    use daskr_norms, only: ddwnrm
+   use daskr_nonlinear, only: nls_t
    implicit none
    private
 
@@ -17,8 +19,8 @@ module daskr_bdf
 contains
 
    subroutine ddstp( &
-      t, y, ydot, neq, res, jac, psol, h, wt, vt, &
-      jstart, idid, rpar, ipar, phi, savr, delta, e, rwm, iwm, &
+      t, y, ydot, neq, problem, stats, h, wt, vt, &
+      jstart, idid, phi, savr, delta, e, rwm, iwm, &
       alpha, beta, gama, psi, sigma, cj, cjold, hold, s, hmin, uround, &
       epli, sqrtn, rsqrtn, epscon, iphase, jcalc, jflg, k, kold, ns, nonneg, ntype, nls)
 
@@ -39,14 +41,10 @@ contains
          !! Derivative of solution vector after successful step.
       real(dp), intent(inout) :: y(neq)
          !! Solution vector.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
-      ! `jac` has two possible interfaces, depending on the method: [[jac_t]] (direct) or
-      ! `jack_t` (Krylov). It remains an `external` dummy argument until wave 3.
-      external :: jac
-         !! User-defined Jacobian or preconditioner setup routine.
-      procedure(psol_t) :: psol
-         !! User-defined preconditioner routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual, Jacobian or preconditioner routines.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters; `nst`, `netf`, `ncfn` and those of the nonlinear solver are updated.
       real(dp), intent(inout) :: h
          !! Step size.
       real(dp), intent(inout) :: wt(neq)
@@ -58,10 +56,6 @@ contains
          !! If `jstart = 0`, then this is the first call, otherwise it is not.
       integer, intent(inout) :: idid
          !! Completion flag.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
       real(dp), intent(inout) :: phi(neq, *)
          !! Array of divided differences used by the Newton iteration.
       real(dp), intent(inout) :: savr(neq)
@@ -124,9 +118,7 @@ contains
          !! Flag indicating whether nonnegativity constraints are imposed on the solution.
       integer, intent(in) :: ntype
          !! Type of the nonlinear solver.
-      ! `nls` has two possible interfaces, those of [[dnedd]] (direct methods) and
-      ! [[dnedk]] (Krylov methods). It remains an `external` dummy argument until wave 3.
-      external :: nls
+      procedure(nls_t) :: nls
          !! Nonlinear solver of one step: [[dnedd]] or [[dnedk]].
 
       integer :: i, iernls, j, kdiff, km1, knew, kp1, kp2, ncf, nef, nsp1
@@ -209,7 +201,7 @@ contains
          !--------------------------------------------------------------------------------
 
          call nls(t, y, ydot, neq, &
-                  res, jac, psol, h, wt, jstart, idid, rpar, ipar, phi, gama, &
+                  problem, stats, h, wt, jstart, idid, phi, gama, &
                   savr, delta, e, rwm, iwm, cj, cjold, cjlast, s, &
                   uround, epli, sqrtn, rsqrtn, epscon, jcalc, jflg, kp1, &
                   nonneg, ntype, iernls)
@@ -221,7 +213,7 @@ contains
             ! size was used, and decide whether to lower the order.
             !-----------------------------------------------------------------------------
 
-            enorm = ddwnrm(neq, e, vt, rpar, ipar)
+            enorm = ddwnrm(neq, e, vt)
             erk = sigma(k + 1)*enorm
             terk = (k + 1)*erk
             est = erk
@@ -229,11 +221,11 @@ contains
 
             if (k /= 1) then
                delta = phi(:, kp1) + e
-               erkm1 = sigma(k)*ddwnrm(neq, delta, vt, rpar, ipar)
+               erkm1 = sigma(k)*ddwnrm(neq, delta, vt)
                terkm1 = k*erkm1
                if (k > 2) then
                   delta = delta + phi(:, k)
-                  erkm2 = sigma(k - 1)*ddwnrm(neq, delta, vt, rpar, ipar)
+                  erkm2 = sigma(k - 1)*ddwnrm(neq, delta, vt)
                   terkm2 = (k - 1)*erkm2
                   lower = .not. (max(terkm1, terkm2) > terk)
                else
@@ -267,13 +259,13 @@ contains
          if (iernls < 0) then
 
             ! The nonlinear solver failed, and cannot recover.
-            iwm(iwloc_ncfn) = iwm(iwloc_ncfn) + 1
+            stats%ncfn = stats%ncfn + 1
             retry = .false.
 
          else if (iernls > 0) then
 
             ! The nonlinear solver failed to converge.
-            iwm(iwloc_ncfn) = iwm(iwloc_ncfn) + 1
+            stats%ncfn = stats%ncfn + 1
             ncf = ncf + 1
             r = 0.25_dp
             h = h*r
@@ -288,7 +280,7 @@ contains
             ! The error test failed. The first time, the new step size depends on the
             ! error estimate; from the third time on, the order is set to 1.
             nef = nef + 1
-            iwm(iwloc_netf) = iwm(iwloc_netf) + 1
+            stats%netf = stats%netf + 1
             if (nef == 1) then
                k = knew
                temp2 = real(k + 1, dp)
@@ -329,7 +321,7 @@ contains
       !-----------------------------------------------------------------------------------
 
       idid = 1
-      iwm(iwloc_nst) = iwm(iwloc_nst) + 1
+      stats%nst = stats%nst + 1
       kdiff = k - kold
       kold = k
       hold = h
@@ -354,7 +346,7 @@ contains
             ! Estimate the error at order `k+1`, unless the order is already the maximum,
             ! the step size was not constant, or the previous step raised the order.
             delta = e - phi(:, kp2)
-            erkp1 = (one/(k + 2))*ddwnrm(neq, delta, vt, rpar, ipar)
+            erkp1 = (one/(k + 2))*ddwnrm(neq, delta, vt)
             terkp1 = (k + 2)*erkp1
             if (k > 1) then
                if (terkm1 <= min(terk, terkp1)) then

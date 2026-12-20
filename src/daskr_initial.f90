@@ -7,10 +7,9 @@ module daskr_initial
 
    use daskr_kinds, only: dp, zero, one
    use daskr_blas_interfaces, only: dcopy, dscal
-   use daskr_problem, only: jac_t, jack_t, psol_t, res_t
-   use daskr_workspace, only: iwloc_liwp, iwloc_lrwp, iwloc_lsoff, &
-          iwloc_mxnh, iwloc_mxnit, iwloc_mxnj, iwloc_ncfn, iwloc_nje, iwloc_nni, &
-          iwloc_nps, iwloc_nre
+   use daskr_problem, only: dae_problem
+   use daskr_statistics, only: solver_statistics
+   use daskr_workspace, only: iwloc_lsoff, iwloc_mxnh, iwloc_mxnit, iwloc_mxnj
    use daskr_norms, only: dcnstr, ddwnrm
    use daskr_linear_solver, only: dmatd, dslvd
    use daskr_krylov, only: dslvk
@@ -18,11 +17,57 @@ module daskr_initial
    private
 
    public :: ddasic, dyypnw, ddasid, dnsid, dlinsd, dfnrmd, ddasik, dnsik, dlinsk, dfnrmk
+   public :: nlsic_t
+
+   abstract interface
+
+      subroutine nlsic_t( &
+         t, y, ydot, neq, icopt, idy, problem, stats, h, tscale, &
+         wt, jskip, savr, delta, r, y0, ydot0, pwk, rwm, iwm, cj, uround, &
+         epli, sqrtn, rsqrtn, epscon, ratemax, stptol, jflg, icnflg, icnstr, iernls)
+      !! Nonlinear solver of the initial condition problem: the interface of [[ddasid]]
+      !! and [[ddasik]]. Task 3.3 merges them.
+         import :: dp, dae_problem, solver_statistics
+         real(dp), intent(in) :: t
+         integer, intent(in) :: neq
+         real(dp), intent(inout) :: ydot(neq)
+         real(dp), intent(inout) :: y(neq)
+         integer, intent(in) :: icopt
+         integer, intent(in) :: idy(neq)
+         class(dae_problem), intent(inout) :: problem
+         type(solver_statistics), intent(inout) :: stats
+         real(dp), intent(in) :: h
+         real(dp), intent(in) :: tscale
+         real(dp), intent(inout) :: wt(neq)
+         integer, intent(inout) :: jskip
+         real(dp), intent(out) :: savr(neq)
+         real(dp), intent(inout) :: delta(neq)
+         real(dp), intent(out) :: r(neq)
+         real(dp), intent(out) :: y0(neq)
+         real(dp), intent(out) :: ydot0(neq)
+         real(dp), intent(inout) :: pwk(neq)
+         real(dp), intent(inout) :: rwm(*)
+         integer, intent(inout) :: iwm(*)
+         real(dp), intent(in) :: cj
+         real(dp), intent(in) :: uround
+         real(dp), intent(in) :: epli
+         real(dp), intent(in) :: sqrtn
+         real(dp), intent(in) :: rsqrtn
+         real(dp), intent(in) :: epscon
+         real(dp), intent(in) :: ratemax
+         real(dp), intent(in) :: stptol
+         integer, intent(in) :: jflg
+         integer, intent(in) :: icnflg
+         integer, intent(in) :: icnstr(neq)
+         integer, intent(out) :: iernls
+      end subroutine nlsic_t
+
+   end interface
 
 contains
 
    subroutine ddasic( &
-      x, y, ydot, neq, icopt, id, res, jac, psol, h, tscale, wt, nic, idid, rpar, ipar, &
+      x, y, ydot, neq, icopt, id, problem, stats, h, tscale, wt, nic, idid, &
       phi, savr, delta, e, yic, ypic, pwk, wm, iwm, uround, epli, sqrtn, rsqrtn, &
       epconi, stptol, jflg, icnflg, icnstr, nlsic)
    !! This is a driver routine to compute consistent initial values for `y` and `ydot`.
@@ -54,15 +99,10 @@ contains
          !! Array of dimension `neq`, which must be initialized if option 1 is chosen:
          !! `id(i) = +1` if \(y_i\) is a differential variable, and `id(i) = -1` if
          !! \(y_i\) is an algebraic variable.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
-      ! `jac` has two possible interfaces, depending on the method: [[jac_t]] (direct) or
-      ! [[jack_t]] (Krylov). It remains an `external` dummy argument until wave 3.
-      external :: jac
-         !! User-defined routine to update Jacobian or preconditioner information in the
-         !! nonlinear solver (optional).
-      procedure(psol_t) :: psol
-         !! User-defined routine to solve a linear system using preconditioning.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual, Jacobian or preconditioner routines.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters.
       real(dp), intent(inout) :: h
          !! Scaling factor in the iteration matrix. It may be reduced to achieve
          !! convergence.
@@ -75,10 +115,6 @@ contains
          !! Input number of initial condition calculation call (`1` or `2`).
       integer, intent(out) :: idid
          !! Completion code.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
       real(dp), intent(inout) :: phi(neq, *)
          !! Work space of length at least `2*neq`.
       real(dp), intent(inout) :: savr(*)
@@ -115,9 +151,7 @@ contains
          !! Flag showing whether constraints on `y` are to apply.
       integer, intent(in) :: icnstr(*)
          !! Integer array of length `neq` with constraint types.
-      ! `nlsic` has two possible interfaces, those of [[ddasid]] (direct methods) and
-      ! [[ddasik]] (Krylov methods). It remains an `external` dummy argument until wave 3.
-      external :: nlsic
+      procedure(nlsic_t) :: nlsic
          !! Nonlinear solver of the initial condition problem: [[ddasid]] or [[ddasik]].
 
       ! Factor by which H is reduced on retry of Newton solve.
@@ -154,8 +188,8 @@ contains
       ! YDOT.
       do
 
-         call nlsic(x, y, ydot, neq, icopt, id, res, jac, psol, h, tscale, wt, &
-                    jskip, rpar, ipar, savr, delta, e, yic, ypic, pwk, wm, iwm, cj, &
+         call nlsic(x, y, ydot, neq, icopt, id, problem, stats, h, tscale, wt, &
+                    jskip, savr, delta, e, yic, ypic, pwk, wm, iwm, cj, &
                     uround, &
                     epli, sqrtn, rsqrtn, epconi, ratemx, stptol, jflg, icnflg, icnstr, &
                     iernls)
@@ -171,7 +205,7 @@ contains
          ! Otherwise (problem 1 with IERNLS >= 1), reduce H and try again.
          ! If IERNLS > 1, restore Y and YDOT to their original values.
 
-         iwm(iwloc_ncfn) = iwm(iwloc_ncfn) + 1
+         stats%ncfn = stats%ncfn + 1
          jskip = 0
 
          if (iernls == -1 .or. icopt == 2 .or. nh == mxnh) then
@@ -242,8 +276,8 @@ contains
    end subroutine dyypnw
 
    subroutine ddasid( &
-      t, y, ydot, neq, icopt, idy, res, jac, dum1, h, tscale, &
-      wt, dum2, rpar, ipar, dum3, delta, r, y0, ydot0, dum4, rwm, iwm, cj, uround, &
+      t, y, ydot, neq, icopt, idy, problem, stats, h, tscale, &
+      wt, dum2, dum3, delta, r, y0, ydot0, dum4, rwm, iwm, cj, uround, &
       dum5, dum6, dum7, epscon, ratemax, stptol, dum8, icnflg, icnstr, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
@@ -268,12 +302,10 @@ contains
          !! Initial condition flag.
       integer, intent(in) :: idy(neq)
          !! Array indicating which variables are differential and which are algebraic.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
-      procedure(jac_t) :: jac
-         !! User-defined Jacobian routine.
-      procedure(psol_t) :: dum1
-         !! Dummy argument.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual and Jacobian routines.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters.
       real(dp), intent(in) :: h
          !! Scaling factor for this initial condition calculation.
       real(dp), intent(in) :: tscale
@@ -285,11 +317,7 @@ contains
          !! Weights for error criterion.
       integer, intent(inout) :: dum2
          !! Dummy argument.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
-      real(dp), intent(inout) :: dum3(neq)
+      real(dp), intent(out) :: dum3(neq)
          !! Dummy argument.
       real(dp), intent(inout) :: delta(neq)
          !! Real work array.
@@ -349,8 +377,8 @@ contains
 
       ! Call RES to initialize DELTA.
       ires = 0
-      call res(t, y, ydot, cj, delta, ires, rpar, ipar)
-      iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+      call problem%residual(t, y, ydot, cj, delta, ires)
+      stats%nre = stats%nre + 1
 
       if (ires < 0) then
          failed = .true.
@@ -366,10 +394,10 @@ contains
             iernew = 0
 
             ! Reevaluate the iteration matrix, J = dG/dY + CJ*dG/dYDOT.
-            call dmatd(neq, t, y, ydot, delta, cj, h, ierj, wt, r, rwm, iwm, res, ires, &
-                       uround, jac, rpar, ipar)
+            call dmatd(neq, t, y, ydot, delta, cj, h, ierj, wt, r, rwm, iwm, problem, &
+                       stats, ires, uround)
             nj = nj + 1
-            iwm(iwloc_nje) = iwm(iwloc_nje) + 1
+            stats%nje = stats%nje + 1
 
             if ((ires < 0) .or. (ierj /= 0)) then
                failed = .true.
@@ -377,7 +405,7 @@ contains
             end if
 
             ! Call the nonlinear Newton solver.
-            call dnsid(t, y, ydot, neq, icopt, idy, res, wt, rpar, ipar, delta, r, &
+            call dnsid(t, y, ydot, neq, icopt, idy, problem, stats, wt, delta, r, &
                        y0, ydot0, rwm, iwm, cj, tscale, epscon, ratemax, mxnit, stptol, &
                        icnflg, icnstr, iernew)
 
@@ -386,8 +414,8 @@ contains
                ! and the number of Jacobian evaluations is less than MXNJ.
                ! Call RES, reevaluate the Jacobian, and try again.
                ires = 0
-               call res(t, y, ydot, cj, delta, ires, rpar, ipar)
-               iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+               call problem%residual(t, y, ydot, cj, delta, ires)
+               stats%nre = stats%nre + 1
                if (ires < 0) then
                   failed = .true.
                   exit
@@ -415,7 +443,7 @@ contains
    end subroutine ddasid
 
    subroutine dnsid( &
-      t, y, ydot, neq, icopt, idy, res, wt, rpar, ipar, &
+      t, y, ydot, neq, icopt, idy, problem, stats, wt, &
       delta, r, y0, ydot0, rwm, iwm, cj, tscale, &
       epscon, ratemax, maxit, stptol, icnflg, icnstr, iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
@@ -438,14 +466,12 @@ contains
          !! Initial condition flag.
       integer, intent(in) :: idy(neq)
          !! Array indicating which variables are differential and which are algebraic.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual routine.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error criterion.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
       real(dp), intent(inout) :: delta(neq)
          !! Residual vector on entry, and real workspace.
       real(dp), intent(out) :: r(neq)
@@ -502,7 +528,7 @@ contains
       call dslvd(neq, delta, rwm, iwm)
 
       ! Get norm of DELTA. Return now if norm(DELTA) <= EPCON.
-      deltanorm = ddwnrm(neq, delta, wt, rpar, ipar)
+      deltanorm = ddwnrm(neq, delta, wt)
       fnorm = deltanorm
       if (tscale > zero) fnorm = fnorm*tscale*abs(cj)
       if (fnorm <= epscon) return
@@ -511,13 +537,13 @@ contains
       m = 0
       do
 
-         iwm(iwloc_nni) = iwm(iwloc_nni) + 1
+         stats%nni = stats%nni + 1
 
          ! Call linesearch routine for global strategy and set RATE
          oldfnorm = fnorm
          call dlinsd(neq, y, t, ydot, cj, tscale, delta, deltanorm, wt, &
-                     lsoff, stptol, iret, res, ires, rwm, iwm, fnorm, icopt, &
-                     idy, r, y0, ydot0, icnflg, icnstr, rlx, rpar, ipar)
+                     lsoff, stptol, iret, problem, stats, ires, rwm, iwm, fnorm, icopt, &
+                     idy, r, y0, ydot0, icnflg, icnstr, rlx)
          rate = fnorm/oldfnorm
 
          ! Check for error condition from linesearch.
@@ -557,9 +583,9 @@ contains
 
    subroutine dlinsd( &
       neq, y, t, ydot, cj, tscale, p, pnorm, wt, &
-      lsoff, stptol, iret, res, ires, rwm, iwm, &
+      lsoff, stptol, iret, problem, stats, ires, rwm, iwm, &
       fnorm, icopt, idy, r, ynew, ydotnew, icnflg, &
-      icnstr, rlx, rpar, ipar)
+      icnstr, rlx)
    !! This routine uses a linesearch algorithm to calculate a new \( (y,\dot{y}) \) pair,
    !! denoted \( (y_{new},\dot{y}_{new}) \), such that:
    !!
@@ -604,8 +630,10 @@ contains
          !! `1`: the routine failed to find a new (y,y') pair that was sufficiently
          !! distinct from the current one.
          !! `2`: a failure in `res`.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual routine.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters.
       integer, intent(inout) :: ires
          !! Error flag from `res`.
       real(dp), intent(inout) :: rwm(*)
@@ -633,10 +661,6 @@ contains
          !! Flags for checking constraints.
       real(dp), intent(in) :: rlx
          !! Factor for restricting update size in [[dcnstr]].
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
 
       real(dp), parameter :: alpha = 1e-4_dp
       integer :: ivar
@@ -673,9 +697,9 @@ contains
       ! If RL becomes less than RLMIN, then terminate with IRET = 1.
       do
          call dyypnw(neq, y, ydot, cj, rl, p, icopt, idy, ynew, ydotnew)
-         call dfnrmd(neq, ynew, t, ydotnew, r, cj, tscale, wt, res, ires, &
-                     fnormp, rwm, iwm, rpar, ipar)
-         iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+         call dfnrmd(neq, ynew, t, ydotnew, r, cj, tscale, wt, problem, ires, &
+                     fnormp, rwm, iwm)
+         stats%nre = stats%nre + 1
          if (ires /= 0) then
             iret = 2
             return
@@ -710,7 +734,7 @@ contains
 
    subroutine dfnrmd( &
       neq, y, t, ydot, r, cj, tscale, wt, &
-      res, ires, rnorm, rwm, iwm, rpar, ipar)
+      problem, ires, rnorm, rwm, iwm)
    !! This routine calculates the scaled preconditioned norm of the nonlinear function
    !! used in the nonlinear iteration for obtaining consistent initial conditions.
    !! Specifically, it calculates the weighted root-mean-square norm of the vector:
@@ -739,8 +763,8 @@ contains
          !! weighted norms are multiplied by `tscale*abs(cj)`.
       real(dp), intent(inout) :: wt(neq)
          !! Scaling factors.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual routine.
       integer, intent(out) :: ires
          !! Error flag from `res`.
       real(dp), intent(out) :: rnorm
@@ -749,29 +773,25 @@ contains
          !! Real workspace for the linear system solver.
       integer, intent(inout) :: iwm(*)
          !! Integer workspace for the linear system solver.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
 
 
       ! Call RES routine.
       ires = 0
-      call res(t, y, ydot, cj, r, ires, rpar, ipar)
+      call problem%residual(t, y, ydot, cj, r, ires)
       if (ires < 0) return
 
       ! Apply inverse of Jacobian to vector R.
       call dslvd(neq, r, rwm, iwm)
 
       ! Calculate norm of R.
-      rnorm = ddwnrm(neq, r, wt, rpar, ipar)
+      rnorm = ddwnrm(neq, r, wt)
       if (tscale > zero) rnorm = rnorm*tscale*abs(cj)
 
    end subroutine dfnrmd
 
    subroutine ddasik( &
-      t, y, ydot, neq, icopt, idy, res, jack, psol, h, tscale, &
-      wt, jskip, rpar, ipar, savr, delta, r, y0, ydot0, pwk, rwm, iwm, cj, uround, &
+      t, y, ydot, neq, icopt, idy, problem, stats, h, tscale, &
+      wt, jskip, savr, delta, r, y0, ydot0, pwk, rwm, iwm, cj, uround, &
       epli, sqrtn, rsqrtn, epscon, ratemax, stptol, jflg, icnflg, icnstr, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
@@ -794,12 +814,10 @@ contains
          !! Initial condition flag.
       integer, intent(in) :: idy(neq)
          !! Array indicating which variables are differential and which are algebraic.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
-      procedure(jack_t) :: jack
-         !! User-supplied routine to update the preconditioner.
-      procedure(psol_t) :: psol
-         !! User-defined preconditioner routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual, preconditioner setup and solve routines.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters.
       real(dp), intent(in) :: h
          !! Scaling factor for this initial condition calculation.
       real(dp), intent(in) :: tscale
@@ -813,10 +831,6 @@ contains
          !! Flag to signal if initial `jack` call is to be skipped.
          !! `1`: skip the call,
          !! `0`: do not skip call.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
       real(dp), intent(out) :: savr(neq)
          !! Real work array.
       real(dp), intent(inout) :: delta(neq)
@@ -866,13 +880,11 @@ contains
          !! `2`: retry with original (y,y').
          !! `-1`: unrecoverable error in nonlinear solver.
 
-      integer :: iernew, ierpj, ires, liwp, lrwp, maxnit, maxnj, nj
+      integer :: iernew, ierpj, ires, maxnit, maxnj, nj
       real(dp) :: epslin
       logical :: failed
 
       ! Perform initializations.
-      lrwp = iwm(iwloc_lrwp)
-      liwp = iwm(iwloc_liwp)
       maxnit = iwm(iwloc_mxnit)
       maxnj = iwm(iwloc_mxnj)
       nj = 0
@@ -881,8 +893,8 @@ contains
 
       ! Call RES to initialize DELTA.
       ires = 0
-      call res(t, y, ydot, cj, delta, ires, rpar, ipar)
-      iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+      call problem%residual(t, y, ydot, cj, delta, ires)
+      stats%nre = stats%nre + 1
       if (ires < 0) failed = .true.
 
       ! Preconditioner update loop
@@ -898,9 +910,8 @@ contains
             ! If a Jacobian routine was supplied, call it.
             if ((jflg == 1) .and. (jskip == 0)) then
                nj = nj + 1
-               iwm(iwloc_nje) = iwm(iwloc_nje) + 1
-               call jack(res, ires, neq, t, y, ydot, wt, delta, r, h, cj, &
-                         rwm(lrwp), iwm(liwp), ierpj, rpar, ipar)
+               stats%nje = stats%nje + 1
+               call problem%psetup(t, y, ydot, wt, delta, r, h, cj, ires, ierpj)
 
                if ((ires < 0) .or. (ierpj /= 0)) then
                   failed = .true.
@@ -911,7 +922,7 @@ contains
             jskip = 0
 
             ! Call the nonlinear Newton solver.
-            call dnsik(t, y, ydot, neq, icopt, idy, res, psol, wt, rpar, ipar, &
+            call dnsik(t, y, ydot, neq, icopt, idy, problem, stats, wt, &
                        savr, delta, r, y0, ydot0, pwk, rwm, iwm, cj, tscale, sqrtn, &
                        rsqrtn, &
                        epslin, epscon, ratemax, maxnit, stptol, icnflg, icnstr, iernew)
@@ -942,7 +953,7 @@ contains
    end subroutine ddasik
 
    subroutine dnsik( &
-      t, y, ydot, neq, icopt, idy, res, psol, wt, rpar, ipar, &
+      t, y, ydot, neq, icopt, idy, problem, stats, wt, &
       savr, delta, r, yic, ydotic, pwk, rwm, iwm, cj, tscale, sqrtn, rsqrtn, epslin, &
       epscon, ratemax, maxit, stptol, icnflg, icnstr, iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
@@ -966,16 +977,12 @@ contains
          !! Initial condition flag.
       integer, intent(in) :: idy(neq)
          !! Array indicating which variables are differential and which are algebraic.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
-      procedure(psol_t) :: psol
-         !! User-defined preconditioner routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual and preconditioner solve routines.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error criterion.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
       real(dp), intent(out) :: savr(neq)
          !! Real work array.
       real(dp), intent(inout) :: delta(neq)
@@ -1027,14 +1034,12 @@ contains
          !!  `3`: other recoverable error.
          !! `-1`: unrecoverable error inside Newton iteration.
 
-      integer :: ierr, iersl, ires, iret, liwp, lrwp, m
+      integer :: ierr, iersl, ires, iret, m
       real(dp) :: deltanorm, fnorm, fnorm0, oldfnorm, rate, rhok, rlx
       logical :: iserror, ismaxit, lsoff
 
       ! Initializations.
       lsoff = iwm(iwloc_lsoff) == 1
-      lrwp = iwm(iwloc_lrwp)
-      liwp = iwm(iwloc_liwp)
       rate = one
       rlx = 0.4_dp
       iernew = 0
@@ -1044,9 +1049,9 @@ contains
 
       ! Compute norm of (P-inverse)*(residual).
       call dfnrmk(neq, y, t, ydot, savr, r, cj, tscale, wt, &
-                  sqrtn, rsqrtn, res, ires, psol, 1, ierr, fnorm, epslin, &
-                  rwm(lrwp), iwm(liwp), pwk, rpar, ipar)
-      iwm(iwloc_nps) = iwm(iwloc_nps) + 1
+                  sqrtn, rsqrtn, problem, ires, 1, ierr, fnorm, epslin, &
+                  pwk)
+      stats%nps = stats%nps + 1
       if (ierr /= 0) then
          iernew = 3
          return
@@ -1062,27 +1067,26 @@ contains
       m = 0
       do
 
-         iwm(iwloc_nni) = iwm(iwloc_nni) + 1
+         stats%nni = stats%nni + 1
 
          ! Compute a new step vector DELTA.
-         call dslvk(neq, y, t, ydot, savr, delta, wt, rwm, iwm, &
-                    res, ires, psol, iersl, cj, epslin, sqrtn, rsqrtn, rhok, &
-                    rpar, ipar)
+         call dslvk(neq, y, t, ydot, savr, delta, wt, rwm, iwm, problem, stats, &
+                   ires, iersl, cj, epslin, sqrtn, rsqrtn, rhok)
          if ((ires /= 0) .or. (iersl /= 0)) then
             iserror = .true.
             exit
          end if
 
          ! Get norm of DELTA. Return now if DELTA is zero.
-         deltanorm = ddwnrm(neq, delta, wt, rpar, ipar)
+         deltanorm = ddwnrm(neq, delta, wt)
          if (deltanorm == zero) exit
 
          ! Call linesearch routine for global strategy and set RATE.
          oldfnorm = fnorm
          call dlinsk(neq, y, t, ydot, savr, cj, tscale, delta, deltanorm, &
-                     wt, sqrtn, rsqrtn, lsoff, stptol, iret, res, ires, psol, &
-                     iwm, fnorm, icopt, idy, rwm(lrwp), iwm(liwp), r, epslin, &
-                     yic, ydotic, pwk, icnflg, icnstr, rlx, rpar, ipar)
+                     wt, sqrtn, rsqrtn, lsoff, stptol, iret, problem, stats, ires, &
+                    iwm, fnorm, icopt, idy, r, epslin, &
+                    yic, ydotic, pwk, icnflg, icnstr, rlx)
          rate = fnorm/oldfnorm
 
          ! Check for error condition from linesearch.
@@ -1133,9 +1137,9 @@ contains
 
    subroutine dlinsk( &
       neq, y, t, ydot, savr, cj, tscale, p, pnorm, wght, &
-      sqrtn, rsqrtn, lsoff, stptol, iret, res, ires, psol, &
-      iwm, fnorm, icopt, idy, rwp, iwp, r, epslin, ynew, ydotnew, &
-      pwk, icnflg, icnstr, rlx, rpar, ipar)
+      sqrtn, rsqrtn, lsoff, stptol, iret, problem, stats, ires, &
+      iwm, fnorm, icopt, idy, r, epslin, ynew, ydotnew, &
+      pwk, icnflg, icnstr, rlx)
    !! This routine uses a linesearch algorithm to calculate a new \( (y,\dot{y}) \) pair,
    !! denoted \( (y_{new},\dot{y}_{new}) \), such that:
    !!
@@ -1186,12 +1190,12 @@ contains
          !! `1`: the routine failed to find a new (y,y') pair that was sufficiently
          !! distinct from the current one.
          !! `2`: a failure in `res` or `psol`.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual and preconditioner solve routines.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters.
       integer, intent(inout) :: ires
          !! Error flag from `res`.
-      procedure(psol_t) :: psol
-         !! User-defined preconditioner routine.
       integer, intent(inout) :: iwm(*)
          !! Integer workspace for the linear system solver.
       real(dp), intent(inout) :: fnorm
@@ -1201,10 +1205,6 @@ contains
          !! Initial condition flag.
       integer, intent(in) :: idy(neq)
          !! Array indicating which variables are differential and which are algebraic.
-      real(dp), intent(inout) :: rwp(*)
-         !! Real workspace for the linear system solver.
-      integer, intent(inout) :: iwp(*)
-         !! Integer workspace for the linear system solver.
       real(dp), intent(out) :: r(neq)
          !! Scaled residual vector \(P^{-1} G(t,y,\dot{y})\).
       real(dp), intent(in) :: epslin
@@ -1223,10 +1223,6 @@ contains
          !! Flags for checking constraints.
       real(dp), intent(in) :: rlx
          !! Factor for restricting update size in [[dcnstr]].
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
 
       real(dp), parameter :: alpha = 1e-4_dp
       integer :: ierr, ivar
@@ -1265,10 +1261,10 @@ contains
       do
          call dyypnw(neq, y, ydot, cj, rl, p, icopt, idy, ynew, ydotnew)
          call dfnrmk(neq, ynew, t, ydotnew, savr, r, cj, tscale, wght, &
-                     sqrtn, rsqrtn, res, ires, psol, 0, ierr, fnormp, epslin, &
-                     rwp, iwp, pwk, rpar, ipar)
-         iwm(iwloc_nre) = iwm(iwloc_nre) + 1
-         if (ires >= 0) iwm(iwloc_nps) = iwm(iwloc_nps) + 1
+                     sqrtn, rsqrtn, problem, ires, 0, ierr, fnormp, epslin, &
+                    pwk)
+         stats%nre = stats%nre + 1
+         if (ires >= 0) stats%nps = stats%nps + 1
          if (ires /= 0 .or. ierr /= 0) then
             iret = 2
             return
@@ -1303,8 +1299,8 @@ contains
 
    subroutine dfnrmk( &
       neq, y, t, ydot, savr, r, cj, tscale, wght, &
-      sqrtn, rsqrtn, res, ires, psol, irin, ierr, &
-      rnorm, epslin, rwp, iwp, wk, rpar, ipar)
+      sqrtn, rsqrtn, problem, ires, irin, ierr, &
+      rnorm, epslin, wk)
    !! This routine calculates the scaled preconditioned norm of the nonlinear function
    !! used in the nonlinear iteration for obtaining consistent initial conditions.
    !! Specifically, it calculates the weighted root-mean-square norm of the vector:
@@ -1339,12 +1335,10 @@ contains
          !! Square root of `neq`.
       real(dp), intent(in) :: rsqrtn
          !! Reciprocal of square root of `neq`.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual and preconditioner solve routines.
       integer, intent(inout) :: ires
          !! Error flag from `res`.
-      procedure(psol_t) :: psol
-         !! User-defined preconditioner routine.
       integer, intent(in) :: irin
          !! Flag indicating whether the current residual vector is input in `savr`.
          !! `0`: it is not.
@@ -1355,16 +1349,8 @@ contains
          !! Weighted root-mean-square norm of `r`.
       real(dp), intent(in) :: epslin
          !! Tolerance for linear system.
-      real(dp), intent(inout) :: rwp(*)
-         !! Real work array used by preconditioner `psol`.
-      integer, intent(inout) :: iwp(*)
-         !! Integer work array used by preconditioner `psol`.
       real(dp), intent(inout) :: wk(neq)
          !! Real work array used by `psol`.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
 
 
       ierr = 0
@@ -1372,7 +1358,7 @@ contains
       ! Call RES routine if IRIN = 0.
       if (irin == 0) then
          ires = 0
-         call res(t, y, ydot, cj, savr, ires, rpar, ipar)
+         call problem%residual(t, y, ydot, cj, savr, ires)
          ! The call to `res` is counted by the caller ([[dlinsk]]).
          if (ires < 0) return
       end if
@@ -1381,14 +1367,13 @@ contains
       ! First scale WT array by 1/sqrt(N), and undo scaling afterward.
       call dcopy(neq, savr, 1, r, 1)
       call dscal(neq, rsqrtn, wght, 1)
-      call psol(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, r, epslin, ierr, &
-                rpar, ipar)
+      call problem%psolve(t, y, ydot, savr, wk, cj, wght, r, epslin, ierr)
       ! The call to `psol` is counted by the caller ([[dnsik]] or [[dlinsk]]).
       call dscal(neq, sqrtn, wght, 1)
       if (ierr /= 0) return
 
       ! Calculate norm of R.
-      rnorm = ddwnrm(neq, r, wght, rpar, ipar)
+      rnorm = ddwnrm(neq, r, wght)
       if (tscale > zero) rnorm = rnorm*tscale*abs(cj)
 
    end subroutine dfnrmk

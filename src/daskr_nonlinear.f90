@@ -6,8 +6,8 @@ module daskr_nonlinear
 !! Newton iteration of one step, for the direct and the Krylov methods.
 
    use daskr_kinds, only: dp, zero, one
-   use daskr_problem, only: jac_t, jack_t, psol_t, res_t
-   use daskr_workspace, only: iwloc_liwp, iwloc_lrwp, iwloc_nje, iwloc_nni, iwloc_nre
+   use daskr_problem, only: dae_problem
+   use daskr_statistics, only: solver_statistics
    use daskr_norms, only: ddwnrm
    use daskr_linear_solver, only: dmatd, dslvd
    use daskr_krylov, only: dslvk
@@ -15,12 +15,59 @@ module daskr_nonlinear
    private
 
    public :: dnedd, dnsd, dnedk, dnsk
+   public :: nls_t
+
+   abstract interface
+
+      subroutine nls_t( &
+         t, y, ydot, neq, problem, stats, &
+         h, wt, jstart, idid, phi, gama, savr, delta, e, &
+         rwm, iwm, cj, cjold, cjlast, s, uround, epli, sqrtn, rsqrtn, &
+         epscon, jcalc, jflag, kp1, nonneg, ntype, iernls)
+      !! Nonlinear solver of one step: the interface of [[dnedd]] and [[dnedk]]. Task 3.3
+      !! merges them.
+         import :: dp, dae_problem, solver_statistics
+         real(dp), intent(in) :: t
+         integer, intent(in) :: neq
+         real(dp), intent(inout) :: ydot(neq)
+         real(dp), intent(inout) :: y(neq)
+         class(dae_problem), intent(inout) :: problem
+         type(solver_statistics), intent(inout) :: stats
+         real(dp), intent(in) :: h
+         real(dp), intent(inout) :: wt(neq)
+         integer, intent(in) :: jstart
+         integer, intent(inout) :: idid
+         real(dp), intent(out) :: savr(neq)
+         real(dp), intent(inout) :: delta(neq)
+         real(dp), intent(out) :: e(neq)
+         real(dp), intent(inout) :: rwm(*)
+         integer, intent(inout) :: iwm(*)
+         real(dp), intent(in) :: cj
+         real(dp), intent(inout) :: cjold
+         real(dp), intent(in) :: cjlast
+         real(dp), intent(inout) :: s
+         real(dp), intent(in) :: uround
+         real(dp), intent(in) :: epli
+         real(dp), intent(in) :: sqrtn
+         real(dp), intent(in) :: rsqrtn
+         real(dp), intent(in) :: epscon
+         integer, intent(inout) :: jcalc
+         integer, intent(in) :: jflag
+         integer, intent(in) :: kp1
+         real(dp), intent(in) :: gama(kp1)
+         real(dp), intent(in) :: phi(neq, kp1)
+         integer, intent(in) :: nonneg
+         integer, intent(in) :: ntype
+         integer, intent(out) :: iernls
+      end subroutine nls_t
+
+   end interface
 
 contains
 
    subroutine dnedd( &
-      t, y, ydot, neq, res, jac, dum1, &
-      h, wt, jstart, idid, rpar, ipar, phi, gama, dum2, delta, e, &
+      t, y, ydot, neq, problem, stats, &
+      h, wt, jstart, idid, phi, gama, dum2, delta, e, &
       rwm, iwm, cj, cjold, cjlast, s, uround, dum3, dum4, dum5, &
       epscon, jcalc, dum6, kp1, nonneg, ntype, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
@@ -41,12 +88,10 @@ contains
          !! Derivative of solution vector.
       real(dp), intent(inout) :: y(neq)
          !! Solution vector.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
-      procedure(jac_t) :: jac
-         !! User-defined Jacobian routine.
-      procedure(psol_t) :: dum1
-         !! Dummy argument.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual and Jacobian routines.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters.
       real(dp), intent(in) :: h
          !! Step size.
       real(dp), intent(inout) :: wt(neq)
@@ -56,12 +101,8 @@ contains
          !! If `jstart = 0`, then this is the first call, otherwise it is not.
       integer, intent(inout) :: idid
          !! Completion flag.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
-      real(dp), intent(in) :: dum2(neq)
-         !! Saved residual vector.
+      real(dp), intent(out) :: dum2(neq)
+         !! Dummy argument (`savr` of [[dnedk]]).
       real(dp), intent(inout) :: delta(neq)
          !! Real workspace.
       real(dp), intent(out) :: e(neq)
@@ -167,12 +208,12 @@ contains
             ydot = ydot + gama(j)*phi(:, j)
          end do
 
-         pnorm = ddwnrm(neq, y, wt, rpar, ipar)
+         pnorm = ddwnrm(neq, y, wt)
          tolnew = 100*uround*pnorm
 
          ! Call RES to initialize DELTA.
-         call res(t, y, ydot, cj, delta, ires, rpar, ipar)
-         iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+         call problem%residual(t, y, ydot, cj, delta, ires)
+         stats%nre = stats%nre + 1
          if (ires < 0) then
             call dnedd_failure(ires, ierj, idid, iernls, jcalc)
             return
@@ -182,10 +223,10 @@ contains
          ! J = dG/dY + CJ*dG/dYPRIME (where G(X,Y,YPRIME)=0).
          ! Set JCALC to 0 as an indicator that this has been done.
          if (jcalc == -1) then
-            iwm(iwloc_nje) = iwm(iwloc_nje) + 1
+            stats%nje = stats%nje + 1
             jcalc = 0
-            call dmatd(neq, t, y, ydot, delta, cj, h, ierj, wt, e, rwm, iwm, res, ires, &
-                       uround, jac, rpar, ipar)
+            call dmatd(neq, t, y, ydot, delta, cj, h, ierj, wt, e, rwm, iwm, problem, &
+                       stats, ires, uround)
             cjold = cj
             s = 1e2_dp
             if (ires < 0 .or. ierj /= 0) then
@@ -196,7 +237,7 @@ contains
 
          ! Call the nonlinear Newton solver.
          temp1 = 2/(one + cj/cjold)
-         call dnsd(t, y, ydot, neq, res, wt, rpar, ipar, delta, e, rwm, iwm, cj, &
+         call dnsd(t, y, ydot, neq, problem, stats, wt, delta, e, rwm, iwm, cj, &
                    epscon, s, temp1, tolnew, muldel, maxit, ires, iernew)
 
          if (.not. (iernew > 0 .and. jcalc /= 0)) exit
@@ -218,7 +259,7 @@ contains
       ! large, then consider the corrector iteration to have failed.
       if (nonneg /= 0) then
          delta = min(y, zero)
-         delnorm = ddwnrm(neq, delta, wt, rpar, ipar)
+         delnorm = ddwnrm(neq, delta, wt)
          if (delnorm > epscon) then
             call dnedd_failure(ires, ierj, idid, iernls, jcalc)
             return
@@ -258,7 +299,7 @@ contains
    end subroutine dnedd_failure
 
    subroutine dnsd( &
-      t, y, ydot, neq, res, wt, rpar, ipar, &
+      t, y, ydot, neq, problem, stats, wt, &
       delta, e, rwm, iwm, cj, epscon, &
       s, confac, tolnew, muldel, maxit, ires, iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
@@ -276,14 +317,12 @@ contains
          !! Derivative of solution vector.
       real(dp), intent(inout) :: y(neq)
          !! Solution vector.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual routine.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters; `nni` and `nre` are updated.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error criterion.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
       real(dp), intent(inout) :: delta(neq)
          !! Real work array.
       real(dp), intent(out) :: e(neq)
@@ -330,7 +369,7 @@ contains
       converged = .false.
       do
 
-         iwm(iwloc_nni) = iwm(iwloc_nni) + 1
+         stats%nni = stats%nni + 1
 
          ! If necessary, multiply residual by convergence factor.
          if (muldel) delta = delta*confac
@@ -345,7 +384,7 @@ contains
          ydot = ydot - cj*delta
 
          ! Test for convergence of the iteration.
-         deltanorm = ddwnrm(neq, delta, wt, rpar, ipar)
+         deltanorm = ddwnrm(neq, delta, wt)
          if (m == 0) then
             oldnorm = deltanorm
             if (deltanorm <= tolnew) then
@@ -369,8 +408,8 @@ contains
 
          ! Evaluate the residual, and go back to do another iteration.
          ires = 0
-         call res(t, y, ydot, cj, delta, ires, rpar, ipar)
-         iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+         call problem%residual(t, y, ydot, cj, delta, ires)
+         stats%nre = stats%nre + 1
          if (ires < 0) exit
 
       end do
@@ -388,8 +427,8 @@ contains
    end subroutine dnsd
 
    subroutine dnedk( &
-      t, y, ydot, neq, res, jack, psol, &
-      h, wt, jstart, idid, rpar, ipar, phi, gama, savr, delta, e, &
+      t, y, ydot, neq, problem, stats, &
+      h, wt, jstart, idid, phi, gama, savr, delta, e, &
       rwm, iwm, cj, cjold, cjlast, s, uround, epli, sqrtn, rsqrtn, &
       epscon, jcalc, jflag, kp1, nonneg, ntype, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
@@ -407,12 +446,10 @@ contains
          !! Derivative of solution vector after successful step.
       real(dp), intent(inout) :: y(neq)
          !! Solution vector.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
-      procedure(jack_t) :: jack
-         !! User-defined Jacobian routine.
-      procedure(psol_t) :: psol
-         !! User-defined preconditioner routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual, preconditioner setup and solve routines.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters.
       real(dp), intent(in) :: h
          !! Step size.
       real(dp), intent(inout) :: wt(neq)
@@ -422,10 +459,6 @@ contains
          !! If `jstart = 0`, then this is the first call, otherwise it is not.
       integer, intent(inout) :: idid
          !! Completion flag.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
       real(dp), intent(out) :: savr(neq)
          !! Saved residual vector.
       real(dp), intent(inout) :: delta(neq)
@@ -490,7 +523,7 @@ contains
       logical, parameter :: muldel = .false.
       integer, parameter :: maxit = 4
       real(dp), parameter :: xrate = 0.25_dp
-      integer :: iernew, ierpj, iersl, ires, j, liwp, lrwp
+      integer :: iernew, ierpj, iersl, ires, j
       real(dp) :: deltanorm, epslin, temp1, temp2, tolnew
 
       ! Verify that this is the correct subroutine.
@@ -510,8 +543,6 @@ contains
 
       ! Perform all other initializations.
       iernls = 0
-      lrwp = iwm(iwloc_lrwp)
-      liwp = iwm(iwloc_liwp)
 
       ! Decide whether to update the preconditioner.
       if (jflag /= 0) then
@@ -545,8 +576,8 @@ contains
          tolnew = epslin
 
          ! Call RES to initialize DELTA.
-         call res(t, y, ydot, cj, delta, ires, rpar, ipar)
-         iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+         call problem%residual(t, y, ydot, cj, delta, ires)
+         stats%nre = stats%nre + 1
          if (ires < 0) then
             call dnedk_failure(ires, ierpj, iersl, idid, iernls, jcalc)
             return
@@ -556,9 +587,8 @@ contains
          ! Set JCALC to 0 as an indicator that this has been done.
          if (jcalc == -1) then
             jcalc = 0
-            call jack(res, ires, neq, t, y, ydot, wt, delta, e, h, cj, rwm(lrwp), &
-                      iwm(liwp), ierpj, rpar, ipar)
-            iwm(iwloc_nje) = iwm(iwloc_nje) + 1
+            call problem%psetup(t, y, ydot, wt, delta, e, h, cj, ires, ierpj)
+            stats%nje = stats%nje + 1
             cjold = cj
             s = 1e2_dp
             if (ires < 0 .or. ierpj /= 0) then
@@ -568,7 +598,7 @@ contains
          end if
 
          ! Call the nonlinear Newton solver.
-         call dnsk(t, y, ydot, neq, res, psol, wt, rpar, ipar, savr, &
+         call dnsk(t, y, ydot, neq, problem, stats, wt, savr, &
                    delta, e, rwm, iwm, cj, sqrtn, rsqrtn, epslin, epscon, &
                    s, one, tolnew, muldel, maxit, ires, iersl, iernew)
 
@@ -590,7 +620,7 @@ contains
       ! change is too large, then consider the corrector iteration to have failed.
       if (nonneg /= 0) then
          delta = min(y, zero)
-         deltanorm = ddwnrm(neq, delta, wt, rpar, ipar)
+         deltanorm = ddwnrm(neq, delta, wt)
          if (deltanorm > epscon) then
             call dnedk_failure(ires, ierpj, iersl, idid, iernls, jcalc)
             return
@@ -634,7 +664,7 @@ contains
    end subroutine dnedk_failure
 
    subroutine dnsk( &
-      t, y, ydot, neq, res, psol, wt, rpar, ipar, &
+      t, y, ydot, neq, problem, stats, wt, &
       savr, delta, e, rwm, iwm, cj, sqrtn, rsqrtn, epslin, epscon, &
       s, confac, tolnew, muldel, maxit, ires, iersl, iernew)
    !! This routines solves a nonlinear system of algebraic equations of the form:
@@ -652,16 +682,12 @@ contains
          !! Derivative of solution vector.
       real(dp), intent(inout) :: y(neq)
          !! Solution vector.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
-      procedure(psol_t) :: psol
-         !! User-defined preconditioner routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual and preconditioner solve routines.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error control (`ewt` in the driver, `wght` in Krylov routines).
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
       real(dp), intent(out) :: savr(neq)
          !! Saved residual vector.
       real(dp), intent(inout) :: delta(neq)
@@ -719,7 +745,7 @@ contains
       ! Corrector loop.
       converged = .false.
       do
-         iwm(iwloc_nni) = iwm(iwloc_nni) + 1
+         stats%nni = stats%nni + 1
 
          ! If necessary, multiply residual by convergence factor.
          if (muldel) delta = delta*confac
@@ -728,9 +754,8 @@ contains
          savr = delta
 
          ! Compute a new iterate. Store the correction in DELTA.
-         call dslvk(neq, y, t, ydot, savr, delta, wt, rwm, iwm, &
-                    res, ires, psol, iersl, cj, epslin, sqrtn, rsqrtn, rhok, &
-                    rpar, ipar)
+         call dslvk(neq, y, t, ydot, savr, delta, wt, rwm, iwm, problem, stats, &
+                    ires, iersl, cj, epslin, sqrtn, rsqrtn, rhok)
          if ((ires /= 0) .or. (iersl /= 0)) exit
 
          ! Update Y, E, and YDOT.
@@ -739,7 +764,7 @@ contains
          ydot = ydot - cj*delta
 
          ! Test for convergence of the iteration.
-         deltanorm = ddwnrm(neq, delta, wt, rpar, ipar)
+         deltanorm = ddwnrm(neq, delta, wt)
          if (m == 0) then
             oldnorm = deltanorm
             if (deltanorm <= tolnew) then
@@ -764,8 +789,8 @@ contains
 
          ! Evaluate the residual, and go back to do another iteration.
          ires = 0
-         call res(t, y, ydot, cj, delta, ires, rpar, ipar)
-         iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+         call problem%residual(t, y, ydot, cj, delta, ires)
+         stats%nre = stats%nre + 1
          if (ires < 0) exit
 
       end do

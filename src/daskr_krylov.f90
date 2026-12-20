@@ -7,9 +7,9 @@ module daskr_krylov
 
    use daskr_kinds, only: dp, zero, one
    use daskr_blas_interfaces, only: daxpy, dcopy, ddot, dnrm2, dscal
-   use daskr_problem, only: psol_t, res_t
-   use daskr_workspace, only: iwloc_kmp, iwloc_liwp, iwloc_lrwp, iwloc_maxl, &
-          iwloc_miter, iwloc_ncfl, iwloc_nli, iwloc_nps, iwloc_nre, iwloc_nrmax
+   use daskr_problem, only: dae_problem
+   use daskr_statistics, only: solver_statistics
+   use daskr_workspace, only: iwloc_kmp, iwloc_maxl, iwloc_miter, iwloc_nrmax
    implicit none
    private
 
@@ -18,8 +18,8 @@ module daskr_krylov
 contains
 
    subroutine dslvk( &
-      neq, y, t, ydot, savr, x, ewt, rwm, iwm, res, ires, psol, &
-      iersl, cj, epslin, sqrtn, rsqrtn, rhok, rpar, ipar)
+      neq, y, t, ydot, savr, x, ewt, rwm, iwm, problem, stats, ires, &
+      iersl, cj, epslin, sqrtn, rsqrtn, rhok)
    !! This routine uses a restart algorithm and interfaces to [[dspigm]] for the solution
    !! of the linear system arising from a Newton iteration.
 
@@ -44,12 +44,12 @@ contains
          !! Hessenberg matrix, etc.).
       integer, intent(inout) :: iwm(*)
          !! Integer work space containing data for the algorithm.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual and preconditioner routines.
+      type(solver_statistics), intent(inout) :: stats
+         !! Counters; `nli`, `nps`, `ncfl` and `nre` are updated.
       integer, intent(out) :: ires
          !! Error flag from `res`.
-      procedure(psol_t) :: psol
-         !! User-defined preconditioner routine.
       integer, intent(out) :: iersl
          !! Error flag.
          !!  `0`: no trouble occurred (or user `res` routine returned `ires < 0`).
@@ -66,21 +66,11 @@ contains
          !! Reciprocal of square root of `neq`.
       real(dp), intent(out) :: rhok
          !! Weighted norm of the final preconditioned residual.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
 
       integer, parameter :: irst = 1
-      integer :: i, iflag, kmp, ldl, lhes, lgmr, liwp, lq, lr, lv, lwk, lrwp, lz, &
-                 maxl, maxlp1, miter, ncfl, nli, nps, npsol, nre, nres, nrmax, nrsts
+      integer :: i, iflag, kmp, ldl, lhes, lgmr, lq, lr, lv, lwk, lz, maxl, maxlp1, &
+                 miter, npsol, nres, nrmax, nrsts
 
-      liwp = iwm(iwloc_liwp)
-      nli = iwm(iwloc_nli)
-      nps = iwm(iwloc_nps)
-      ncfl = iwm(iwloc_ncfl)
-      nre = iwm(iwloc_nre)
-      lrwp = iwm(iwloc_lrwp)
       maxl = iwm(iwloc_maxl)
       kmp = iwm(iwloc_kmp)
       nrmax = iwm(iwloc_nrmax)
@@ -115,12 +105,12 @@ contains
          nrsts = nrsts + 1
          if (nrsts > 0) call dcopy(neq, rwm(ldl), 1, rwm(lr), 1)
          call dspigm(neq, t, y, ydot, savr, rwm(lr), ewt, maxl, &
-                     kmp, epslin, cj, res, ires, nres, psol, npsol, rwm(lz), rwm(lv), &
-                     rwm(lhes), rwm(lq), lgmr, rwm(lrwp), iwm(liwp), rwm(lwk), &
-                     rwm(ldl), rhok, iflag, irst, nrsts, rpar, ipar)
-         nli = nli + lgmr
-         nps = nps + npsol
-         nre = nre + nres
+                     kmp, epslin, cj, problem, ires, nres, npsol, rwm(lz), rwm(lv), &
+                     rwm(lhes), rwm(lq), lgmr, rwm(lwk), &
+                     rwm(ldl), rhok, iflag, irst, nrsts)
+         stats%nli = stats%nli + lgmr
+         stats%nps = stats%nps + npsol
+         stats%nre = stats%nre + nres
          do i = 1, neq
             x(i) = x(i) + rwm(lz + i - 1)
          end do
@@ -129,27 +119,22 @@ contains
       ! The restart scheme is finished. Test IRES and IFLAG to see if convergence was not
       ! achieved, and set flags accordingly.
       if (ires < 0) then
-         ncfl = ncfl + 1
+         stats%ncfl = stats%ncfl + 1
       elseif (iflag /= 0) then
-         ncfl = ncfl + 1
+         stats%ncfl = stats%ncfl + 1
          if (iflag > 0) iersl = 1
          if (iflag < 0) iersl = -1
       end if
 
-      ! Update IWM with counters, rescale EWT, and return.
-      iwm(iwloc_nli) = nli
-      iwm(iwloc_nps) = nps
-      iwm(iwloc_ncfl) = ncfl
-      iwm(iwloc_nre) = nre
+      ! Rescale EWT, and return.
       call dscal(neq, sqrtn, ewt, 1)
 
    end subroutine dslvk
 
    subroutine dspigm( &
       neq, t, y, ydot, savr, r, wght, maxl, &
-      kmp, epslin, cj, res, ires, nres, psol, npsol, z, v, &
-      hes, q, lgmr, rwp, iwp, wk, dl, rhok, iflag, irst, nrsts, &
-      rpar, ipar)
+      kmp, epslin, cj, problem, ires, nres, npsol, z, v, &
+      hes, q, lgmr, wk, dl, rhok, iflag, irst, nrsts)
    !! This routine solves the linear system \(A z = r\) using a scaled preconditioned
    !! version of the generalized minimum residual method. An initial guess of \(z=0\) is
    !! assumed.
@@ -181,14 +166,12 @@ contains
          !! Tolerance on residuals \(Az - r\) in weighted rms norm.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual and preconditioner routines.
       integer, intent(inout) :: ires
          !! Error flag from `res`.
       integer, intent(inout) :: nres
          !! Number of calls to `res`.
-      procedure(psol_t) :: psol
-         !! User-defined preconditioner routine.
       integer, intent(inout) :: npsol
          !! Number of calls to `psol`.
       real(dp), intent(out) :: z(neq)
@@ -205,10 +188,6 @@ contains
       integer, intent(out) :: lgmr
          !! The number of iterations performed and the current order of the upper
          !! Hessenberg matrix `hes`.
-      real(dp), intent(inout) :: rwp(*)
-         !! Real work array used by preconditioner `psol`.
-      integer, intent(inout) :: iwp(*)
-         !! Integer work array used by preconditioner `psol`.
       real(dp), intent(inout) :: wk(*)
          !! Real work array used by [[datv]] and `psol`.
       real(dp), intent(inout) :: dl(*)
@@ -229,10 +208,6 @@ contains
       integer, intent(in) :: nrsts
          !! Number of restarts on the current call to [[dspigm]]. If `nrsts > 0`, then the
          !! residual `r` is already scaled, and so scaling of `r` is not necessary.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
 
       integer :: info, ierr, k, ll, maxlp1
       real(dp) :: c, dlnorm, prod, rho, rnorm, s, snormw, tem
@@ -250,8 +225,7 @@ contains
       ! Apply inverse of left preconditioner to vector R if NRSTS == 0.
       ! Form V(:,1), the scaled preconditioned right hand side.
       if (nrsts == 0) then
-         call psol(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, r, epslin, ierr, &
-                   rpar, ipar)
+         call problem%psolve(t, y, ydot, savr, wk, cj, wght, r, epslin, ierr)
          npsol = 1
          if (ierr /= 0) then
             iflag = psol_iflag(ierr)
@@ -286,8 +260,7 @@ contains
          ! Call routine DATV to compute VNEW = ABAR*V(LL), where ABAR is
          ! the matrix A with scaling and inverse preconditioner factors applied.
          call datv(neq, y, t, ydot, savr, v(1, ll), wght, z, &
-                   res, ires, psol, v(1, ll + 1), wk, rwp, iwp, cj, epslin, &
-                   ierr, nres, npsol, rpar, ipar)
+                   problem, ires, v(1, ll + 1), wk, cj, epslin, ierr, nres, npsol)
          if (ires < 0) return
          if (ierr /= 0) then
             iflag = psol_iflag(ierr)
@@ -462,8 +435,8 @@ contains
    end subroutine dspigm_zl
 
    subroutine datv( &
-      neq, y, t, ydot, savr, v, wght, ydottemp, res, &
-      ires, psol, z, vtemp, rwp, iwp, cj, epslin, ierr, nres, npsol, rpar, ipar)
+      neq, y, t, ydot, savr, v, wght, ydottemp, problem, &
+      ires, z, vtemp, cj, epslin, ierr, nres, npsol)
    !! This routine computes the matrix-vector product:
    !!
    !! $$ z = D^{-1} P^{-1} (\partial F / \partial y) D v $$
@@ -493,20 +466,14 @@ contains
          !! Scaling factors. `1/wght(i)` are the diagonal elements of the matrix \(D\).
       real(dp), intent(out) :: ydottemp(neq)
          !! Work array used to store the incremented value of `ydot`.
-      procedure(res_t) :: res
-         !! User-defined residuals routine.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem: residual and preconditioner routines.
       integer, intent(out) :: ires
          !! Error flag from `res`.
-      procedure(psol_t) :: psol
-         !! User-defined preconditioner routine.
       real(dp), intent(out) :: z(neq)
          !! Desired scaled matrix-vector product.
       real(dp), intent(out) :: vtemp(neq)
          !! Work array used to store the unscaled version of `v`.
-      real(dp), intent(inout) :: rwp(*)
-         !! Real work array used by preconditioner `psol`.
-      integer, intent(inout) :: iwp(*)
-         !! Integer work array used by preconditioner `psol`.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
       real(dp), intent(in) :: epslin
@@ -517,10 +484,6 @@ contains
          !! Number of calls to `res`.
       integer, intent(inout) :: npsol
          !! Number of calls to `psol`.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
 
       ! Set VTEMP = D * V.
       vtemp = v/wght
@@ -533,7 +496,7 @@ contains
       ! Call RES with incremented Y, YDOT arguments
       ! stored in Z, YDOTTEMP. VTEMP is overwritten with new residual.
       ires = 0
-      call res(t, z, ydottemp, cj, vtemp, ires, rpar, ipar)
+      call problem%residual(t, z, ydottemp, cj, vtemp, ires)
       nres = nres + 1
       if (ires < 0) return
 
@@ -543,8 +506,7 @@ contains
 
       ! Apply inverse of left preconditioner to Z.
       ierr = 0
-      call psol(neq, t, y, ydot, savr, ydottemp, cj, wght, rwp, iwp, z, epslin, ierr, &
-                rpar, ipar)
+      call problem%psolve(t, y, ydot, savr, ydottemp, cj, wght, z, epslin, ierr)
       npsol = npsol + 1
       if (ierr /= 0) return
 
