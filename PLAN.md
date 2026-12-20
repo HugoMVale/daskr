@@ -10,8 +10,8 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 | Wave | Content                                   | Status      |
 |:----:|-------------------------------------------|-------------|
-|  0   | Safety net: reference tests, known errors | in progress |
-|  1   | Complete the translation to free form     | to do       |
+|  0   | Safety net: reference tests, known errors | done        |
+|  1   | Complete the translation to free form     | in progress |
 |  2   | Remove `goto`, share duplicated code      | to do       |
 |  3   | State types instead of `rwork`/`iwork`    | to do       |
 |  4   | Fortran API                               | to do       |
@@ -22,11 +22,15 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-20: independent review of wave 0: corrections confirmed. Of 36 errors inserted on purpose,
+  the tests missed 16: in `hmax`, constraint types other than 1, GMRES with `kmp < maxl`,
+  non-negativity with Krylov, `tstop` near the start, and the line search. Cases for them are
+  added in parallel with wave 1 (task 0.5).
 - 2026-12-20: reference tests done (63 cases; `scripts/check.sh` takes less than a minute), and all
   known errors corrected, except those assigned to later waves. To add a case: edit
   `test/reference_cases.f90`, then run `scripts/make_reference.sh`. Strict comparison also passes
   with flang and the reference BLAS, but not with OpenBLAS. Not reproducible, so not tested:
-  continuation after `idid = -2`. All checks pass, also valgrind and fpm. Review in progress.
+  continuation after `idid = -2`. All checks pass, also valgrind and fpm.
 - 2026-12-20: plan approved by the maintainer, including the draft of the API and the removal of
   the legacy interface at the end. Still open: LAPACK instead of LINPACK (6.2).
 - 2026-12-20: audit of the Krylov path done; no errors in the logic. For wave 3: in `ddasic` with
@@ -180,6 +184,14 @@ No change of design: the legacy calling sequence remains.
   modules of the target design. The compiler then checks all calls.
 - **1.4** Reduce `dsparskit.f` to what `daskr_ilupre` uses, and translate it.
 - **1.5** Build without `-std=legacy`, with `implicit-typing = false`.
+
+**Modules at the end of wave 1.** Besides those of the target design: `daskr_workspace` (the
+`iwloc_*` and `rwloc_*` constants), `daskr_messages` (`xerrwd`), and `daskr_driver`, which contains
+the legacy driver. They disappear in waves 2 to 4. The driver is called `ddaskr`, because a module
+and a procedure cannot both be called `daskr`. `jac` and `nls` have two possible interfaces, so
+they remain `external` dummy arguments until wave 3.
+
+**Order.** 1.1 with 1.2 (files of external procedures), and 1.4, in parallel; then 1.3 and 1.5.
 
 ### Wave 2 — Structured control flow
 

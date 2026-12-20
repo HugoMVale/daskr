@@ -22,11 +22,10 @@ module daskr
 
       subroutine jac_t(t, y, ydot, pd, cj, rpar, ipar)
          import :: dp
-         procedure(res_t) :: res
          real(dp), intent(in) :: t
          real(dp), intent(in) :: y(*)
          real(dp), intent(in) :: ydot(*)
-         real(dp), intent(out) :: pd(*)
+         real(dp), intent(inout) :: pd(*)
          real(dp), intent(in) :: cj
          real(dp), intent(inout) :: rpar(*)
          integer, intent(inout) :: ipar(*)
@@ -35,7 +34,7 @@ module daskr
       subroutine jack_t(res, ires, neq, t, y, ydot, rewt, savr, wk, h, cj, rwp, iwp, ierr, rpar, ipar)
          import :: dp
          procedure(res_t) :: res
-         integer, intent(out) :: ires
+         integer, intent(inout) :: ires
          integer, intent(in) :: neq
          real(dp), intent(in) :: t
          real(dp), intent(inout) :: y(*)
@@ -2608,7 +2607,7 @@ subroutine dfnrmk( &
       !! Reciprocal of square root of `neq`.
    procedure(res_t) :: res
       !! User-defined residuals routine.
-   integer, intent(out) :: ires
+   integer, intent(inout) :: ires
       !! Error flag from `res`.
    procedure(psol_t) :: psol
       !! User-defined preconditioner routine.
@@ -3217,7 +3216,7 @@ subroutine dspigm( &
       !! Number of calls to `psol`.
    real(dp), intent(out) :: z(neq)
       !! Final computed approximation to the solution of the system \(Az = r\).
-   real(dp), intent(out) :: v(neq, *)
+   real(dp), intent(inout) :: v(neq, *)
       !! Matrix of shape `(neq,lgmr+1)` containing the `lgmr` orthogonal vectors `v(:,1)`
       !! to `v(:,lgmr)`.
    real(dp), intent(out) :: hes(maxl + 1, maxl)
