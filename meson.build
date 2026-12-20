@@ -148,6 +148,14 @@ endif
 
 daskr_dep = declare_dependency(link_with: [daskr_lib], dependencies: blas_deps)
 
+# Valgrind: wrap the tests
+valgrind = find_program('valgrind', required: get_option('valgrind_tests'))
+use_valgrind = get_option('valgrind_tests') and valgrind.found()
+valgrind_args = [
+  '--error-exitcode=1', '--quiet', '--leak-check=full',
+  '--show-leak-kinds=definite,indirect', '--errors-for-leak-kinds=definite,indirect',
+]
+
 # Examples
 if get_option('build_examples')
   subdir('example')
