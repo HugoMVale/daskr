@@ -4,6 +4,7 @@ tests = [
   'sparskit',
   'interleaved',
   'illegal_input',
+  'direct_solver',
 ]
 
 foreach t : tests
