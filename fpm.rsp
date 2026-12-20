@@ -1,8 +1,8 @@
 @debug
-option build --profile debug --flag "-std=legacy -Wno-unused-dummy-argument"
+option build --profile debug --flag "-std=f2018 -Wno-unused-dummy-argument"
 
 @release
-option build --profile release --flag "-std=legacy -Wno-unused-dummy-argument"
+option build --profile release --flag "-std=f2018 -Wno-unused-dummy-argument"
 
 @test
-option test --profile debug --flag "-std=legacy -Wno-unused-dummy-argument"
+option test --profile debug --flag "-std=f2018 -Wno-unused-dummy-argument"

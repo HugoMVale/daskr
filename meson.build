@@ -16,11 +16,18 @@ os = host_machine.system()
 
 # Compiler flags
 if fc.get_id() == 'gcc'
-  add_project_arguments('-std=legacy', '-Wno-unused-dummy-argument', language: ['fortran'])
+  # The unused dummy arguments (`dum*`) disappear in wave 3
+  add_project_arguments('-std=f2018', '-Wno-unused-dummy-argument', language: ['fortran'])
 elif fc.get_id() == 'llvm-flang'
   add_project_arguments('', language: ['fortran'])
 else
   warning('Compiler is @0@. If the build fails, try using the GCC compiler.'.format(fc.get_id()))
+endif
+
+# Flags of the vendored reference BLAS, which is not standard conforming
+blas_fflags = []
+if fc.get_id() == 'gcc'
+  blas_fflags = ['-std=legacy', '-w']
 endif
 
 # BLAS
@@ -92,34 +99,53 @@ if blas_source.length() > 0
 endif
 
 # Sources
-linpack_source = files('src/linpack.f90')
 daskr_source = files(
   'src/daskr_kinds.f90',
   'src/daskr_blas_interfaces.f90',
+  'src/daskr_linpack.f90',
+  'src/daskr_sparskit.f90',
+  'src/daskr_problem.f90',
+  'src/daskr_workspace.f90',
+  'src/daskr_messages.f90',
+  'src/daskr_norms.f90',
+  'src/daskr_bdf.f90',
+  'src/daskr_linear_solver.f90',
+  'src/daskr_krylov.f90',
+  'src/daskr_nonlinear.f90',
+  'src/daskr_initial.f90',
+  'src/daskr_roots.f90',
+  'src/daskr_driver.f90',
   'src/daskr_banpre.f90',
   'src/daskr_ilupre.f90',
   'src/daskr_rbdpre.f90',
   'src/daskr_rbgpre.f90',
-  'src/daux.f',
-  'src/daskr_driver.f90',
-  'src/daskr_roots.f90',
-  'src/daskr_initial.f90',
-  'src/daskr_new.f90',
-  'src/daskr_sparskit.f90',
+  'src/daskr.f90',
 )
-
-all_sources = linpack_source + daskr_source + blas_source
 
 blas_deps = []
 if blas_dep.found()
   blas_deps += blas_dep
 endif
 
+# The vendored BLAS goes into its own static library, with its own flags, which is merged
+# into the library
+blas_libs = []
+if blas_source.length() > 0
+  blas_libs += static_library(
+    'daskr_refblas',
+    sources: blas_source,
+    fortran_args: blas_fflags,
+    pic: true,
+    install: false,
+  )
+endif
+
 # Library
 if get_option('build_shared')
   daskr_lib = shared_library(
     meson.project_name(),
-    sources: all_sources,
+    sources: daskr_source,
+    link_whole: blas_libs,
     dependencies: blas_deps,
     version: meson.project_version(),
     install: true,
@@ -127,7 +153,8 @@ if get_option('build_shared')
 else
   daskr_lib = static_library(
     meson.project_name(),
-    sources: all_sources,
+    sources: daskr_source,
+    link_whole: blas_libs,
     dependencies: blas_deps,
     install: true,
   )

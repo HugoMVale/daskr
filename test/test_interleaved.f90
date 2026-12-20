@@ -3,6 +3,7 @@ module interleaved_m
 !! with [[daskr]] one after the other, and then call by call in alternation.
 
    use daskr_kinds, only: dp, zero, one
+   use daskr, only: ddaskr
    implicit none
    private
 
@@ -93,10 +94,39 @@ contains
       rval(1) = y(1) - 0.5_dp
    end subroutine rt2
 
-   subroutine jdum()
+   subroutine jdum(t, y, ydot, pd, cj, rpar, ipar)
+   !! Dummy Jacobian routine, never called: the Jacobian is computed internally.
+
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(*)
+      real(dp), intent(in) :: ydot(*)
+      real(dp), intent(inout) :: pd(*)
+      real(dp), intent(in) :: cj
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+
    end subroutine jdum
 
-   subroutine psdum()
+   subroutine psdum(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, ierr, &
+                         rpar, ipar)
+   !! Dummy preconditioner routine, never called: no Krylov method is used.
+
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(*)
+      real(dp), intent(in) :: ydot(*)
+      real(dp), intent(in) :: savr(*)
+      real(dp), intent(inout) :: wk(*)
+      real(dp), intent(in) :: cj
+      real(dp), intent(in) :: wght(*)
+      real(dp), intent(inout) :: rwp(*)
+      integer, intent(inout) :: iwp(*)
+      real(dp), intent(inout) :: b(*)
+      real(dp), intent(in) :: epslin
+      integer, intent(inout) :: ierr
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+
    end subroutine psdum
 
    subroutine setup(p, id)
@@ -196,11 +226,11 @@ contains
 
       select case (p%id)
       case (1)
-         call daskr(res1, p%neq, p%t, p%y, p%ydot, p%tout, p%info, p%rtol, p%atol, &
+         call ddaskr(res1, p%neq, p%t, p%y, p%ydot, p%tout, p%info, p%rtol, p%atol, &
                     p%idid, p%rwork, p%lrw, p%iwork, p%liw, p%rpar, p%ipar, jdum, psdum, &
                     rt1, p%nrt, p%jroot)
       case default
-         call daskr(res2, p%neq, p%t, p%y, p%ydot, p%tout, p%info, p%rtol, p%atol, &
+         call ddaskr(res2, p%neq, p%t, p%y, p%ydot, p%tout, p%info, p%rtol, p%atol, &
                     p%idid, p%rwork, p%lrw, p%iwork, p%liw, p%rpar, p%ipar, jdum, psdum, &
                     rt2, p%nrt, p%jroot)
       end select

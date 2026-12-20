@@ -94,16 +94,16 @@ contains
 
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: u(neq)
-      real(dp), intent(in) :: udot(neq)
+      real(dp), intent(in) :: u(*)
+      real(dp), intent(in) :: udot(*)
       integer, intent(in) :: nrt
-      real(dp), intent(out) :: rval(nrt)
-      real(dp), intent(in) :: rpar(*)
-      integer, intent(in) :: ipar(*)
+      real(dp), intent(out) :: rval(*)
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
 
       real(dp) :: umax
 
-      umax = maxval(u)
+      umax = maxval(u(1:neq))
       rval(1) = umax - 0.1_dp
       rval(2) = umax - 0.01_dp
 
@@ -168,7 +168,7 @@ program example_heat
 
    use iso_fortran_env, only: stdout => output_unit
    use daskr_kinds, only: dp, one, zero
-   use daskr_banpre, only: pjac_banpre, psol_banpre
+   use daskr, only: ddaskr, pjac_banpre, psol_banpre
    use heat_m, only: lipar, lrpar, nrt, res, root, uinit
    implicit none
 
@@ -178,7 +178,7 @@ program example_heat
    integer :: info(20), ipar(lipar), jroot(nrt)
    integer, allocatable :: iwork(:)
 
-   real(dp) :: atol, avdim, coeff, dx, hu, rtol, t, tout, umax
+   real(dp) :: atol(1), avdim, coeff, dx, hu, rtol(1), t, tout, umax
    real(dp) :: u(neq), udot(neq), rpar(lrpar)
    real(dp), allocatable :: rwork(:)
 
@@ -237,8 +237,8 @@ program example_heat
    ! Set tolerances for DASKR to indicate how much accuracy we want in the solution, in the
    ! sense of local error control.
    ! For this example, we ask for pure absolute error control with a tolerance of 1e-5.
-   rtol = zero
-   atol = 1.0e-5_dp
+   rtol(1) = zero
+   atol(1) = 1.0e-5_dp
 
    ! Generate a heading with important parameter values.
    write (stdout, '(a, /)') &
@@ -252,7 +252,7 @@ program example_heat
    write (stdout, '(a, i3, a, i3)') &
       'Preconditioner is a banded approximation with ML =', ml, '  MU =', mu
    write (stdout, '(a, e10.1, a, e10.1, /)') &
-      'Tolerances are RTOL =', rtol, '   ATOL =', atol
+      'Tolerances are RTOL =', rtol(1), '   ATOL =', atol(1)
    write (stdout, '("t", 12x, "UMAX", 9x, "NQ", 6x, "H", 8x, "STEPS", 5x, "NNI", 5x, "NLI")')
 
    !--------------------------------------------------------------------------------------
@@ -280,7 +280,7 @@ program example_heat
    do iout = 1, nout
 
       do
-         call daskr(res, neq, t, u, udot, tout, info, rtol, atol, idid, rwork, lrwork, &
+         call ddaskr(res, neq, t, u, udot, tout, info, rtol, atol, idid, rwork, lrwork, &
                     iwork, liwork, rpar, ipar, pjac_banpre, psol_banpre, root, nrt, jroot)
 
          umax = maxval(abs(u))
@@ -345,7 +345,7 @@ program example_heat
       'Number of linear iterations ......... =', nli
    write (stdout, '(a, f8.4)') &
       'Average Krylov subspace dimension ... =', avdim
-   write (stdout, '(x, i5, x, a, i5, x, a, /)') &
+   write (stdout, '(1x, i5, 1x, a, i5, 1x, a, /)') &
       ncfn, 'nonlinear conv. failures,', ncfl, 'linear conv. failures'
 
 end program example_heat

@@ -237,7 +237,7 @@ contains
    !! difference quotients. This routine calls a user routine `rblock` to compute the block
    !! `(jx,jy)` of \(R\).
 
-      use linpack, only: dgefa
+      use daskr_linpack, only: dgefa
 
       real(dp), intent(in) :: t
          !! Current independent variable.
@@ -330,7 +330,7 @@ contains
    !! diagonal blocks computed in [[pjac_rbgpre]] and mesh parameters passed as module
    !! variables. The solution is carried out by [[dgesl]] from LINPACK.
 
-      use linpack, only: dgesl
+      use daskr_linpack, only: dgesl
 
       real(dp), intent(inout) :: b(*)
          !! Right-hand side vector on entry and solution vector on return.

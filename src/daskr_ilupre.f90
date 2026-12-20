@@ -89,7 +89,8 @@ module daskr_ilupre
 !! The program [[example_heatilu]] demonstrates the use of this preconditioner.
 
    use daskr_kinds, only: dp, zero, one
-   use daskr, only: res_t
+   use daskr_problem, only: res_t
+   use daskr_messages, only: xerrwd
    implicit none
    private
 
@@ -315,7 +316,6 @@ contains
       integer, intent(inout) :: ipar(*)
          !! Integer array used for communication between the calling program and user routines.
 
-      external ::  xerrwd !@todo: replace by module
 
       character(len=8), parameter :: PMETH(4) = [character(len=8) :: 'ILUT', 'ILUTP', 'ILU0', 'MILU0']
       real(dp) :: tolilut, permtol, sqrtn
@@ -444,7 +444,7 @@ contains
          call prtmt(neq, neq, rwp(ljac), iwp(ljacj), iwp(ljaci), savr, &
                     title, 'SPARSKIT', 'RUA', ifmt, iunit)
          msg = 'DJACILU -- Jacobian Matrix written to file.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          ierr_pjac = 1
          ierr_res = -2
          return
@@ -610,7 +610,6 @@ contains
       integer, intent(out) :: ierr_pjac
          !! Error flag.
 
-      external :: xerrwd ! @todo: replace by module
 
       integer :: nnz, i, i1, i2, j, jj, mba, meband, meb1, mband
       real(dp) :: jacelem, sqrt_uround, del, delinv
@@ -666,11 +665,11 @@ contains
                if (jacelem /= zero) then
                   if (nnz > nnzmx) then
                      msg = 'DJCALC -- More storage needed for Jacobian.'
-                     call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+                     call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
                      msg = 'DJCALC -- Increase LENPFAC.'
-                     call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+                     call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
                      msg = 'DJCALC -- Storage exceeded at (I,J) = (I1,I2)'
-                     call xerrwd(msg, 80, 0, 0, 2, i, jj, 0, 0.0, 0.0)
+                     call xerrwd(msg, 80, 0, 0, 2, i, jj, 0, 0.0_dp, 0.0_dp)
                      ierr_pjac = 1
                      ierr_res = -2
                      return
@@ -710,16 +709,16 @@ contains
          !! Pointers to beginning of each row in `jac` and `ja`.
       integer, intent(out) :: ju(neq)
          !! Pointer to beginning of each row of U in matrix `plu` and `jlu`.
-      real(dp), intent(out) :: plu(lenplumx)
-         !! Matrix elements of ILU.
-      integer, intent(out) :: jlu(lenplumx)
-         !! Sizes and array indices for elements of ILU.
       real(dp), intent(inout) :: rwk1(neq)
          !! Real work space.
       integer, intent(inout) :: iwk1(2*neq)
          !! Integer work space.
       integer, intent(in) :: lenplumx
          !! Length of `plu` and `jlu` arrays.
+      integer, intent(out) :: jlu(lenplumx)
+         !! Sizes and array indices for elements of ILU.
+      real(dp), intent(out) :: plu(lenplumx)
+         !! Matrix elements of ILU.
       real(dp), intent(in) :: tolilut
          !! Tolerance for ILU decomposition.
       integer, intent(in) :: lfililut
@@ -733,7 +732,6 @@ contains
       integer, intent(out) :: ierr
          !! Error flag (0 means success, else failure).
 
-      external :: xerrwd ! @todo: replace by module
 
       character(len=80) :: msg
       logical :: err
@@ -746,7 +744,7 @@ contains
                    rwk1, iwk1, ierr)
          if (ierr /= 0) then
             msg = 'DJILU -- Error return from ILUT: IERR = (I1)'
-            call xerrwd(msg, 80, 0, 0, 1, ierr, 0, 0, 0.0, 0.0)
+            call xerrwd(msg, 80, 0, 0, 1, ierr, 0, 0, 0.0_dp, 0.0_dp)
             err = .true.
          end if
       elseif (premeth == 'ILUTP') then
@@ -755,7 +753,7 @@ contains
                     lenplumx, rwk1, iwk1, iperm, ierr)
          if (ierr /= 0) then
             msg = 'DJILU -- Error return from ILUTP: IERR = (I1)'
-            call xerrwd(msg, 80, 0, 0, 1, ierr, 0, 0, 0.0, 0.0)
+            call xerrwd(msg, 80, 0, 0, 1, ierr, 0, 0, 0.0_dp, 0.0_dp)
             err = .true.
          end if
       end if
@@ -764,31 +762,31 @@ contains
       ! @todo: refactor this
       if (err) then
          msg = 'DJILU -- IERR /= 0 means one of the following has occurred:'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '    IERR >  0   --> Zero pivot encountered at step number IERR.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '    IERR = -1   --> Error. input matrix may be wrong.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '                     (The elimination process has generated a'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '                     row in L or U with length > NEQ.)'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '    IERR = -2   --> Matrix L overflows.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '    IERR = -3   --> Matrix U overflows.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '    IERR = -4   --> Illegal value for LFILILUT.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '    IERR = -5   --> Zero row encountered.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '    '
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '    For IERR = -2 or -3, increase the value of LENPLUFAC or'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '    decrease the value of LFILILUT if LENPLUFAC cannot be'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
          msg = '    increased.'
-         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
+         call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0_dp, 0.0_dp)
       end if
 
    end subroutine jilu

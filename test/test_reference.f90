@@ -185,16 +185,15 @@ program test_reference
 !! * strict (`DASKR_STRICT=1`; gfortran, debug, reference BLAS, like the generator): all
 !!   returns, equal counters, and `t`, `y`, `ydot` to a relative 1e-10.
 
-   use daskr_banpre, only: pjac_banpre, psol_banpre
-   use daskr_ilupre, only: setup_ilupre, pjac_ilupre, psol_ilupre
-   use daskr_rbdpre, only: setup_rbdpre, pjac_rbdpre, psol_rbdpre
-   use daskr_rbgpre, only: setup_rbgpre, pjac_rbgpre, psol_rbgpre
+   use daskr, only: ddaskr, pjac_banpre, psol_banpre, setup_ilupre, pjac_ilupre, &
+                    psol_ilupre, setup_rbdpre, pjac_rbdpre, psol_rbdpre, setup_rbgpre, &
+                    pjac_rbgpre, psol_rbgpre
    use reference_compare, only: compare
    use reference_cases, only: procs_t, record_t, ncases, case_name, case_exists, &
                               run_case, read_record
    implicit none
 
-   external :: daskr
+
 
    character(len=*), parameter :: refdir = 'test/reference/'
 
@@ -204,7 +203,7 @@ program test_reference
    integer :: i, nfail, stat, envlen
    logical :: strict
 
-   procs%solver => daskr
+   procs%solver => ddaskr
    procs%banja => pjac_banpre
    procs%banps => psol_banpre
    procs%spsetup => setup_ilupre

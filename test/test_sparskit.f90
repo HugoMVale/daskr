@@ -90,6 +90,9 @@ contains
          end do
       end do
       ia(n + 1) = k + 1
+      ! Only the elements that are set
+      a = a(:k)
+      ja = ja(:k)
    end subroutine test_matrix
 
    function residual_norm(n, a, ja, ia, x, b) result(r)

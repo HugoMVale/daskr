@@ -1,4 +1,4 @@
-module linpack
+module daskr_linpack
 !! Selected routines from LINPACK.
 
    use daskr_kinds, only: dp, zero, one
@@ -62,9 +62,9 @@ contains
 
       use daskr_blas_interfaces, only: idamax, daxpy, dscal
 
-      real(dp), intent(inout) :: abd(lda, n)
       integer, intent(in) :: lda
       integer, intent(in) :: n
+      real(dp), intent(inout) :: abd(lda, n)
       integer, intent(in) :: ml
       integer, intent(in) :: mu
       integer, intent(out) :: ipvt(n)
@@ -236,9 +236,9 @@ contains
 
       use daskr_blas_interfaces, only: daxpy, ddot
 
-      real(dp), intent(in) :: abd(lda, n)
       integer, intent(in) :: lda
       integer, intent(in) :: n
+      real(dp), intent(in) :: abd(lda, n)
       integer, intent(in) :: ml
       integer, intent(in) :: mu
       integer, intent(in) :: ipvt(n)
@@ -367,9 +367,9 @@ contains
 
       use daskr_blas_interfaces, only: idamax
 
-      real(dp), intent(inout) :: a(lda, n)
       integer, intent(in) :: lda
       integer, intent(in) :: n
+      real(dp), intent(inout) :: a(lda, n)
       integer, intent(out) :: ipvt(n)
       integer, intent(out) :: info
 
@@ -484,9 +484,9 @@ contains
       !    0, solve A * X = B;
       !    nonzero, solve A' * X = B.
 
-      real(dp), intent(in) :: a(lda, n)
       integer, intent(in) :: lda
       integer, intent(in) :: n
+      real(dp), intent(in) :: a(lda, n)
       integer, intent(in) :: ipvt(n)
       real(dp), intent(inout) :: b(n)
       integer, intent(in) :: job
@@ -545,4 +545,4 @@ contains
 
    end subroutine dgesl
 
-end module linpack
+end module daskr_linpack

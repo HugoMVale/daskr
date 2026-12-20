@@ -19,7 +19,7 @@ jobs:
       - name: Test Debug
         run: |
           fpm --version
-          fpm test --profile debug --flag "-std=legacy -Wno-unused-dummy-argument" --verbose
+          fpm test --profile debug --flag "-std=f2018 -Wno-unused-dummy-argument" --verbose
 
   test_matrix:
     name: ${{ matrix.os }}-${{ matrix.compiler }}-${{ matrix.compiler-version }}

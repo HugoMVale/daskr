@@ -1,6 +1,6 @@
 name = "daskr"
 version = "0.1.0"
-license = "license"
+license = "MIT"
 author = "HugoMVale"
 maintainer = "57530119+HugoMVale@users.noreply.github.com"
 copyright = "Copyright 2025, HugoMVale"
@@ -16,6 +16,9 @@ link = ["openblas"]
 library = false
 
 [fortran]
-implicit-typing = true
+implicit-typing = false
+# Remains true until wave 3: with false, fpm adds -Werror=implicit-interface, which fails for
+# the calls of the dummy procedures `nls` and `nlsic` (two possible interfaces), and for the
+# procedure pointers with implicit interface of `test/reference_cases.f90`
 implicit-external = true
 source-form = "default"

@@ -153,10 +153,10 @@ contains
    !! time `t`, to logical unit `lout`.
 
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: c(ns, mx, my)
       integer, intent(in) :: ns
       integer, intent(in) :: mx
       integer, intent(in) :: my
+      real(dp), intent(in) :: c(ns, mx, my)
       integer, intent(in) :: lout
 
       logical, save :: first = .true.
@@ -313,12 +313,10 @@ contains
    !! `f`. The procedure name `rates` is passed as the name of the routine which computes
    !! the individual blocks of \(R\).
 
-      use daskr_rbdpre, only: pjac_rbdpre
-      use daskr_rbgpre, only: pjac_rbgpre
-      use daskr, only: res_t
+      use daskr, only: res_t, pjac_rbdpre, pjac_rbgpre
 
       procedure(res_t) :: res
-      integer, intent(out) :: ierr_res
+      integer, intent(inout) :: ierr_res
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
       real(dp), intent(inout) :: c(*)
@@ -355,8 +353,7 @@ contains
    !! called. Otherwise, if `jbg == 1`, block-grouping is used and [[pjac_rbgpre]] is called.
    !! The array `b` is overwritten with the solution.
 
-      use daskr_rbdpre, only: psol_rbdpre
-      use daskr_rbgpre, only: psol_rbgpre
+      use daskr, only: psol_rbdpre, psol_rbgpre
 
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
@@ -605,12 +602,12 @@ contains
 
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: c(neq)
-      real(dp), intent(in) :: cdot(neq)
+      real(dp), intent(in) :: c(*)
+      real(dp), intent(in) :: cdot(*)
       integer, intent(in) :: nrt
-      real(dp), intent(out) :: rval(nrt)
-      real(dp), intent(in) :: rpar(*)
-      integer, intent(in) :: ipar(*)
+      real(dp), intent(out) :: rval(*)
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
 
       real(dp) :: c1ave
 
@@ -725,18 +722,18 @@ program example_web
 !!    SIAM J. Sci. Comput., 19 (1998), pp. 1495 - 1512.
 
    use daskr_kinds, only: dp, zero, one
-   use daskr_rbdpre, only: setup_rbdpre, pjac_rbdpre, psol_rbdpre
-   use daskr_rbgpre, only: setup_rbgpre, pjac_rbgpre, psol_rbgpre
+   use daskr, only: ddaskr, setup_rbdpre, pjac_rbdpre, psol_rbdpre, setup_rbgpre, &
+                    pjac_rbgpre, psol_rbgpre
    use web_par, only: aa, alpha, bb, beta, dpred, dprey, ee, gg, mx, my, mxns, np, ns, setpar
    use web_m, only: setid, cinit, output, res, pjac, psol, root, c1_average
    implicit none
 
    integer, parameter :: neq = ns*mx*my, maxm = max(mx, my)
    integer, parameter :: lrw = 63 + (3*ns*maxm + 11)*neq + maxm, liw = 40 + 2*neq
-   integer :: idid, info(20), iout, ipar(2), iwork(liw), jbg, jpre, jroot, leniw, &
+   integer :: idid, info(20), iout, ipar(2), iwork(liw), jbg, jpre, jroot(1), leniw, &
               lenrw, ldout, lcout, meth, ncfl, ncfn, ng, nli, nlidif, nni, nnidif, nout, &
               npe, nps, nqu, nre, nrt, nrte, nst, nxg, nyg
-   real(dp) :: atol, avlin, c1ave, c(neq), cdot(neq), hu, pred_ic, rpar(neq), rtol, &
+   real(dp) :: atol(1), avlin, c1ave, c(neq), cdot(neq), hu, pred_ic, rpar(neq), rtol(1), &
                rwork(lrw), t, tout
 
    ! Dimension solution arrays and work arrays.
@@ -804,11 +801,11 @@ program example_web
    info(16) = 1
 
    ! Set the tolerances.
-   rtol = 1e-5_dp
-   atol = rtol
+   rtol(1) = 1e-5_dp
+   atol(1) = rtol(1)
 
    write (ldout, '(/, a, e10.2, a, e10.2)') &
-      'Tolerance parameters: RTOL =', rtol, '  ATOL =', atol
+      'Tolerance parameters: RTOL =', rtol(1), '  ATOL =', atol(1)
    write (ldout, '(a, i2, a)') &
       'Internal I.C. calculation flag INFO(11) =', info(11), '  (0 = off, 1 = on)'
    write (ldout, '(a, e10.2)') &
@@ -904,7 +901,7 @@ program example_web
       do iout = 0, nout
 
          do
-            call daskr(res, neq, t, c, cdot, tout, info, rtol, atol, &
+            call ddaskr(res, neq, t, c, cdot, tout, info, rtol, atol, &
                        idid, rwork, lrw, iwork, liw, rpar, ipar, pjac, psol, &
                        root, nrt, jroot)
 

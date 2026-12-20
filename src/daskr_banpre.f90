@@ -56,7 +56,7 @@ module daskr_banpre
 !! The program [[example_heat]] demonstrates the use of this preconditioner.
 
    use daskr_kinds, only: dp, one
-   use daskr, only: res_t
+   use daskr_problem, only: res_t
    implicit none
    private
 
@@ -73,7 +73,7 @@ contains
    !! direct method option of [[daskr]]. Afterwards, this matrix is LU factorized by [[dgbfa]]
    !! from LINPACK and the factors are stored in the work arrays `rwp` and `iwp`.
 
-      use linpack, only: dgbfa
+      use daskr_linpack, only: dgbfa
 
       procedure(res_t) :: res
         !! User-defined residuals routine.
@@ -187,7 +187,7 @@ contains
    !! given a vector \(b\), using the LU decomposition produced by [[pjac_banpre]]. The
    !! solution is carried out by [[dgbsl]] from LINPACK.
 
-      use linpack, only: dgbsl
+      use daskr_linpack, only: dgbsl
 
       integer, intent(in) :: neq
         !! Problem size.

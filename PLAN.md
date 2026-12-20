@@ -22,6 +22,11 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-20: tasks 1.3 and 1.5 done: all procedures are in modules, and the code is compiled with
+  `-std=f2018`. The explicit interfaces revealed no mismatched arguments in the solver. The
+  statements are unchanged (compared automatically). `implicit-external` stays true in `fpm.toml`
+  until wave 3 (`nls`, `nlsic`). Run the tests also with valgrind before each merge: it found an
+  error in `test_sparskit` that `scripts/check.sh` did not.
 - 2026-12-20: task 0.5 done: 109 reference cases. They detect all the errors inserted before,
   except those that are equivalent to the original code (`hmax` on continuation, type 2 constraints,
   `kdiff == 1`), or that only matter at thresholds that no reasonable case reaches (`dorth`
@@ -82,6 +87,8 @@ Newest first. One entry per finished task, with what the next session needs to k
 
 ## Starting point
 
+The code as it was before wave 0:
+
 | File | Content | State |
 |------|---------|-------|
 | `daskr.f` | Driver, root finding (`drchek`, `droots`), `ddasic`, `dyypnw` | fixed form, 200 `goto` |
@@ -109,7 +116,7 @@ daskr_krylov              preconditioned GMRES                          dslvk ds
 daskr_norms               weights, norm, constraints                    ddawts dinvwt ddwnrm dcnstr dcnst0
 daskr_preconditioner      abstract preconditioner
 daskr_{banpre,ilupre,rbdpre,rbgpre}   preconditioners
-daskr_sparskit, linpack, daskr_blas_interfaces, daskr_kinds
+daskr_sparskit, daskr_linpack, daskr_blas_interfaces, daskr_kinds
 daskr_capi                C API
 ```
 

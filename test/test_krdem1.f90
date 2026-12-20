@@ -12,7 +12,7 @@ module krdem1_m
    integer, parameter :: neq = 1, nrt = 2
 
    public :: neq, nrt
-   public :: res, root
+   public :: res, root, jdum, psdum
 
 contains
 
@@ -20,21 +20,21 @@ contains
    !! Residuals routine.
 
       real(dp), intent(in):: t
-      real(dp), intent(in):: y(neq)
-      real(dp), intent(in):: ydot(neq)
+      real(dp), intent(in):: y(*)
+      real(dp), intent(in):: ydot(*)
       real(dp), intent(in):: cj
-      real(dp), intent(out):: delta(neq)
-      integer, intent(out) :: ierr
-      real(dp), intent(inout):: rpar
-      integer, intent(inout) :: ipar
+      real(dp), intent(out):: delta(*)
+      integer, intent(inout) :: ierr
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
 
       ! Check Y to make sure that it is valid input.
       ! If Y is less than or equal to zero, this is invalid input.
       if (y(1) <= zero) then
          ierr = -1
       else
-         call f(t, y, delta)
-         delta = ydot - delta
+         call f(t, y(1:neq), delta(1:neq))
+         delta(1:neq) = ydot(1:neq) - delta(1:neq)
       end if
 
    end subroutine res
@@ -54,17 +54,52 @@ contains
      !! Roots routine.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(neq)
-      real(dp), intent(in) :: ydot(neq)
+      real(dp), intent(in) :: y(*)
+      real(dp), intent(in) :: ydot(*)
       integer, intent(in) :: nrt
-      real(dp), intent(out) :: rval(nrt)
-      real(dp), intent(in) :: rpar
-      integer, intent(in) :: ipar
+      real(dp), intent(out) :: rval(*)
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
 
       rval(1) = ydot(1)
       rval(2) = log(y(1)) - 2.2491_dp
 
    end subroutine root
+
+   pure subroutine jdum(t, y, ydot, pd, cj, rpar, ipar)
+   !! Dummy Jacobian routine, never called: the Jacobian is computed internally.
+
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(*)
+      real(dp), intent(in) :: ydot(*)
+      real(dp), intent(inout) :: pd(*)
+      real(dp), intent(in) :: cj
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+
+   end subroutine jdum
+
+   pure subroutine psdum(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, ierr, &
+                         rpar, ipar)
+   !! Dummy preconditioner routine, never called: no Krylov method is used.
+
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(*)
+      real(dp), intent(in) :: ydot(*)
+      real(dp), intent(in) :: savr(*)
+      real(dp), intent(inout) :: wk(*)
+      real(dp), intent(in) :: cj
+      real(dp), intent(in) :: wght(*)
+      real(dp), intent(inout) :: rwp(*)
+      integer, intent(inout) :: iwp(*)
+      real(dp), intent(inout) :: b(*)
+      real(dp), intent(in) :: epslin
+      integer, intent(inout) :: ierr
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+
+   end subroutine psdum
 
 end module krdem1_m
 
@@ -94,13 +129,14 @@ program test_krdem1
 
    use iso_fortran_env, only: stdout => output_unit
    use daskr_kinds, only: dp, zero, one, two
-   use krdem1_m, only: res, root, neq, nrt
+   use daskr, only: ddaskr
+   use krdem1_m, only: res, root, jdum, psdum, neq, nrt
    implicit none
 
    integer, parameter :: lrwork = 76, liwork = 41 ! @todo: replace by formula or alloc
-   integer :: idid, iout, ipar, jdum, jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst
+   integer :: idid, iout, ipar(1), jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst
    integer :: info(20), iwork(liwork), jroot(2)
-   real(dp) :: er, ero, errt, psdum, rpar, t, tout, yt
+   real(dp) :: er, ero, errt, rpar(1), t, tout, yt
    real(dp) :: atol(neq), rtol(neq), rwork(lrwork), y(neq), ydot(neq)
 
    ! Set report options
@@ -142,7 +178,7 @@ program test_krdem1
    ero = zero
    do iout = 1, 5
       do
-         call daskr(res, neq, t, y, ydot, tout, info, rtol, atol, idid, &
+         call ddaskr(res, neq, t, y, ydot, tout, info, rtol, atol, idid, &
                     rwork, lrwork, iwork, liwork, rpar, ipar, jdum, psdum, root, nrt, jroot)
 
          ! Print Y and error in Y, and print warning if error too large.

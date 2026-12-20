@@ -12,7 +12,7 @@ module krdem2_m
    integer, parameter :: neq = 2, nrt = 1, nrowpd = 2
 
    public :: neq, nrt, nrowpd
-   public :: res, jac, root
+   public :: res, jac, root, psdum
 
 contains
 
@@ -20,16 +20,16 @@ contains
    !! Residuals routine.
 
       real(dp), intent(in):: t
-      real(dp), intent(in):: y(neq)
-      real(dp), intent(in):: ydot(neq)
+      real(dp), intent(in):: y(*)
+      real(dp), intent(in):: ydot(*)
       real(dp), intent(in):: cj
-      real(dp), intent(out):: delta(neq)
-      integer, intent(out) :: ierr
-      real(dp), intent(inout):: rpar
-      integer, intent(inout) :: ipar
+      real(dp), intent(out):: delta(*)
+      integer, intent(inout) :: ierr
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
 
-      call f(t, y, delta)
-      delta = ydot - delta
+      call f(t, y(1:neq), delta(1:neq))
+      delta(1:neq) = ydot(1:neq) - delta(1:neq)
 
    end subroutine res
 
@@ -53,8 +53,8 @@ contains
       real(dp), intent(in) :: ydot(neq)
       real(dp), intent(out) :: pd(nrowpd, neq)
       real(dp), intent(in) :: cj
-      real(dp), intent(in):: rpar
-      integer, intent(in) :: ipar
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
 
       ! First define the Jacobian matrix for the right-hand side of the ODE:
       ! Y' = F(T,Y), i.e. dF/dY.
@@ -77,16 +77,38 @@ contains
 
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(neq)
-      real(dp), intent(in) :: ydot(neq)
+      real(dp), intent(in) :: y(*)
+      real(dp), intent(in) :: ydot(*)
       integer, intent(in) :: nrt
-      real(dp), intent(out) :: rval(nrt)
-      real(dp), intent(in) :: rpar
-      integer, intent(in) :: ipar
+      real(dp), intent(out) :: rval(*)
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
 
       rval(1) = y(1)
 
    end subroutine root
+
+   pure subroutine psdum(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, ierr, &
+                         rpar, ipar)
+   !! Dummy preconditioner routine, never called: no Krylov method is used.
+
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(*)
+      real(dp), intent(in) :: ydot(*)
+      real(dp), intent(in) :: savr(*)
+      real(dp), intent(inout) :: wk(*)
+      real(dp), intent(in) :: cj
+      real(dp), intent(in) :: wght(*)
+      real(dp), intent(inout) :: rwp(*)
+      integer, intent(inout) :: iwp(*)
+      real(dp), intent(inout) :: b(*)
+      real(dp), intent(in) :: epslin
+      integer, intent(inout) :: ierr
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+
+   end subroutine psdum
 
 end module krdem2_m
 
@@ -118,13 +140,14 @@ program test_krdem2
 
    use iso_fortran_env, only: stdout => output_unit
    use daskr_kinds, only: dp, zero, one, two
-   use krdem2_m, only: res, root, jac, neq, nrt
+   use daskr, only: ddaskr
+   use krdem2_m, only: res, root, jac, psdum, neq, nrt
    implicit none
 
    integer, parameter :: lrwork = 100, liwork = 100 ! @todo: replace by formula or alloc
-   integer :: idid, iout, ipar, jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst, kroot
+   integer :: idid, iout, ipar(1), jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst, kroot
    integer :: info(20), iwork(liwork), jroot(nrt)
-   real(dp) :: errt, psdum, rpar, t, tout, tzero
+   real(dp) :: errt, rpar(1), t, tout, tzero
    real(dp) :: atol(neq), rtol(neq), rwork(lrwork), y(neq), ydot(neq)
 
    ! Set report options
@@ -178,7 +201,7 @@ program test_krdem2
       do iout = 1, 10
 
          do
-            call daskr(res, neq, t, y, ydot, tout, info, rtol, atol, idid, &
+            call ddaskr(res, neq, t, y, ydot, tout, info, rtol, atol, idid, &
                        rwork, lrwork, iwork, liwork, rpar, ipar, jac, psdum, root, nrt, jroot)
 
             ! Print Y1 and Y2.
