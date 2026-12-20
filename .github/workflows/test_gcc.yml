@@ -1,0 +1,73 @@
+name: Test with GCC
+
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+
+  # Quick test in Ubuntu
+  test_quick:
+    runs-on: ubuntu-latest
+    steps:
+    
+      - name: Set up Fortran
+        uses: gha3mi/setup-fortran-conda@latest
+        with:
+          compiler: gfortran
+          compiler-version: 14
+          platform: ubuntu-latest
+          extra-packages: "openblas pkg-config"
+      
+      - name: Test Debug
+        run: |
+          fpm --version
+          fpm test --profile debug --flag "-std=legacy -Wno-unused-dummy-argument" --verbose
+
+  # Matrix test 
+  test_matrix:
+    name: ${{ matrix.os }}-${{ matrix.compiler }}-${{ matrix.compiler-version }}
+    runs-on: ${{ matrix.os }}
+    needs: test_quick
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        compiler: [gfortran]
+        compiler-version: ["14", "12"]
+        exclude:
+          - os: windows-latest
+            compiler-version: "12" # not available in Windows
+          - os: macos-latest
+            compiler-version: "12" # missing linker issue
+                
+    steps:
+      - name: Set up Fortran
+        uses: gha3mi/setup-fortran-conda@latest
+        with:
+          compiler: ${{ matrix.compiler }}
+          compiler-version: ${{ matrix.compiler-version }}
+          platform: ${{ matrix.os }}
+          extra-packages: "openblas pkg-config"
+
+      - name: Test Debug
+        run: |
+          meson setup build_debug --buildtype=debug -Dbuild_tests=true
+          meson compile -C build_debug
+          meson test -C build_debug
+
+      - name: Test Release
+        run: |
+          meson setup build_release -Dbuild_tests=true -Dbuild_examples=true
+          meson compile -C build_release
+          meson test -C build_release
+
+      - name: Test Shared Library
+        run: |
+          meson setup build_shared -Dbuild_shared=true -Dblas_option=refblas -Dbuild_tests=true 
+          meson compile -C build_shared
+          meson test -C build_shared --print-errorlogs
+
+      - name: Run Examples (Release)
+        run: |
+          ./build_release/example/example_heat
+          ./build_release/example/example_heatilu
+          ./build_release/example/example_web
