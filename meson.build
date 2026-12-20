@@ -1,40 +1,100 @@
 project(
   'daskr',
   ['fortran', 'c'],
-  version: '0.0.1',
+  version: '0.1.0',
   meson_version: '>=1.1',
   license: 'MIT',
   default_options: [
   'buildtype=release',
-  'fortran_std=legacy'
+  'fortran_std=none'
   ],
 )
 
-c_compiler = meson.get_compiler('c')
+cc = meson.get_compiler('c')
+fc = meson.get_compiler('fortran')
+os = host_machine.system()
 
-# BLAS
-if host_machine.system() == 'darwin'
-  message('Using `Accelerate` framework as BLAS library.')
-  add_project_link_arguments('-framework', 'Accelerate', language: ['c', 'fortran'])
-  blas_dep = declare_dependency()
+# Compiler flags
+if fc.get_id() == 'gcc'
+  add_project_arguments('-std=legacy', '-Wno-unused-dummy-argument', language: ['fortran'])
+elif fc.get_id() == 'llvm-flang'
+  add_project_arguments('', language: ['fortran'])
 else
-  # static linking does not work in cibuildwheel
-  blas_dep = dependency('openblas', required: false)
-  if not blas_dep.found()
-    blas_dep = c_compiler.find_library('openblas', required: false)
-  endif
+  warning('Compiler is @0@. If the build fails, try using the GCC compiler.'.format(fc.get_id()))
 endif
 
-if blas_dep.found()
-  blas_source = []
+# BLAS
+blas_option = get_option('blas_option')
+blas_dep = disabler()
+blas_source = files()
+ref_blas_sources = files(
+  'external/blas/daxpy.f',
+  'external/blas/dcopy.f',
+  'external/blas/ddot.f',
+  'external/blas/dnrm2.f90',
+  'external/blas/dscal.f',
+  'external/blas/idamax.f',
+)
+
+if blas_option == 'refblas'
+  message('`Reference BLAS` selected.')
+  blas_source = ref_blas_sources
+
+elif blas_option == 'openblas'
+  message('`OpenBLAS` selected.')
+  blas_dep = dependency('openblas', required: false)
+  if not blas_dep.found()
+    blas_dep = fc.find_library('openblas', required: false)
+  endif
+  if not blas_dep.found()
+    error('OpenBLAS library not found. Install OpenBLAS or select another BLAS option.')
+  endif
+
+elif blas_option == 'auto'
+  message('`Auto` BLAS selection enabled.')
+  
+  if os == 'darwin'
+    blas_dep = dependency('appleframeworks', modules: ['Accelerate'], required: false)
+    if blas_dep.found()
+      message('Using Apple Accelerate framework (BLAS/LAPACK).')
+    endif
+  endif
+  
+  if not blas_dep.found()
+    foreach lib : ['openblas']
+      blas_dep = dependency(lib, required: false)
+      if not blas_dep.found()
+        blas_dep = fc.find_library(lib, required: false)
+      endif
+      if blas_dep.found()
+        message('Detected BLAS library: @0@'.format(lib))
+        break
+      endif
+    endforeach
+  endif
+
+  if not blas_dep.found()
+    warning('No BLAS library detected. Falling back to reference BLAS.')
+    blas_source = ref_blas_sources
+  endif
+
 else
-  message('No specific BLAS library detected. Falling back to reference BLAS.')
-  blas_source = join_paths(meson.current_source_dir(), 'extern/dblas.f')
+  error('Invalid BLAS option: @0@'.format(blas_option))
+endif
+
+# The license of the vendored BLAS routines must accompany them
+if blas_source.length() > 0
+  install_data(
+    'external/LICENSE',
+    install_dir: get_option('datadir') / 'licenses' / 'daskr',
+    rename: 'LICENSE-BLAS-LAPACK',
+  )
 endif
 
 # Sources
 daskr_source = files(
   'src/daskr_kinds.F90',
+  'src/blas_interfaces.f90',
   'src/daskr_banpre.f90',
   'src/daskr_ilupre.f90',
   'src/daskr_rbdpre.f90',
@@ -44,25 +104,51 @@ daskr_source = files(
   'src/daskr_new.f90',
   'src/linpack.f90',
   'src/dsparskit.f',
-  'src/blas_interfaces.f90',
 )
 
-daskr_lib = static_library(
-  meson.project_name(),
-  sources: [daskr_source, blas_source],
-  dependencies: [blas_dep]
-)
+blas_deps = []
+if blas_dep.found()
+  blas_deps += blas_dep
+endif
 
-# incdir = include_directories('c/include')
+# Library
+if get_option('build_shared')
+  daskr_lib = shared_library(
+    meson.project_name(),
+    sources: [daskr_source, blas_source],
+    dependencies: blas_deps,
+    version: meson.project_version(),
+    install: true,
+  )
+else
+  daskr_lib = static_library(
+    meson.project_name(),
+    sources: [daskr_source, blas_source],
+    dependencies: blas_deps,
+    install: true,
+  )
+endif
 
-# odrpack_dep = declare_dependency(
-#   include_directories: [incdir],
-#   link_with: [odrpack_lib]
-# )
+install_data('LICENSE', install_dir: get_option('datadir') / 'licenses' / 'daskr')
+
+# Fortran modules
+python_install = find_program('python3', 'python', required: false)
+if python_install.found()
+  meson.add_install_script(
+    python_install,
+    files('scripts/install_modules.py'),
+    daskr_lib.full_path() + '.p',
+    get_option('includedir') / 'daskr',
+  )
+else
+  warning('Python not found: the Fortran module files will not be installed.')
+endif
+
+daskr_dep = declare_dependency(link_with: [daskr_lib], dependencies: blas_deps)
 
 # Examples
 if get_option('build_examples')
-    subdir('example')
+  subdir('example')
 endif
 
 # Tests
