@@ -22,6 +22,10 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-20: task 1.4 done: `daskr_sparskit` replaces `dsparskit.f`; bitwise identical to the old
+  code on 20000 random matrices. Scaling is now done in place. The only I/O is `prtmt`, for
+  `jacout = 1` (to decide in 2.3). Open: `example_heatilu` with `jacout = 1` writes to `fort.N`
+  instead of `Heat_Test_Matrix.dat`, because `ipar(29)` is not the unit that it opens.
 - 2026-12-20: independent review of wave 0: corrections confirmed. Of 36 errors inserted on purpose,
   the tests missed 16: in `hmax`, constraint types other than 1, GMRES with `kmp < maxl`,
   non-negativity with Krylov, `tstop` near the start, and the line search. Cases for them are

@@ -103,7 +103,7 @@ daskr_source = files(
   'src/daux.f',
   'src/daskr.f',
   'src/daskr_new.f90',
-  'src/dsparskit.f',
+  'src/daskr_sparskit.f90',
 )
 
 all_sources = linpack_source + daskr_source + blas_source

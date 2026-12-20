@@ -280,7 +280,7 @@ contains
    !! format, and then performs an incomplete LU decomposition using either [[ilut]] or
    !! [[ilutp]] from SPARSKIT.
 
-      use dsparskit, only: amudia, dvperm, prtmt, roscal
+      use daskr_sparskit, only: amudia, dvperm, prtmt, roscal
 
       procedure(res_t) :: res
          !! User-defined residuals routine.
@@ -413,14 +413,12 @@ contains
          do i = 1, neq
             wk(i) = sqrtn/rewt(i)
          end do
-         call amudia(neq, 0, rwp(ljac), iwp(ljacj), iwp(ljaci), wk, rwp(ljac), &
-                     iwp(ljacj), iwp(ljaci))
+         call amudia(neq, rwp(ljac), iwp(ljacj), iwp(ljaci), wk)
       end if
 
       ! Normalize Jacobian rows, if desired.
       if (isrnorm == 1) then
-         call roscal(neq, 0, normtype, rwp(ljac), iwp(ljacj), iwp(ljaci), &
-                     rwp(lrownrms), rwp(ljac), iwp(ljacj), iwp(ljaci), ierr_pjac)
+         call roscal(neq, normtype, rwp(ljac), iwp(ljaci), rwp(lrownrms), ierr_pjac)
          if (ierr_pjac /= 0) return
       end if
 
@@ -444,7 +442,7 @@ contains
          title = 'DASPK Test Matrix '
          ifmt = 15
          call prtmt(neq, neq, rwp(ljac), iwp(ljacj), iwp(ljaci), savr, &
-                    'NN', title, 'SPARSKIT', 'RUA', ifmt, 3, iunit)
+                    title, 'SPARSKIT', 'RUA', ifmt, iunit)
          msg = 'DJACILU -- Jacobian Matrix written to file.'
          call xerrwd(msg, 80, 0, 0, 0, 0, 0, 0, 0.0, 0.0)
          ierr_pjac = 1
@@ -476,7 +474,7 @@ contains
    !! \(P\), given a vector \(b\), using the incomplete LU decomposition produced by
    !! [[pjac_ilupre]]. The solution is carried out by [[lusol]] from SPARSKIT.
 
-      use dsparskit, only: lusol, dvperm
+      use daskr_sparskit, only: lusol, dvperm
 
       integer, intent(in) :: neq
          !! Problem size.
@@ -561,7 +559,7 @@ contains
    !! and upper bandwidths are used to select the elements to be computed. The Jacobian is
    !! stored in compressed sparse row format.
 
-      use dsparskit, only: coocsr
+      use daskr_sparskit, only: coocsr
 
       integer, intent(in) :: neq
          !! Problem size.
@@ -698,7 +696,7 @@ contains
    !! This subroutine computes the incomplete LU decomposition of the Jacobian matrix and
    !! returns it in any given storage format.
 
-      use dsparskit, only: ilut, ilutp
+      use daskr_sparskit, only: ilut, ilutp
 
       integer, intent(in) :: neq
          !! Problem size.
@@ -706,7 +704,7 @@ contains
          !! Maximum number of nonzeros in Jacobian.
       real(dp), intent(in) :: jac(nnzmx)
          !! Nonzero Jacobian elements.
-      integer, intent(in) :: ja(nnzmx)
+      integer, intent(inout) :: ja(nnzmx)
          !! Column indices of nonzero Jacobian elements.
       integer, intent(in) :: ia(neq + 1)
          !! Pointers to beginning of each row in `jac` and `ja`.
@@ -798,7 +796,7 @@ contains
    subroutine jreord(neq, nnzmx, jac, ja, ia, awk, jwk, iwk, perm, qperm, levels, mask)
    !! This subroutine reorders the Jacobian matrix.
 
-      use dsparskit, only: atob, bfs, rversp, dperm
+      use daskr_sparskit, only: atob, bfs, rversp, dperm
 
       integer, intent(in) :: neq
          !! Problem size.
