@@ -34,3 +34,9 @@ notes.md
 *.exe
 *.out
 *.app
+
+build
+_build
+builddir
+.vscode
+.venv
