@@ -49,8 +49,8 @@ contains
          !! Dummy argument.
       real(dp), intent(in) :: h
          !! Step size.
-      real(dp), intent(inout) :: wt(neq) ! @todo: confusing notation: wt ?= ewt ?= whgt
-         !! Weights for error control.
+      real(dp), intent(inout) :: wt(neq)
+         !! Weights for error control (`ewt` in the driver, `wght` in Krylov routines).
       integer, intent(in) :: jstart ! @todo: ? convert to logical
          !! Flag indicating whether this is the first call to this routine.
          !! If `jstart = 0`, then this is the first call, otherwise it is not.
@@ -82,7 +82,7 @@ contains
          !! details. On the first Newton iteration with an updated preconditioner, `s =
          !! 100`. The value of `s` is preserved from call to call so that the rate
          !! estimate from a previous step can be applied to the current step.
-      real(dp), intent(in) :: uround ! @todo: ? remove
+      real(dp), intent(in) :: uround
          !! Unit roundoff.
       real(dp), intent(in) :: dum3
          !! Dummy argument.
@@ -121,20 +121,22 @@ contains
          !!  `1`: recoverable error inside non-linear solver.
          !! `-1`: unrecoverable error inside non-linear solver.
 
-      integer, parameter :: muldel = 1, maxit = 4
+      logical, parameter :: muldel = .true.
+      integer, parameter :: maxit = 4
       real(dp), parameter :: xrate = 0.25_dp
-      integer :: idum, ierj, iernew, iertyp, ires, j
+      integer :: ierj, iernew, ires, j
       real(dp) :: delnorm, pnorm, temp1, temp2, tolnew
 
       ! Verify that this is the correct subroutine.
-      iertyp = 0
-      if (ntype .ne. 0) then
-         iertyp = 1
-         goto 380
+      if (ntype /= 0) then
+         iernls = -1
+         idid = -15
+         jcalc = 1
+         return
       end if
 
       ! If this is the first step, perform initializations.
-      if (jstart .eq. 0) then
+      if (jstart == 0) then
          cjold = cj
          jcalc = -1
       end if
@@ -145,105 +147,125 @@ contains
       ! Decide whether new Jacobian is needed.
       temp1 = (one - xrate)/(one + xrate)
       temp2 = 1/temp1
-      if ((cj/cjold .lt. temp1) .or. (cj/cjold .gt. temp2)) jcalc = -1
-      if (cj .ne. cjlast) s = 1e2_dp
+      if ((cj/cjold < temp1) .or. (cj/cjold > temp2)) jcalc = -1
+      if (cj /= cjlast) s = 1e2_dp
 
-      ! Entry point for updating the Jacobian with current stepsize.
-   300 continue
+      ! Loop for updating the Jacobian with the current stepsize.
+      do
 
-      ! Initialize all error flags to zero.
-      ierj = 0
-      ires = 0
-      iernew = 0
+         ! Initialize all error flags to zero.
+         ierj = 0
+         ires = 0
+         iernew = 0
 
-      ! Predict the solution and derivative and compute the tolerance for the Newton
-      ! iteration.
-      y = phi(:, 1)
-      ydot = zero
-      do j = 2, kp1
-         y = y + phi(:, j)
-         ydot = ydot + gama(j)*phi(:, j)
-      end do
+         ! Predict the solution and derivative and compute the tolerance for the Newton
+         ! iteration.
+         y = phi(:, 1)
+         ydot = zero
+         do j = 2, kp1
+            y = y + phi(:, j)
+            ydot = ydot + gama(j)*phi(:, j)
+         end do
 
-      pnorm = ddwnrm(neq, y, wt, rpar, ipar)
-      tolnew = 100*uround*pnorm
+         pnorm = ddwnrm(neq, y, wt, rpar, ipar)
+         tolnew = 100*uround*pnorm
 
-      ! Call RES to initialize DELTA.
-      call res(t, y, ydot, cj, delta, ires, rpar, ipar)
-      iwm(iwloc_nre) = iwm(iwloc_nre) + 1
-      if (ires .lt. 0) goto 380
+         ! Call RES to initialize DELTA.
+         call res(t, y, ydot, cj, delta, ires, rpar, ipar)
+         iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+         if (ires < 0) then
+            call dnedd_failure(ires, ierj, idid, iernls, jcalc)
+            return
+         end if
 
-      ! If indicated, reevaluate the iteration matrix
-      ! J = dG/dY + CJ*dG/dYPRIME (where G(X,Y,YPRIME)=0).
-      ! Set JCALC to 0 as an indicator that this has been done.
-      if (jcalc .eq. -1) then
-         iwm(iwloc_nje) = iwm(iwloc_nje) + 1
-         jcalc = 0
-         call dmatd(neq, t, y, ydot, delta, cj, h, ierj, wt, e, rwm, iwm, res, ires, &
-                    uround, jac, rpar, ipar)
-         cjold = cj
-         s = 1e2_dp
-         if (ires .lt. 0) goto 380
-         if (ierj .ne. 0) goto 380
-      end if
+         ! If indicated, reevaluate the iteration matrix
+         ! J = dG/dY + CJ*dG/dYPRIME (where G(X,Y,YPRIME)=0).
+         ! Set JCALC to 0 as an indicator that this has been done.
+         if (jcalc == -1) then
+            iwm(iwloc_nje) = iwm(iwloc_nje) + 1
+            jcalc = 0
+            call dmatd(neq, t, y, ydot, delta, cj, h, ierj, wt, e, rwm, iwm, res, ires, &
+                       uround, jac, rpar, ipar)
+            cjold = cj
+            s = 1e2_dp
+            if (ires < 0 .or. ierj /= 0) then
+               call dnedd_failure(ires, ierj, idid, iernls, jcalc)
+               return
+            end if
+         end if
 
-      ! Call the nonlinear Newton solver.
-      temp1 = 2/(one + cj/cjold)
-      call dnsd(t, y, ydot, neq, res, dum1, wt, rpar, ipar, dum2, &
-                delta, e, rwm, iwm, cj, dum4, dum5, dum3, epscon, s, temp1, &
-                tolnew, muldel, maxit, ires, idum, iernew)
+         ! Call the nonlinear Newton solver.
+         temp1 = 2/(one + cj/cjold)
+         call dnsd(t, y, ydot, neq, res, wt, rpar, ipar, delta, e, rwm, iwm, cj, &
+                   epscon, s, temp1, tolnew, muldel, maxit, ires, iernew)
 
-      if (iernew .gt. 0 .and. jcalc .ne. 0) then
+         if (.not. (iernew > 0 .and. jcalc /= 0)) exit
+
          ! The Newton iteration had a recoverable failure with an old
          ! iteration matrix. Retry the step with a new iteration matrix.
          jcalc = -1
-         goto 300
-      end if
 
-      if (iernew .ne. 0) goto 380
+      end do
+
+      if (iernew /= 0) then
+         call dnedd_failure(ires, ierj, idid, iernls, jcalc)
+         return
+      end if
 
       ! The Newton iteration has converged. If nonnegativity of
       ! solution is required, set the solution nonnegative, if the
       ! perturbation to do it is small enough. If the change is too
       ! large, then consider the corrector iteration to have failed.
-      if (nonneg .eq. 0) goto 390
-      delta = min(y, zero)
-      delnorm = ddwnrm(neq, delta, wt, rpar, ipar)
-      if (delnorm .gt. epscon) goto 380
-      e = e - delta
-      goto 390
-
-      ! Exits from nonlinear solver.
-      ! No convergence with current iteration matrix, or singular iteration matrix.
-      ! Compute IERNLS and IDID accordingly.
-   380 continue
-      if (ires .le. -2 .or. iertyp .ne. 0) then
-         iernls = -1
-         if (ires .le. -2) idid = -11
-         if (iertyp .ne. 0) idid = -15
-      else
-         iernls = 1
-         if (ires .lt. 0) idid = -10
-         if (ierj .ne. 0) idid = -8
+      if (nonneg /= 0) then
+         delta = min(y, zero)
+         delnorm = ddwnrm(neq, delta, wt, rpar, ipar)
+         if (delnorm > epscon) then
+            call dnedd_failure(ires, ierj, idid, iernls, jcalc)
+            return
+         end if
+         e = e - delta
       end if
 
-   390 continue
       jcalc = 1
 
    end subroutine dnedd
 
+   pure subroutine dnedd_failure(ires, ierj, idid, iernls, jcalc)
+   !! Exit of [[dnedd]] without convergence, or with a singular iteration matrix: sets
+   !! `iernls` and `idid` accordingly, and marks the Jacobian as outdated.
+
+      integer, intent(in) :: ires
+         !! Error flag from `res`.
+      integer, intent(in) :: ierj
+         !! Error flag from the matrix factorization.
+      integer, intent(inout) :: idid
+         !! Completion flag.
+      integer, intent(out) :: iernls
+         !! Error flag for the nonlinear solver.
+      integer, intent(out) :: jcalc
+         !! Flag set to `1` (Jacobian outdated).
+
+      if (ires <= -2) then
+         iernls = -1
+         idid = -11
+      else
+         iernls = 1
+         if (ires < 0) idid = -10
+         if (ierj /= 0) idid = -8
+      end if
+      jcalc = 1
+
+   end subroutine dnedd_failure
+
    subroutine dnsd( &
-      t, y, ydot, neq, res, dum1, wt, rpar, ipar, &
-      dum2, delta, e, rwm, iwm, cj, dum3, dum4, dum5, epscon, &
-      s, confac, tolnew, muldel, maxit, ires, dum6, iernew)
+      t, y, ydot, neq, res, wt, rpar, ipar, &
+      delta, e, rwm, iwm, cj, epscon, &
+      s, confac, tolnew, muldel, maxit, ires, iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
    !!
    !! for the unknown \(y\). The method used is a modified Newton scheme.
-   !!
-   !! All arguments with "dum" in their names are dummy arguments which are not used in
-   !! this routine.
 
 
       real(dp), intent(in) :: t
@@ -256,16 +278,12 @@ contains
          !! Solution vector.
       procedure(res_t) :: res
          !! User-defined residuals routine.
-      procedure(psol_t) :: dum1
-         !! Dummy argument.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error criterion.
       real(dp), intent(inout) :: rpar(*)
          !! User real workspace.
       integer, intent(inout) :: ipar(*)
          !! User integer workspace.
-      real(dp), intent(in) :: dum2(neq)
-         !! Dummy argument.
       real(dp), intent(inout) :: delta(neq)
          !! Real work array.
       real(dp), intent(out) :: e(neq)
@@ -276,12 +294,6 @@ contains
          !! Integer workspace for the linear system solver.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: dum3
-         !! Dummy argument.
-      real(dp), intent(in) :: dum4
-         !! Dummy argument.
-      real(dp), intent(in) :: dum5
-         !! Dummy argument.
       real(dp), intent(in) :: epscon
          !! Tolerance for convergence of the Newton iteration.
       real(dp), intent(inout) :: s
@@ -292,16 +304,14 @@ contains
       real(dp), intent(in) :: tolnew
          !! Tolerance on the norm of the Newton correction in the alternative Newton
          !! convergence test.
-      integer, intent(in) :: muldel ! @todo: convert to logical
-         !! Flag indicating whether or not to multiply `delta` by `confac`.
+      logical, intent(in) :: muldel
+         !! Whether or not to multiply `delta` by `confac`.
       integer, intent(in) :: maxit
          !! Maximum number of Newton iterations allowed.
       integer, intent(inout) :: ires
          !! Error flag from `res`.
          !! If `ires == -1`, then `iernew = 1`.
          !! If `ires < -1`, then `iernew = -1`.
-      integer, intent(in) :: dum6
-         !! Dummy argument.
       integer, intent(out) :: iernew
          !! Error flag for the Newton iteration.
          !!  `0`: the Newton iteration converged.
@@ -323,9 +333,7 @@ contains
          iwm(iwloc_nni) = iwm(iwloc_nni) + 1
 
          ! If necessary, multiply residual by convergence factor.
-         if (muldel .eq. 1) then
-            delta = delta*confac
-         end if
+         if (muldel) delta = delta*confac
 
          ! Compute a new iterate (back-substitution).
          ! Store the correction in DELTA.
@@ -338,18 +346,18 @@ contains
 
          ! Test for convergence of the iteration.
          deltanorm = ddwnrm(neq, delta, wt, rpar, ipar)
-         if (m .eq. 0) then
+         if (m == 0) then
             oldnorm = deltanorm
-            if (deltanorm .le. tolnew) then
+            if (deltanorm <= tolnew) then
                converged = .true.
                exit
             end if
          else
             rate = (deltanorm/oldnorm)**(one/m)
-            if (rate .gt. 0.9_dp) exit
+            if (rate > 0.9_dp) exit
             s = rate/(1 - rate)
          end if
-         if (s*deltanorm .le. epscon) then
+         if (s*deltanorm <= epscon) then
             converged = .true.
             exit
          end if
@@ -357,20 +365,20 @@ contains
          ! The corrector has not yet converged.
          ! Update M and test whether the maximum number of iterations have been tried.
          m = m + 1
-         if (m .ge. maxit) exit
+         if (m >= maxit) exit
 
          ! Evaluate the residual, and go back to do another iteration.
          ires = 0
          call res(t, y, ydot, cj, delta, ires, rpar, ipar)
          iwm(iwloc_nre) = iwm(iwloc_nre) + 1
-         if (ires .lt. 0) exit
+         if (ires < 0) exit
 
       end do
 
       if (converged) then
          iernew = 0
       else
-         if (ires .le. -2) then
+         if (ires <= -2) then
             iernew = -1
          else
             iernew = 1
@@ -440,7 +448,7 @@ contains
          !! first Newton iteration with an updated preconditioner, `s = 100`. The value of
          !! `s` is preserved from call to call so that the rate estimate from a previous
          !! step can be applied to the current step.
-      real(dp), intent(in) :: uround ! @todo: ? remove
+      real(dp), intent(in) :: uround
          !! Unit roundoff (not used).
       real(dp), intent(in) :: epli ! @note: not the same as 'epslin'!
          !! Convergence test constant for the iterative solution of linear systems. See
@@ -479,17 +487,18 @@ contains
          !!  `1`: recoverable error inside non-linear solver.
          !! `-1`: unrecoverable error inside non-linear solver.
 
-      integer, parameter :: muldel = 0, maxit = 4
+      logical, parameter :: muldel = .false.
+      integer, parameter :: maxit = 4
       real(dp), parameter :: xrate = 0.25_dp
-
-      integer :: iernew, ierpj, iersl, iertyp, ires, j, liwp, lrwp
+      integer :: iernew, ierpj, iersl, ires, j, liwp, lrwp
       real(dp) :: deltanorm, epslin, temp1, temp2, tolnew
 
       ! Verify that this is the correct subroutine.
-      iertyp = 0
       if (ntype /= 1) then
-         iertyp = 1
-         goto 380
+         iernls = -1
+         idid = -15
+         jcalc = 1
+         return
       end if
 
       ! If this is the first step, perform initializations.
@@ -514,89 +523,115 @@ contains
          jcalc = 0
       end if
 
-      ! Looping point for updating preconditioner with current stepsize.
-   300 continue
+      ! Loop for updating the preconditioner with the current stepsize.
+      do
 
-      ! Initialize all error flags to zero.
-      ierpj = 0
-      ires = 0
-      iersl = 0
-      iernew = 0
+         ! Initialize all error flags to zero.
+         ierpj = 0
+         ires = 0
+         iersl = 0
+         iernew = 0
 
-      ! Predict the solution and derivative and compute the tolerance for the Newton
-      ! iteration.
-      y = phi(:, 1)
-      ydot = zero
-      do j = 2, kp1
-         y = y + phi(:, j)
-         ydot = ydot + gama(j)*phi(:, j)
-      end do
+         ! Predict the solution and derivative and compute the tolerance for the Newton
+         ! iteration.
+         y = phi(:, 1)
+         ydot = zero
+         do j = 2, kp1
+            y = y + phi(:, j)
+            ydot = ydot + gama(j)*phi(:, j)
+         end do
 
-      epslin = epli*epscon
-      tolnew = epslin
+         epslin = epli*epscon
+         tolnew = epslin
 
-      ! Call RES to initialize DELTA.
-      call res(t, y, ydot, cj, delta, ires, rpar, ipar)
-      iwm(iwloc_nre) = iwm(iwloc_nre) + 1
-      if (ires < 0) goto 380
+         ! Call RES to initialize DELTA.
+         call res(t, y, ydot, cj, delta, ires, rpar, ipar)
+         iwm(iwloc_nre) = iwm(iwloc_nre) + 1
+         if (ires < 0) then
+            call dnedk_failure(ires, ierpj, iersl, idid, iernls, jcalc)
+            return
+         end if
 
-      ! If indicated, update the preconditioner.
-      ! Set JCALC to 0 as an indicator that this has been done.
-      if (jcalc == -1) then
-         jcalc = 0
-         call jack(res, ires, neq, t, y, ydot, wt, delta, e, h, cj, rwm(lrwp), &
-                   iwm(liwp), ierpj, rpar, ipar)
-         iwm(iwloc_nje) = iwm(iwloc_nje) + 1
-         cjold = cj
-         s = 1e2_dp
-         if (ires < 0) goto 380
-         if (ierpj /= 0) goto 380
-      end if
+         ! If indicated, update the preconditioner.
+         ! Set JCALC to 0 as an indicator that this has been done.
+         if (jcalc == -1) then
+            jcalc = 0
+            call jack(res, ires, neq, t, y, ydot, wt, delta, e, h, cj, rwm(lrwp), &
+                      iwm(liwp), ierpj, rpar, ipar)
+            iwm(iwloc_nje) = iwm(iwloc_nje) + 1
+            cjold = cj
+            s = 1e2_dp
+            if (ires < 0 .or. ierpj /= 0) then
+               call dnedk_failure(ires, ierpj, iersl, idid, iernls, jcalc)
+               return
+            end if
+         end if
 
-      ! Call the nonlinear Newton solver.
-      call dnsk(t, y, ydot, neq, res, psol, wt, rpar, ipar, savr, &
-                delta, e, rwm, iwm, cj, sqrtn, rsqrtn, epslin, epscon, &
-                s, temp1, tolnew, muldel, maxit, ires, iersl, iernew)
+         ! Call the nonlinear Newton solver.
+         call dnsk(t, y, ydot, neq, res, psol, wt, rpar, ipar, savr, &
+                   delta, e, rwm, iwm, cj, sqrtn, rsqrtn, epslin, epscon, &
+                   s, temp1, tolnew, muldel, maxit, ires, iersl, iernew)
 
-      if (iernew > 0 .and. jcalc /= 0) then
+         if (.not. (iernew > 0 .and. jcalc /= 0)) exit
+
          ! The Newton iteration had a recoverable failure with an old
          ! preconditioner. Retry the step with a new preconditioner.
          jcalc = -1
-         goto 300
-      end if
 
-      if (iernew /= 0) goto 380
+      end do
+
+      if (iernew /= 0) then
+         call dnedk_failure(ires, ierpj, iersl, idid, iernls, jcalc)
+         return
+      end if
 
       ! The Newton iteration has converged. If nonnegativity of solution is required, set
       ! the solution nonnegative, if the perturbation to do it is small enough. If the
       ! change is too large, then consider the corrector iteration to have failed.
-      if (nonneg == 0) goto 390
-      delta = min(y, zero)
-      deltanorm = ddwnrm(neq, delta, wt, rpar, ipar)
-      if (deltanorm > epscon) goto 380
-      e = e - delta
-      goto 390
+      if (nonneg /= 0) then
+         delta = min(y, zero)
+         deltanorm = ddwnrm(neq, delta, wt, rpar, ipar)
+         if (deltanorm > epscon) then
+            call dnedk_failure(ires, ierpj, iersl, idid, iernls, jcalc)
+            return
+         end if
+         e = e - delta
+      end if
 
-      ! Exits from nonlinear solver.
-      ! No convergence with current preconditioner.
-      ! Compute IERNLS and IDID accordingly.
-   380 continue
-      if ((ires <= -2) .or. (iersl < 0) .or. (iertyp /= 0)) then
+      jcalc = 1
+
+   end subroutine dnedk
+
+   pure subroutine dnedk_failure(ires, ierpj, iersl, idid, iernls, jcalc)
+   !! Exit of [[dnedk]] without convergence, or with a failure of the preconditioner:
+   !! sets `iernls` and `idid` accordingly, and marks the preconditioner as outdated.
+
+      integer, intent(in) :: ires
+         !! Error flag from `res`.
+      integer, intent(in) :: ierpj
+         !! Error flag from the preconditioner setup.
+      integer, intent(in) :: iersl
+         !! Error flag from the linear solver.
+      integer, intent(inout) :: idid
+         !! Completion flag.
+      integer, intent(out) :: iernls
+         !! Error flag for the nonlinear solver.
+      integer, intent(out) :: jcalc
+         !! Flag set to `1` (preconditioner outdated).
+
+      if ((ires <= -2) .or. (iersl < 0)) then
          iernls = -1
          if (ires <= -2) idid = -11
          if (iersl < 0) idid = -13
-         if (iertyp /= 0) idid = -15
       else
          iernls = 1
          if (ires == -1) idid = -10
          if (ierpj /= 0) idid = -5
          if (iersl > 0) idid = -14
       end if
-
-   390 continue
       jcalc = 1
 
-   end subroutine dnedk
+   end subroutine dnedk_failure
 
    subroutine dnsk( &
       t, y, ydot, neq, res, psol, wt, rpar, ipar, &
@@ -621,8 +656,8 @@ contains
          !! User-defined residuals routine.
       procedure(psol_t) :: psol
          !! User-defined preconditioner routine.
-      real(dp), intent(inout) :: wt(neq) ! @todo: confusing notation: wt ?= ewt ?= whgt
-         !! Weights for error control.
+      real(dp), intent(inout) :: wt(neq)
+         !! Weights for error control (`ewt` in the driver, `wght` in Krylov routines).
       real(dp), intent(inout) :: rpar(*)
          !! User real workspace.
       integer, intent(inout) :: ipar(*)
@@ -657,8 +692,8 @@ contains
       real(dp), intent(in) :: tolnew
          !! Tolerance on the norm of the Newton correction in the alternative Newton
          !! convergence test.
-      integer, intent(in) :: muldel ! @todo: convert to logical
-         !! Flag indicating whether or not to multiply `delta` by `confac`.
+      logical, intent(in) :: muldel
+         !! Whether or not to multiply `delta` by `confac`.
       integer, intent(in) :: maxit
          !! Maximum number of Newton iterations allowed.
       integer, intent(inout) :: ires
@@ -687,9 +722,7 @@ contains
          iwm(iwloc_nni) = iwm(iwloc_nni) + 1
 
          ! If necessary, multiply residual by convergence factor.
-         if (muldel == 1) then
-            delta = delta*confac
-         end if
+         if (muldel) delta = delta*confac
 
          ! Save residual in SAVR.
          savr = delta

@@ -8,13 +8,12 @@ module daskr_initial
    use daskr_kinds, only: dp, zero, one
    use daskr_blas_interfaces, only: dcopy, dscal
    use daskr_problem, only: jac_t, jack_t, psol_t, res_t
-   use daskr_workspace, only: iwloc_kprint, iwloc_liwp, iwloc_lrwp, iwloc_lsoff, &
+   use daskr_workspace, only: iwloc_liwp, iwloc_lrwp, iwloc_lsoff, &
           iwloc_mxnh, iwloc_mxnit, iwloc_mxnj, iwloc_ncfn, iwloc_nje, iwloc_nni, &
           iwloc_nps, iwloc_nre
    use daskr_norms, only: dcnstr, ddwnrm
    use daskr_linear_solver, only: dmatd, dslvd
    use daskr_krylov, only: dslvk
-   use daskr_messages, only: xerrwd
    implicit none
    private
 
@@ -276,8 +275,11 @@ contains
          !! Dummy argument.
       real(dp), intent(in) :: h
          !! Scaling factor for this initial condition calculation.
-      real(dp), intent(in) :: tscale ! @todo: what is "t"?
-         !! Scale factor in `t`; used for stopping tests if nonzero.
+      real(dp), intent(in) :: tscale
+         !! Scale factor in `t`, used in the stopping tests if positive: the distance
+         !! `abs(tout - t)` from the initial to the first output point if all
+         !! variables are differential (index 0), and `0` otherwise. If positive, the
+         !! weighted norms are multiplied by `tscale*abs(cj)`.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error criterion.
       integer, intent(inout) :: dum2
@@ -304,7 +306,7 @@ contains
          !! Integer workspace for the linear system solver.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: uround ! @todo: used?
+      real(dp), intent(in) :: uround
          !! Unit roundoff.
       real(dp), intent(in) :: dum5
          !! Dummy argument.
@@ -349,7 +351,7 @@ contains
       call res(t, y, ydot, cj, delta, ires, rpar, ipar)
       iwm(iwloc_nre) = iwm(iwloc_nre) + 1
 
-      if (ires .lt. 0) then
+      if (ires < 0) then
          failed = .true.
       end if
 
@@ -368,7 +370,7 @@ contains
             nj = nj + 1
             iwm(iwloc_nje) = iwm(iwloc_nje) + 1
 
-            if ((ires .lt. 0) .or. (ierj .ne. 0)) then
+            if ((ires < 0) .or. (ierj /= 0)) then
                failed = .true.
                exit
             end if
@@ -378,14 +380,14 @@ contains
                        y0, ydot0, rwm, iwm, cj, tscale, epscon, ratemax, mxnit, stptol, &
                        icnflg, icnstr, iernew)
 
-            if ((iernew .eq. 1) .and. (nj .lt. mxnj)) then
+            if ((iernew == 1) .and. (nj < mxnj)) then
                ! MXNIT iterations were done, the convergence rate is < 1,
                ! and the number of Jacobian evaluations is less than MXNJ.
                ! Call RES, reevaluate the Jacobian, and try again.
                ires = 0
                call res(t, y, ydot, cj, delta, ires, rpar, ipar)
                iwm(iwloc_nre) = iwm(iwloc_nre) + 1
-               if (ires .lt. 0) then
+               if (ires < 0) then
                   failed = .true.
                   exit
                end if
@@ -401,11 +403,11 @@ contains
       ! Compute IERNLS accordingly.
       if (failed) then
          iernls = 2
-         if (ires .le. -2) iernls = -1
+         if (ires <= -2) iernls = -1
          return
       end if
 
-      if (iernew .ne. 0) then
+      if (iernew /= 0) then
          iernls = min(iernew, 2)
       end if
 
@@ -457,8 +459,11 @@ contains
          !! Integer workspace for the linear system solver.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: tscale ! @todo: what is "t"?
-         !! Scale factor in `t`; used for stopping tests if nonzero.
+      real(dp), intent(in) :: tscale
+         !! Scale factor in `t`, used in the stopping tests if positive: the distance
+         !! `abs(tout - t)` from the initial to the first output point if all
+         !! variables are differential (index 0), and `0` otherwise. If positive, the
+         !! weighted norms are multiplied by `tscale*abs(cj)`.
       real(dp), intent(in) :: epscon
          !! Tolerance for convergence of the Newton iteration.
       real(dp), intent(in) :: ratemax
@@ -481,11 +486,12 @@ contains
          !!  `3`: other recoverable error (`ires = -1` or linesearch failed).
          !! `-1`: unrecoverable error inside Newton iteration.
 
-      integer :: ires, iret, lsoff, m
+      integer :: ires, iret, m
       real(dp) :: deltanorm, fnorm, oldfnorm, rate, rlx
+      logical :: lsoff
 
       ! Initializations.
-      lsoff = iwm(iwloc_lsoff)
+      lsoff = iwm(iwloc_lsoff) == 1
       rate = one
       rlx = 0.4_dp
       iernew = 0
@@ -494,11 +500,11 @@ contains
       ! Compute a new step vector DELTA by back-substitution.
       call dslvd(neq, delta, rwm, iwm)
 
-      ! Get norm of DELTA. Return now if norm(DELTA) .le. EPCON.
+      ! Get norm of DELTA. Return now if norm(DELTA) <= EPCON.
       deltanorm = ddwnrm(neq, delta, wt, rpar, ipar)
       fnorm = deltanorm
-      if (tscale .gt. zero) fnorm = fnorm*tscale*abs(cj)
-      if (fnorm .le. epscon) return
+      if (tscale > zero) fnorm = fnorm*tscale*abs(cj)
+      if (fnorm <= epscon) return
 
       ! Newton iteration loop.
       m = 0
@@ -514,15 +520,30 @@ contains
          rate = fnorm/oldfnorm
 
          ! Check for error condition from linesearch.
-         if (iret .ne. 0) goto 390
+         if (iret /= 0) then
+            if (ires <= -2) then
+               iernew = -1
+            else
+               iernew = 3
+            end if
+            return
+         end if
 
          ! Test for convergence of the iteration, and return or loop.
-         if (fnorm .le. epscon) return
+         if (fnorm <= epscon) return
 
          ! The iteration has not yet converged. Update M.
-         ! Test whether the maximum number of iterations have been tried.
+         ! Test whether the maximum number of iterations have been tried. If so, set
+         ! IERNEW and return.
          m = m + 1
-         if (m .ge. maxit) goto 380
+         if (m >= maxit) then
+            if (rate <= ratemax) then
+               iernew = 1
+            else
+               iernew = 2
+            end if
+            return
+         end if
 
          ! Copy the residual to DELTA and its norm to DELNRM, and loop for another
          ! iteration.
@@ -530,23 +551,6 @@ contains
          deltanorm = fnorm
 
       end do
-
-      ! The maximum number of iterations was done. Set IERNEW and return.
-   380 continue
-      if (rate .le. ratemax) then
-         iernew = 1
-      else
-         iernew = 2
-      end if
-      return
-
-      ! Errors
-   390 continue
-      if (ires .le. -2) then
-         iernew = -1
-      else
-         iernew = 3
-      end if
 
    end subroutine dnsid
 
@@ -578,18 +582,19 @@ contains
          !! On entry, the current derivative vector. On return, the new derivative vector.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: tscale ! @todo: what is "t"?
-         !! Scale factor in `t`; used for stopping tests if nonzero.
+      real(dp), intent(in) :: tscale
+         !! Scale factor in `t`, used in the stopping tests if positive: the distance
+         !! `abs(tout - t)` from the initial to the first output point if all
+         !! variables are differential (index 0), and `0` otherwise. If positive, the
+         !! weighted norms are multiplied by `tscale*abs(cj)`.
       real(dp), intent(inout) :: p(neq)
          !! Approximate Newton step used in backtracking.
       real(dp), intent(inout) :: pnorm
          !! Weighted root mean square norm of `p`.
       real(dp), intent(inout) :: wt(neq)
          !! Scaling factors.
-      integer, intent(in) :: lsoff ! @todo: convert to logical
-         !! Flag showing whether the linesearch algorithm is to be invoked.
-         !! `0`: do the linesearch.
-         !! `1`: turn off linesearch.
+      logical, intent(in) :: lsoff
+         !! Flag showing whether the linesearch algorithm is turned off.
       real(dp), intent(in) :: stptol
          !! Tolerance used in calculating the minimum lambda (`rl`) value allowed.
       integer, intent(out) :: iret
@@ -633,25 +638,18 @@ contains
          !! User integer workspace.
 
       real(dp), parameter :: alpha = 1e-4_dp
-      integer :: ivar, kprint
+      integer :: ivar
       real(dp) :: f1norm, f1normp, fnormp, ratio, ratio1, rl, rlmin, slpi, tau
-      character(len=80) :: msg
 
-      kprint = iwm(iwloc_kprint)
       f1norm = (fnorm**2)/2
       ratio = one
-
-      if (kprint .ge. 2) then
-         msg = '------ IN ROUTINE DLINSD-- PNRM = (R1)'
-         call xerrwd(msg, 38, 901, 0, 0, 0, 0, 1, pnorm, zero)
-      end if
       tau = pnorm
       rl = one
 
       ! Check for violations of the constraints, if any are imposed.
       ! If any violations are found, the step vector P is rescaled, and the
       ! constraint check is repeated, until no violations are found.
-      if (icnflg .ne. 0) then
+      if (icnflg /= 0) then
          do
             call dyypnw(neq, y, ydot, cj, rl, p, icopt, idy, ynew, ydotnew)
             call dcnstr(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
@@ -660,11 +658,7 @@ contains
             ratio = ratio*ratio1
             p = p*ratio1
             pnorm = tau
-            if (kprint .ge. 2) then
-               msg = '------ CONSTRAINT VIOL., PNRM = (R1), INDEX = (I1)'
-               call xerrwd(msg, 50, 902, 0, 1, ivar, 0, 1, pnorm, zero)
-            end if
-            if (pnorm .le. stptol) then
+            if (pnorm <= stptol) then
                iret = 1
                return
             end if
@@ -673,10 +667,6 @@ contains
 
       slpi = -2*f1norm*ratio
       rlmin = stptol/pnorm
-      if ((lsoff .eq. 0) .and. (kprint .ge. 2)) then
-         msg = '------ MIN. LAMBDA = (R1)'
-         call xerrwd(msg, 25, 903, 0, 0, 0, 0, 1, rlmin, zero)
-      end if
 
       ! Begin iteration to find RL value satisfying alpha-condition.
       ! If RL becomes less than RLMIN, then terminate with IRET = 1.
@@ -685,46 +675,33 @@ contains
          call dfnrmd(neq, ynew, t, ydotnew, r, cj, tscale, wt, res, ires, &
                      fnormp, rwm, iwm, rpar, ipar)
          iwm(iwloc_nre) = iwm(iwloc_nre) + 1
-         if (ires .ne. 0) then
+         if (ires /= 0) then
             iret = 2
             return
          end if
 
-         if (lsoff .eq. 1) goto 150
-
-         f1normp = (fnormp**2)/2
-         if (kprint .ge. 2) then
-            msg = '------ LAMBDA = (R1)'
-            call xerrwd(msg, 20, 904, 0, 0, 0, 0, 1, rl, zero)
-            msg = '------ NORM(F1) = (R1),  NORM(F1NEW) = (R2)'
-            call xerrwd(msg, 43, 905, 0, 0, 0, 0, 2, f1norm, f1normp)
+         if (.not. lsoff) then
+            f1normp = (fnormp**2)/2
+            if (f1normp > f1norm + alpha*slpi*rl) then
+               ! Alpha-condition not satisfied. Perform backtrack to compute new RL
+               ! value. If no satisfactory YNEW,YDOTNEW can be found sufficiently
+               ! distinct from Y,YDOT, then return IRET = 1.
+               if (rl < rlmin) then
+                  iret = 1
+                  return
+               end if
+               rl = rl/2
+               cycle
+            end if
          end if
-
-         if (f1normp .gt. f1norm + alpha*slpi*rl) goto 200
 
          ! Alpha-condition is satisfied, or linesearch is turned off.
          ! Copy YNEW,YDOTNEW to Y,YDOT and return.
-   150   continue
          iret = 0
          y = ynew
          ydot = ydotnew
          fnorm = fnormp
-         if (kprint .ge. 1) then
-            msg = '------ LEAVING ROUTINE DLINSD, FNRM = (R1)'
-            call xerrwd(msg, 42, 906, 0, 0, 0, 0, 1, fnorm, zero)
-         end if
          return
-
-         ! Alpha-condition not satisfied. Perform backtrack to compute new RL
-         ! value. If no satisfactory YNEW,YDOTNEW can be found sufficiently
-         ! distinct from Y,YDOT, then return IRET = 1.
-   200   continue
-         if (rl .lt. rlmin) then
-            iret = 1
-            return
-         end if
-
-         rl = rl/2
 
       end do
 
@@ -754,8 +731,11 @@ contains
          !! Result vector.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: tscale ! @todo: what is "t?
-         !! Scale factor in `t`; used for stopping tests if nonzero.
+      real(dp), intent(in) :: tscale
+         !! Scale factor in `t`, used in the stopping tests if positive: the distance
+         !! `abs(tout - t)` from the initial to the first output point if all
+         !! variables are differential (index 0), and `0` otherwise. If positive, the
+         !! weighted norms are multiplied by `tscale*abs(cj)`.
       real(dp), intent(inout) :: wt(neq)
          !! Scaling factors.
       procedure(res_t) :: res
@@ -777,14 +757,14 @@ contains
       ! Call RES routine.
       ires = 0
       call res(t, y, ydot, cj, r, ires, rpar, ipar)
-      if (ires .lt. 0) return
+      if (ires < 0) return
 
       ! Apply inverse of Jacobian to vector R.
       call dslvd(neq, r, rwm, iwm)
 
       ! Calculate norm of R.
       rnorm = ddwnrm(neq, r, wt, rpar, ipar)
-      if (tscale .gt. zero) rnorm = rnorm*tscale*abs(cj)
+      if (tscale > zero) rnorm = rnorm*tscale*abs(cj)
 
    end subroutine dfnrmd
 
@@ -821,8 +801,11 @@ contains
          !! User-defined preconditioner routine.
       real(dp), intent(in) :: h
          !! Scaling factor for this initial condition calculation.
-      real(dp), intent(in) :: tscale ! @todo: what is "t"?
-         !! Scale factor in `t`; used for stopping tests if nonzero.
+      real(dp), intent(in) :: tscale
+         !! Scale factor in `t`, used in the stopping tests if positive: the distance
+         !! `abs(tout - t)` from the initial to the first output point if all
+         !! variables are differential (index 0), and `0` otherwise. If positive, the
+         !! weighted norms are multiplied by `tscale*abs(cj)`.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error criterion.
       integer, intent(inout) :: jskip
@@ -899,7 +882,7 @@ contains
       ires = 0
       call res(t, y, ydot, cj, delta, ires, rpar, ipar)
       iwm(iwloc_nre) = iwm(iwloc_nre) + 1
-      if (ires .lt. 0) failed = .true.
+      if (ires < 0) failed = .true.
 
       ! Preconditioner update loop
       if (.not. failed) then
@@ -912,13 +895,13 @@ contains
             iernew = 0
 
             ! If a Jacobian routine was supplied, call it.
-            if ((jflg .eq. 1) .and. (jskip .eq. 0)) then
+            if ((jflg == 1) .and. (jskip == 0)) then
                nj = nj + 1
                iwm(iwloc_nje) = iwm(iwloc_nje) + 1
                call jack(res, ires, neq, t, y, ydot, wt, delta, r, h, cj, &
                          rwm(lrwp), iwm(liwp), ierpj, rpar, ipar)
 
-               if ((ires .lt. 0) .or. (ierpj .ne. 0)) then
+               if ((ires < 0) .or. (ierpj /= 0)) then
                   failed = .true.
                   exit
                end if
@@ -932,7 +915,7 @@ contains
                        rsqrtn, &
                        epslin, epscon, ratemax, maxnit, stptol, icnflg, icnstr, iernew)
 
-            if ((iernew .eq. 1) .and. (nj .lt. maxnj) .and. (jflg .eq. 1)) then
+            if ((iernew == 1) .and. (nj < maxnj) .and. (jflg == 1)) then
                ! Up to MXNIT iterations were done, the convergence rate is < 1,
                ! a Jacobian routine is supplied, and the number of JACK calls is less than
                ! MXNJ. Copy the residual SAVR to DELTA, call JACK, and try again.
@@ -947,11 +930,11 @@ contains
 
       if (failed) then
          iernls = 2
-         if (ires .le. -2) iernls = -1
+         if (ires <= -2) iernls = -1
          return
       end if
 
-      if (iernew .ne. 0) then
+      if (iernew /= 0) then
          iernls = min(iernew, 2)
       end if
 
@@ -1010,8 +993,11 @@ contains
          !! Integer workspace for the linear system solver.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: tscale ! @todo: what is "t"?
-         !! Scale factor in `t`; used for stopping tests if nonzero.
+      real(dp), intent(in) :: tscale
+         !! Scale factor in `t`, used in the stopping tests if positive: the distance
+         !! `abs(tout - t)` from the initial to the first output point if all
+         !! variables are differential (index 0), and `0` otherwise. If positive, the
+         !! weighted norms are multiplied by `tscale*abs(cj)`.
       real(dp), intent(in) :: sqrtn
          !! Square root of `neq`.
       real(dp), intent(in) :: rsqrtn
@@ -1040,12 +1026,12 @@ contains
          !!  `3`: other recoverable error.
          !! `-1`: unrecoverable error inside Newton iteration.
 
-      integer :: ierr, iersl, ires, iret, liwp, lsoff, lrwp, m
+      integer :: ierr, iersl, ires, iret, liwp, lrwp, m
       real(dp) :: deltanorm, fnorm, fnorm0, oldfnorm, rate, rhok, rlx
-      logical :: iserror, ismaxit
+      logical :: iserror, ismaxit, lsoff
 
       ! Initializations.
-      lsoff = iwm(iwloc_lsoff)
+      lsoff = iwm(iwloc_lsoff) == 1
       lrwp = iwm(iwloc_lrwp)
       liwp = iwm(iwloc_liwp)
       rate = one
@@ -1060,13 +1046,13 @@ contains
                   sqrtn, rsqrtn, res, ires, psol, 1, ierr, fnorm, epslin, &
                   rwm(lrwp), iwm(liwp), pwk, rpar, ipar)
       iwm(iwloc_nps) = iwm(iwloc_nps) + 1
-      if (ierr .ne. 0) then
+      if (ierr /= 0) then
          iernew = 3
          return
       end if
 
-      ! Return now if residual norm is .le. EPSCON.
-      if (fnorm .le. epscon) return
+      ! Return now if residual norm is <= EPSCON.
+      if (fnorm <= epscon) return
 
       ! Newton iteration loop. M is the Newton iteration counter.
       fnorm0 = fnorm
@@ -1081,36 +1067,36 @@ contains
          call dslvk(neq, y, t, ydot, savr, delta, wt, rwm, iwm, &
                     res, ires, psol, iersl, cj, epslin, sqrtn, rsqrtn, rhok, &
                     rpar, ipar)
-         if ((ires .ne. 0) .or. (iersl .ne. 0)) then
+         if ((ires /= 0) .or. (iersl /= 0)) then
             iserror = .true.
             exit
          end if
 
          ! Get norm of DELTA. Return now if DELTA is zero.
          deltanorm = ddwnrm(neq, delta, wt, rpar, ipar)
-         if (deltanorm .eq. zero) exit
+         if (deltanorm == zero) exit
 
          ! Call linesearch routine for global strategy and set RATE.
          oldfnorm = fnorm
          call dlinsk(neq, y, t, ydot, savr, cj, tscale, delta, deltanorm, &
                      wt, sqrtn, rsqrtn, lsoff, stptol, iret, res, ires, psol, &
-                     rwm, iwm, rhok, fnorm, icopt, idy, rwm(lrwp), iwm(liwp), r, epslin, &
+                     iwm, fnorm, icopt, idy, rwm(lrwp), iwm(liwp), r, epslin, &
                      yic, ydotic, pwk, icnflg, icnstr, rlx, rpar, ipar)
          rate = fnorm/oldfnorm
 
          ! Check for error condition from linesearch.
-         if (iret .ne. 0) then
+         if (iret /= 0) then
             iserror = .true.
             exit
          end if
 
          ! Test for convergence of the iteration, and return or loop.
-         if (fnorm .le. epscon) exit
+         if (fnorm <= epscon) exit
 
          ! The iteration has not yet converged. Update M.
          ! Test whether the maximum number of iterations have been tried.
          m = m + 1
-         if (m .ge. maxit) then
+         if (m >= maxit) then
             ismaxit = .true.
             exit
          end if
@@ -1122,7 +1108,7 @@ contains
 
       ! The maximum number of iterations was done. Set IERNEW and return.
       if (ismaxit) then
-         if ((rate .le. ratemax) .or. (fnorm .le. fnorm0/10)) then
+         if ((rate <= ratemax) .or. (fnorm <= fnorm0/10)) then
             iernew = 1
          else
             iernew = 2
@@ -1131,12 +1117,12 @@ contains
 
       ! Errors
       if (iserror) then
-         if ((ires .le. -2) .or. (iersl .lt. 0)) then
+         if ((ires <= -2) .or. (iersl < 0)) then
             iernew = -1
          else
             iernew = 3
-            if ((ires .eq. 0) .and. (iersl .eq. 1) .and. (m .ge. 2) .and. &
-                (rate .lt. one)) then
+            if ((ires == 0) .and. (iersl == 1) .and. (m >= 2) .and. &
+                (rate < one)) then
                iernew = 1
             end if
          end if
@@ -1147,7 +1133,7 @@ contains
    subroutine dlinsk( &
       neq, y, t, ydot, savr, cj, tscale, p, pnorm, wght, &
       sqrtn, rsqrtn, lsoff, stptol, iret, res, ires, psol, &
-      rwm, iwm, rhok, fnorm, icopt, idy, rwp, iwp, r, epslin, ynew, ydotnew, &
+      iwm, fnorm, icopt, idy, rwp, iwp, r, epslin, ynew, ydotnew, &
       pwk, icnflg, icnstr, rlx, rpar, ipar)
    !! This routine uses a linesearch algorithm to calculate a new \( (y,\dot{y}) \) pair,
    !! denoted \( (y_{new},\dot{y}_{new}) \), such that:
@@ -1174,8 +1160,11 @@ contains
          !! New residual vector.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: tscale ! @todo: what is "t"?
-         !! Scale factor in `t`; used for stopping tests if nonzero.
+      real(dp), intent(in) :: tscale
+         !! Scale factor in `t`, used in the stopping tests if positive: the distance
+         !! `abs(tout - t)` from the initial to the first output point if all
+         !! variables are differential (index 0), and `0` otherwise. If positive, the
+         !! weighted norms are multiplied by `tscale*abs(cj)`.
       real(dp), intent(inout) :: p(neq)
          !! Approximate Newton step used in backtracking.
       real(dp), intent(inout) :: pnorm
@@ -1186,10 +1175,8 @@ contains
          !! Square root of `neq`.
       real(dp), intent(in) :: rsqrtn
          !! Reciprocal of square root of `neq`.
-      integer, intent(in) :: lsoff ! @todo: convert to logical
-         !! Flag showing whether the linesearch algorithm is to be invoked.
-         !! `0`: do the linesearch.
-         !! `1`: turn off linesearch.
+      logical, intent(in) :: lsoff
+         !! Flag showing whether the linesearch algorithm is turned off.
       real(dp), intent(in) :: stptol
          !! Tolerance used in calculating the minimum lambda (`rl`) value allowed.
       integer, intent(out) :: iret
@@ -1204,12 +1191,8 @@ contains
          !! Error flag from `res`.
       procedure(psol_t) :: psol
          !! User-defined preconditioner routine.
-      real(dp), intent(inout) :: rwm(*)
-         !! Real workspace for the linear system solver.
       integer, intent(inout) :: iwm(*)
          !! Integer workspace for the linear system solver.
-      real(dp), intent(in) :: rhok
-         !! Weighted norm of preconditioned Krylov residual (not used).
       real(dp), intent(inout) :: fnorm
          !! Value of \( \sqrt{2f} \) for the current \( (y,\dot{y}) \) on input and
          !! output.
@@ -1245,18 +1228,11 @@ contains
          !! User integer workspace.
 
       real(dp), parameter :: alpha = 1e-4_dp
-      integer :: ierr, ivar, kprint
+      integer :: ierr, ivar
       real(dp) :: f1norm, f1normp, fnormp, ratio, ratio1, rl, rlmin, slpi, tau
-      character(len=80) :: msg
 
-      kprint = iwm(iwloc_kprint)
       f1norm = (fnorm**2)/2
       ratio = one
-
-      if (kprint >= 2) then
-         msg = '------ IN ROUTINE DLINSK-- PNRM = (R1)'
-         call xerrwd(msg, 38, 921, 0, 0, 0, 0, 1, pnorm, zero)
-      end if
       tau = pnorm
       rl = one
 
@@ -1272,10 +1248,6 @@ contains
             ratio = ratio*ratio1
             p = p*ratio1
             pnorm = tau
-            if (kprint >= 2) then
-               msg = '------ CONSTRAINT VIOL., PNRM = (R1), INDEX = (I1)'
-               call xerrwd(msg, 50, 922, 0, 1, ivar, 0, 1, pnorm, zero)
-            end if
             if (pnorm <= stptol) then
                iret = 1
                return
@@ -1285,10 +1257,6 @@ contains
 
       slpi = -2*f1norm*ratio
       rlmin = stptol/pnorm
-      if ((lsoff == 0) .and. (kprint >= 2)) then
-         msg = '------ MIN. LAMBDA = (R1)'
-         call xerrwd(msg, 25, 923, 0, 0, 0, 0, 1, rlmin, zero)
-      end if
 
       ! Begin iteration to find RL value satisfying alpha-condition.
       ! Update YNEW and YDOTNEW, then compute norm of new scaled residual and
@@ -1305,41 +1273,29 @@ contains
             return
          end if
 
-         if (lsoff == 1) goto 150
-
-         f1normp = (fnormp**2)/2
-         if (kprint >= 2) then
-            msg = '------ LAMBDA = (R1)'
-            call xerrwd(msg, 20, 924, 0, 0, 0, 0, 1, rl, zero)
-            msg = '------ NORM(F1) = (R1),  NORM(F1NEW) = (R2)'
-            call xerrwd(msg, 43, 925, 0, 0, 0, 0, 2, f1norm, f1normp)
+         if (.not. lsoff) then
+            f1normp = (fnormp**2)/2
+            if (f1normp > f1norm + alpha*slpi*rl) then
+               ! Alpha-condition not satisfied. Perform backtrack to compute new RL
+               ! value. If RL is less than RLMIN, i.e. no satisfactory YNEW,YDOTNEW can
+               ! be found sufficiently distinct from Y,YDOT, then return IRET = 1.
+               if (rl < rlmin) then
+                  iret = 1
+                  return
+               end if
+               rl = rl/2
+               cycle
+            end if
          end if
-
-         if (f1normp > f1norm + alpha*slpi*rl) goto 200
 
          ! Alpha-condition is satisfied, or linesearch is turned off.
          ! Copy YNEW,YDOTNEW to Y,YPRIME and return.
-   150   continue
          iret = 0
          y = ynew
          ydot = ydotnew
          fnorm = fnormp
-         if (kprint >= 1) then
-            msg = '------ LEAVING ROUTINE DLINSK, FNRM = (R1)'
-            call xerrwd(msg, 42, 926, 0, 0, 0, 0, 1, fnorm, zero)
-         end if
          return
 
-         ! Alpha-condition not satisfied. Perform backtrack to compute new RL
-         ! value. If RL is less than RLMIN, i.e. no satisfactory YNEW,YDOTNEW can
-         ! be found sufficiently distinct from Y,YDOT, then return IRET = 1.
-   200   continue
-         if (rl < rlmin) then
-            iret = 1
-            return
-         end if
-
-         rl = rl/2
       end do
 
    end subroutine dlinsk
@@ -1371,8 +1327,11 @@ contains
          !! Result vector.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: tscale ! @todo: what is "t?
-         !! Scale factor in `t`; used for stopping tests if nonzero.
+      real(dp), intent(in) :: tscale
+         !! Scale factor in `t`, used in the stopping tests if positive: the distance
+         !! `abs(tout - t)` from the initial to the first output point if all
+         !! variables are differential (index 0), and `0` otherwise. If positive, the
+         !! weighted norms are multiplied by `tscale*abs(cj)`.
       real(dp), intent(inout) :: wght(neq)
          !! Scaling factors.
       real(dp), intent(in) :: sqrtn
@@ -1411,7 +1370,7 @@ contains
       if (irin == 0) then
          ires = 0
          call res(t, y, ydot, cj, savr, ires, rpar, ipar)
-         ! @todo: count missing here, or is it counted in the caller?
+         ! The call to `res` is counted by the caller ([[dlinsk]]).
          if (ires < 0) return
       end if
 
@@ -1422,7 +1381,7 @@ contains
       ierr = 0
       call psol(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, r, epslin, ierr, &
                 rpar, ipar)
-      ! @todo: count missing here, or is it counted in the caller?
+      ! The call to `psol` is counted by the caller ([[dnsik]] or [[dlinsk]]).
       call dscal(neq, sqrtn, wght, 1)
       if (ierr /= 0) return
 

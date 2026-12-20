@@ -234,7 +234,7 @@ contains
       integer, intent(inout) :: ipar(*)
          !! User integer workspace.
 
-      integer :: i, ierr, info, ip1, i2, k, ll, llp1, maxlm1, maxlp1
+      integer :: info, ierr, k, ll, maxlp1
       real(dp) :: c, dlnorm, prod, rho, rnorm, s, snormw, tem
 
       ierr = 0
@@ -253,7 +253,10 @@ contains
          call psol(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, r, epslin, ierr, &
                    rpar, ipar)
          npsol = 1
-         if (ierr /= 0) goto 300
+         if (ierr /= 0) then
+            iflag = psol_iflag(ierr)
+            return
+         end if
          v(:, 1) = r(1:neq)*wght
       else
          v(:, 1) = r(1:neq)
@@ -286,7 +289,10 @@ contains
                    res, ires, psol, v(1, ll + 1), wk, rwp, iwp, cj, epslin, &
                    ierr, nres, npsol, rpar, ipar)
          if (ires < 0) return
-         if (ierr /= 0) goto 300
+         if (ierr /= 0) then
+            iflag = psol_iflag(ierr)
+            return
+         end if
 
          ! Call routine DORTH to orthogonalize the new vector VNEW = V(:,LL+1).
          call dorth(v(1, ll + 1), v, hes, neq, ll, maxlp1, kmp, snormw)
@@ -294,7 +300,11 @@ contains
 
          ! Call routine DHEQR to update the factors of HES.
          call dheqr(hes, maxlp1, ll, q, info, ll)
-         if (info == ll) goto 120
+         if (info == ll) then
+            iflag = 2
+            z = zero
+            return
+         end if
 
          ! Update RHO, the estimate of the norm of the residual R - A*ZL.
          ! If KMP < MAXL, then the vectors V(:,1),...,V(:,LL+1) are not
@@ -305,21 +315,12 @@ contains
          if ((ll > kmp) .and. (kmp < maxl)) then
             if (ll == kmp + 1) then
                call dcopy(neq, v(1, 1), 1, dl, 1)
-               do i = 1, kmp
-                  ip1 = i + 1
-                  i2 = i*2
-                  s = q(i2)
-                  c = q(i2 - 1)
-                  do k = 1, neq
-                     dl(k) = s*dl(k) + c*v(k, ip1)
-                  end do
-               end do
+               call dl_rotate(neq, kmp, q, v, dl)
             end if
             s = q(2*ll)
             c = q(2*ll - 1)/snormw
-            llp1 = ll + 1
             do k = 1, neq
-               dl(k) = s*dl(k) + c*v(k, llp1)
+               dl(k) = s*dl(k) + c*v(k, ll + 1)
             end do
             dlnorm = dnrm2(neq, dl, 1)
             rho = rho*dlnorm
@@ -327,8 +328,12 @@ contains
 
          ! Test for convergence. If passed, compute approximation ZL.
          ! If failed and LL < MAXL, then continue iterating.
-         if (rho <= epslin) goto 200
-         if (ll == maxl) goto 100
+         if (rho <= epslin) then
+            call dspigm_zl(neq, lgmr, maxlp1, rnorm, hes, q, r, v, wght, z)
+            rhok = rho
+            return
+         end if
+         if (ll == maxl) exit
 
          ! Rescale so that the norm of V(1,LL+1) is one.
          tem = one/snormw
@@ -336,15 +341,14 @@ contains
 
       end do
 
-   100 continue
-      if (rho < rnorm) goto 150
+      ! The maximum number of iterations was done without meeting the tolerance. If the
+      ! residual norm was not reduced, return Z = 0.
+      if (.not. (rho < rnorm)) then
+         iflag = 2
+         z = zero
+         return
+      end if
 
-   120 continue
-      iflag = 2
-      z = zero
-      return
-
-   150 continue
       ! The tolerance was not met, but the residual norm was reduced.
       ! If performing restarting (IRST > 0) calculate the residual vector
       ! RL and store it in the DL array.  If the incomplete version is
@@ -355,16 +359,7 @@ contains
          if (kmp == maxl) then
             !  Calculate DL from the V(I)'s.
             call dcopy(neq, v(1, 1), 1, dl, 1)
-            maxlm1 = maxl - 1
-            do i = 1, maxlm1
-               ip1 = i + 1
-               i2 = i*2
-               s = q(i2)
-               c = q(i2 - 1)
-               do k = 1, neq
-                  dl(k) = s*dl(k) + c*v(k, ip1)
-               end do
-            end do
+            call dl_rotate(neq, maxl - 1, q, v, dl)
             s = q(2*maxl)
             c = q(2*maxl - 1)/snormw
             do k = 1, neq
@@ -378,12 +373,84 @@ contains
       end if
 
       ! Compute the approximation ZL to the solution.
-      ! Since the vector Z was used as work space, and the initial guess
-      ! of the Newton correction is zero, Z must be reset to zero.
-   200 continue
-      ll = lgmr
-      llp1 = ll + 1
-      r(1:llp1) = zero
+      call dspigm_zl(neq, lgmr, maxlp1, rnorm, hes, q, r, v, wght, z)
+      ! Load RHO into RHOK.
+      rhok = rho
+
+   end subroutine dspigm
+
+   pure function psol_iflag(ierr) result(iflag)
+   !! Value of the error flag `iflag` of [[dspigm]] for a nonzero error flag `ierr` of
+   !! `psol`: `-1` (unrecoverable error) if `ierr < 0`, and `3` (recoverable error: the
+   !! preconditioner is out of date) if `ierr > 0`.
+
+      integer, intent(in) :: ierr
+         !! Error flag from `psol`.
+      integer :: iflag
+
+      iflag = 0
+      if (ierr < 0) iflag = -1
+      if (ierr > 0) iflag = 3
+
+   end function psol_iflag
+
+   pure subroutine dl_rotate(neq, nrot, q, v, dl)
+   !! Applies the first `nrot` Givens rotations in `q` to `dl`, with the basis vectors
+   !! `v(:,2:nrot+1)`, as in the computation of the vector `dl` in [[dspigm]].
+
+      integer, intent(in) :: neq
+         !! Problem size.
+      integer, intent(in) :: nrot
+         !! Number of rotations.
+      real(dp), intent(in) :: q(*)
+         !! Coefficients of the Givens rotations.
+      real(dp), intent(in) :: v(neq, *)
+         !! Basis vectors.
+      real(dp), intent(inout) :: dl(*)
+         !! On entry, `v(:,1)`. On return, the rotated vector.
+
+      integer :: i, k
+      real(dp) :: c, s
+
+      do i = 1, nrot
+         s = q(2*i)
+         c = q(2*i - 1)
+         do k = 1, neq
+            dl(k) = s*dl(k) + c*v(k, i + 1)
+         end do
+      end do
+
+   end subroutine dl_rotate
+
+   pure subroutine dspigm_zl(neq, ll, maxlp1, rnorm, hes, q, r, v, wght, z)
+   !! Computes the approximation `z` to the solution of [[dspigm]] after `ll` iterations.
+   !! The vector `r` is used as workspace, and `z` is reset to zero first, because it was
+   !! used as workspace too.
+
+      integer, intent(in) :: neq
+         !! Problem size.
+      integer, intent(in) :: ll
+         !! Number of iterations performed.
+      integer, intent(in) :: maxlp1
+         !! Leading dimension of `hes`.
+      real(dp), intent(in) :: rnorm
+         !! Norm of the scaled right hand side.
+      real(dp), intent(in) :: hes(maxlp1, *)
+         !! QR factors of the Hessenberg matrix.
+      real(dp), intent(in) :: q(*)
+         !! Coefficients of the Givens rotations.
+      real(dp), intent(inout) :: r(*)
+         !! Workspace of length at least `max(neq, ll+1)`.
+      real(dp), intent(in) :: v(neq, *)
+         !! Orthogonal basis vectors.
+      real(dp), intent(in) :: wght(neq)
+         !! Scaling factors.
+      real(dp), intent(out) :: z(neq)
+         !! Approximation to the solution.
+
+      integer :: i
+
+      r(1:ll + 1) = zero
       r(1) = rnorm
       call dhels(hes, maxlp1, ll, q, r)
       z = zero
@@ -391,16 +458,8 @@ contains
          call daxpy(neq, r(i), v(1, i), 1, z, 1)
       end do
       z = z/wght
-      ! Load RHO into RHOK.
-      rhok = rho
-      return
 
-      ! This block handles error returns forced by routine PSOL.
-   300 continue
-      if (ierr < 0) iflag = -1
-      if (ierr > 0) iflag = 3
-
-   end subroutine dspigm
+   end subroutine dspigm_zl
 
    subroutine datv( &
       neq, y, t, ydot, savr, v, wght, ydottemp, res, &
@@ -545,12 +604,17 @@ contains
       ! Correct if relative correction exceeds 1000*(unit roundoff).
       ! Finally, correct SNORMW using the dot products involved.
       snormw = dnrm2(n, vnew, 1)
-      if (vnorm + snormw/1000 /= vnorm) return ! @todo: fix this comparison
+      ! The test is done in floating point: `vnorm + snormw/1000 == vnorm` holds if
+      ! `snormw` is smaller than about 1000 times the unit roundoff times `vnorm`, that
+      ! is, if the orthogonalization cancelled almost all of `vnew`. Otherwise, return.
+      if (vnorm + snormw/1000 /= vnorm) return
 
       sumdsq = zero
       do i = i0, ll
          tem = -ddot(n, v(1, i), 1, vnew, 1)
-         if (hes(i, ll) + tem/1000 == hes(i, ll)) cycle ! @todo: fix this comparison
+         ! Skip the correction if it is negligible: adding `tem/1000` to `hes(i,ll)` does
+         ! not change it in floating point.
+         if (hes(i, ll) + tem/1000 == hes(i, ll)) cycle
          hes(i, ll) = hes(i, ll) - tem
          call daxpy(n, tem, v(1, i), 1, vnew, 1)
          sumdsq = sumdsq + tem**2
@@ -590,8 +654,8 @@ contains
          !! `ijob >= 2`, means that the current decomposition of `a` will be updated by
          !! the addition of a row and a column.
 
-      integer :: i, iq, j, k, km1, kp1, nm1
-      real(dp) :: c, s, t, t1, t2
+      integer :: i, iq, j, k, km1, nm1
+      real(dp) :: c, s, t1, t2
 
       ! A new factorization is desired.
       if (ijob == 1) then
@@ -601,11 +665,9 @@ contains
          do k = 1, n
 
             km1 = k - 1
-            kp1 = k + 1
 
             ! Compute Kth column of R.
             ! First, multiply the Kth column of A by the previous K-1 Givens rotations.
-            if (km1 < 1) goto 20
             do j = 1, km1
                i = 2*(j - 1) + 1
                t1 = a(j, k)
@@ -617,28 +679,10 @@ contains
             end do
 
             ! Compute Givens components C and S.
-   20       continue
             iq = 2*km1 + 1
             t1 = a(k, k)
-            t2 = a(kp1, k)
-            if (t2 /= zero) goto 30
-            c = one
-            s = zero
-            goto 50
-
-   30       continue
-            if (abs(t2) < abs(t1)) goto 40
-            t = t1/t2
-            s = -one/sqrt(one + t*t)
-            c = -s*t
-            goto 50
-
-   40       continue
-            t = t2/t1
-            c = one/sqrt(one + t*t)
-            s = -c*t
-
-   50       continue
+            t2 = a(k + 1, k)
+            call givens(t1, t2, c, s)
             q(iq) = c
             q(iq + 1) = s
             a(k, k) = c*t1 - s*t2
@@ -668,24 +712,7 @@ contains
          info = 0
          t1 = a(n, n)
          t2 = a(n + 1, n)
-         if (t2 /= zero) goto 110
-         c = one
-         s = zero
-         goto 130
-
-   110   continue
-         if (abs(t2) < abs(t1)) goto 120
-         t = t1/t2
-         s = -one/sqrt(one + t*t)
-         c = -s*t
-         goto 130
-
-   120   continue
-         t = t2/t1
-         c = one/sqrt(one + t*t)
-         s = -c*t
-
-   130   continue
+         call givens(t1, t2, c, s)
          iq = 2*n - 1
          q(iq) = c
          q(iq + 1) = s
@@ -695,6 +722,38 @@ contains
       end if
 
    end subroutine dheqr
+
+   pure subroutine givens(t1, t2, c, s)
+   !! Computes the components `c` and `s` of the Givens rotation that zeroes `t2`, as used
+   !! in [[dheqr]].
+
+      real(dp), intent(in) :: t1
+         !! First component of the vector.
+      real(dp), intent(in) :: t2
+         !! Second component of the vector (to be zeroed).
+      real(dp), intent(out) :: c
+         !! Cosine of the rotation.
+      real(dp), intent(out) :: s
+         !! Sine of the rotation.
+
+      real(dp) :: t
+
+      if (t2 /= zero) then
+         if (abs(t2) < abs(t1)) then
+            t = t2/t1
+            c = one/sqrt(one + t*t)
+            s = -c*t
+         else
+            t = t1/t2
+            s = -one/sqrt(one + t*t)
+            c = -s*t
+         end if
+      else
+         c = one
+         s = zero
+      end if
+
+   end subroutine givens
 
    pure subroutine dhels(a, lda, n, q, b)
    !! This routine solves the least squares problem:

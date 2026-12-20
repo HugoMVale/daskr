@@ -27,7 +27,6 @@ contains
    !! Here \(J\) is computed by the user-supplied routine `jac` if `mtype` is 1 or 4, or
    !! by numerical difference quotients if `mtype` is 2 or 5.
 
-
       integer, intent(in) :: neq
          !! Problem size.
       real(dp), intent(in) :: t
@@ -45,7 +44,7 @@ contains
       integer, intent(out) :: ierr
          !! Error flag returned by [[dgefa]] and [[dgbfa]].
          !!     `0`: matrix is not singular.
-         !! `k > 0`: matrix is singular.
+         !! `k > 0`: matrix is singular, or `mtype` has an unexpected value (`k = 1`).
       real(dp), intent(inout) :: ewt(neq)
          !! Vector of error weights for computing norms.
       real(dp), intent(inout) :: e(neq)
@@ -59,7 +58,7 @@ contains
          !! User-defined residuals routine.
       integer, intent(inout) :: ires
          !! Error flag from `res`.
-      real(dp), intent(in) :: uround ! @todo: remove this
+      real(dp), intent(in) :: uround
          !! Unit roundoff error.
       procedure(jac_t) :: jac
          !! User-defined Jacobian routine.
@@ -101,7 +100,7 @@ contains
             ydot(i) = ydot(i) + cj*del
             call res(t, y, ydot, cj, e, ires, rpar, ipar)
             iwm(iwloc_nre) = iwm(iwloc_nre) + 1
-            if (ires .lt. 0) return
+            if (ires < 0) return
             delinv = 1/del
             do l = 1, neq
                rwm(nrow + l) = (e(l) - delta(l))*delinv
@@ -110,10 +109,6 @@ contains
             y(i) = ysave
             ydot(i) = ypsave
          end do
-
-      case (3)
-         ! dummy section for mtype=3.
-         error stop "error: mtype=3 not implemented"
 
       case (4)
          ! Banded user-supplied matrix.
@@ -148,7 +143,7 @@ contains
             end do
             call res(t, y, ydot, cj, e, ires, rpar, ipar)
             iwm(iwloc_nre) = iwm(iwloc_nre) + 1
-            if (ires .lt. 0) return
+            if (ires < 0) return
             do n = j, neq, mband
                k = (n - j)/mband + 1
                y(n) = rwm(isave + k)
@@ -167,7 +162,9 @@ contains
          end do
 
       case default
-         error stop "error: unexpected value for mtype"
+         ! Not possible with the checks of the driver. Treated as a failure.
+         ierr = 1
+         return
 
       end select
 
@@ -206,15 +203,13 @@ contains
       case (1, 2)
          ! dense matrix.
          call dgesl(rwm, neq, neq, iwm(lipvt), delta, 0)
-      case (3)
-         ! dummy section for mtype=3.
-         error stop "error: mtype=3 not implemented"
       case (4, 5)
          ! banded matrix.
          meband = 2*iwm(iwloc_ml) + iwm(iwloc_mu) + 1
          call dgbsl(rwm, meband, neq, iwm(iwloc_ml), iwm(iwloc_mu), iwm(lipvt), delta, 0)
       case default
-         error stop "error: unexpected value for mtype"
+         ! Not possible with the checks of the driver: nothing to do.
+         continue
       end select
 
    end subroutine dslvd
