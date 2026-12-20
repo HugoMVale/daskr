@@ -35,6 +35,9 @@ meson compile -C builddir
 meson test -C builddir
 ```
 
+`scripts/check.sh` does this for three configurations at the same time (gfortran debug with strict
+comparison, gfortran release, flang debug). Run it before reporting a task as finished.
+
 With fpm, `fpm @test` runs the tests with the required flags (see `fpm.rsp`).
 
 - Run slow commands that do not depend on each other at the same time, in separate build

@@ -22,6 +22,11 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-20: reference tests done (63 cases; `scripts/check.sh` takes less than a minute), and all
+  known errors corrected, except those assigned to later waves. To add a case: edit
+  `test/reference_cases.f90`, then run `scripts/make_reference.sh`. Strict comparison also passes
+  with flang and the reference BLAS, but not with OpenBLAS. Not reproducible, so not tested:
+  continuation after `idid = -2`. All checks pass, also valgrind and fpm. Review in progress.
 - 2026-12-20: plan approved by the maintainer, including the draft of the API and the removal of
   the legacy interface at the end. Still open: LAPACK instead of LINPACK (6.2).
 - 2026-12-20: audit of the Krylov path done; no errors in the logic. For wave 3: in `ddasic` with
@@ -44,19 +49,19 @@ Newest first. One entry per finished task, with what the next session needs to k
 
 | Where | Error | Status |
 |-------|-------|--------|
-| `dnedd` (`src/daskr_new.f90`) | With non-negativity constraints (`info(10)=2, 3`), a converged step falls through to the failure exit; the original has `GO TO 390`. The integration fails at the first step. | open |
-| `dnsid`, `dlinsd`, `ddasid`, `ddasik` | `icnstr` is input, but declared `intent(out)`. | open |
-| `ddstp`, `dnedd`, `dnsd`, `dmatd` | Arguments that keep their value between calls, or on some paths, are declared `intent(out)`: `alpha`, `beta`, `gama`, `sigma`, `cjold`, `hold`, `s`, `jcalc` (`ddstp`); `idid`, `cjold`, `s`, `jcalc` (`dnedd`); `ires` (`dnsd`, `dmatd`). It works with gfortran, but is undefined behavior. | open |
-| `dnedk`, `dnsk`, `dlinsk`, `dnsik`, `dspigm`, `dheqr` | As above: `idid`, `cjold`, `s`, `jcalc` (`dnedk`); `s` (`dnsk`); `icnstr` (`dnsik`, `dlinsk`); `savr`, `ires` (`dlinsk`); `ires`, `q` (`dspigm`); `q` (`dheqr`). | open |
-| `dspigm` | `r` is declared `r(neq)`, but `neq + 1` elements are used if `maxl = neq`. The space exists; visible only with bounds checking. | open |
-| `rwloc_cj`, `rwloc_cjold` | Values 1 and 2 instead of 5 and 6. Not used yet. | open |
-| `setup_rbgpre` (`src/daskr_rbgpre.f90`) | `i0 = i0 + mp` is inside the loop over the algebraic variables, instead of after it: the ID array (`lid > 0`) is wrong, unless `ns - nsd = 1`. | open |
-| `setup_rbgpre` | A second call fails, because the module arrays are already allocated. | open |
-| `psol_ilupre`, `jreord` (`src/daskr_ilupre.f90`) | Arguments that are written are declared `intent(in)`: `wk`; `jac`, `ja`, `ia`. | open |
-| `dgbfa`, `dgbsl` (`src/linpack.f90`) | Subscript out of bounds (zero-length access) if `ml = 0`; visible only with bounds checking. | open |
+| `dnedd` (`src/daskr_new.f90`) | With non-negativity constraints (`info(10)=2, 3`), a converged step falls through to the failure exit; the original has `GO TO 390`. The integration fails at the first step. | fixed |
+| `dnsid`, `dlinsd`, `ddasid`, `ddasik` | `icnstr` is input, but declared `intent(out)`. | fixed |
+| `ddstp`, `dnedd`, `dnsd`, `dmatd` | Arguments that keep their value between calls, or on some paths, are declared `intent(out)`: `alpha`, `beta`, `gama`, `sigma`, `cjold`, `hold`, `s`, `jcalc` (`ddstp`); `idid`, `cjold`, `s`, `jcalc` (`dnedd`); `ires` (`dnsd`, `dmatd`). It works with gfortran, but is undefined behavior. | fixed |
+| `dnedk`, `dnsk`, `dlinsk`, `dnsik`, `dspigm`, `dheqr` | As above: `idid`, `cjold`, `s`, `jcalc` (`dnedk`); `s` (`dnsk`); `icnstr` (`dnsik`, `dlinsk`); `savr`, `ires` (`dlinsk`); `ires`, `q` (`dspigm`); `q` (`dheqr`). | fixed |
+| `dspigm` | `r` is declared `r(neq)`, but `neq + 1` elements are used if `maxl = neq`. The space exists; visible only with bounds checking. | fixed |
+| `rwloc_cj`, `rwloc_cjold` | Values 1 and 2 instead of 5 and 6. Not used yet. | fixed |
+| `setup_rbgpre` (`src/daskr_rbgpre.f90`) | `i0 = i0 + mp` is inside the loop over the algebraic variables, instead of after it: the ID array (`lid > 0`) is wrong, unless `ns - nsd = 1`. | fixed |
+| `setup_rbgpre` | A second call fails, because the module arrays are already allocated. | fixed |
+| `psol_ilupre`, `jreord` (`src/daskr_ilupre.f90`) | Arguments that are written are declared `intent(in)`: `wk`; `jac`, `ja`, `ia`. | fixed |
+| `dgbfa`, `dgbsl` (`src/linpack.f90`) | Subscript out of bounds (zero-length access) if `ml = 0`; visible only with bounds checking. | fixed |
 | `daskr_rbdpre`, `daskr_rbgpre` | Module variables hold the mesh: one configuration at a time, not thread-safe. | wave 4 |
 | `daskr`, `droots` | `save` variables carry state between calls: two interleaved integrations corrupt each other. | wave 1 |
-| `example_web` | Output paths are relative to the root of the repository; it fails elsewhere. | open |
+| `example_web` | Output paths are relative to the root of the repository; it fails elsewhere. | fixed |
 
 ## Starting point
 
