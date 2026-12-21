@@ -5,19 +5,19 @@ module daskr_initial
    use daskr_blas_interfaces, only: dcopy
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
-   use daskr_norms, only: dcnstr, ddwnrm
+   use daskr_norms, only: check_constraints, ddwnrm
    use daskr_linear_solver, only: linear_solver
    implicit none
    private
 
-   public :: ddasic, dyypnw, ddasin, dnsin, dlinsin, dfnrmin
+   public :: ic_solve, ic_update, ic_iterate, ic_newton, ic_line_search, ic_residual_norm
 
 contains
 
-   impure subroutine ddasic(x, y, ydot, neq, icopt, id, problem, stats, solver, h, &
-                            tscale, wt, nic, idid, phi, savr, delta, e, yic, ypic, pwk, &
-                            mxnit, mxnj, mxnh, lsoff, uround, epli, epconi, stptol, &
-                            icnflg, icnstr)
+   impure subroutine ic_solve(x, y, ydot, neq, icopt, id, problem, stats, solver, h, &
+                              tscale, wt, nic, idid, phi, savr, delta, e, yic, ypic, &
+                              pwk, mxnit, mxnj, mxnh, lsoff, uround, epli, epconi, &
+                              stptol, icnflg, icnstr)
    !! This is a driver routine to compute consistent initial values for `y` and `ydot`.
    !! There are two different options. Denoting the differential variables in `y` by
    !! \(y_d\), and the
@@ -29,8 +29,10 @@ contains
    !! In either case, initial values for the given components are input, and initial
    !! guesses for the unknown components must also be provided as input.
    !!
-   !! [[ddasin]] solves the resulting nonlinear system, with a direct or a Krylov linear
-   !! solver (`solver%iterative`).
+   !! [[ic_iterate]] solves the resulting nonlinear system, with a direct or a Krylov
+   !! linear solver (`solver%iterative`).
+   !!
+   !! In DASKR: `DDASIC`.
 
 
       real(dp), intent(inout) :: x
@@ -136,9 +138,9 @@ contains
       ! YDOT.
       do
 
-         call ddasin(x, y, ydot, neq, icopt, id, problem, stats, solver, h, tscale, wt, &
-                     jskip, savr, delta, e, yic, ypic, pwk, mxnit, mxnj, lsoff, cj, &
-                     uround, epli, epconi, ratemx, stptol, icnflg, icnstr, iernls)
+         call ic_iterate(x, y, ydot, neq, icopt, id, problem, stats, solver, h, tscale, &
+                         wt, jskip, savr, delta, e, yic, ypic, pwk, mxnit, mxnj, lsoff, &
+                         cj, uround, epli, epconi, ratemx, stptol, icnflg, icnstr, iernls)
 
          if (iernls == 0) return
 
@@ -170,12 +172,14 @@ contains
 
       end do
 
-   end subroutine ddasic
+   end subroutine ic_solve
 
-   pure subroutine dyypnw(neq, y, ydot, cj, rl, p, icopt, id, ynew, ydotnew)
+   pure subroutine ic_update(neq, y, ydot, cj, rl, p, icopt, id, ynew, ydotnew)
    !! This routine calculates the new `(y, ydot)` pair needed in the linesearch algorithm
-   !! based on the current lambda value. It is called by [[dlinsin]]. Based
+   !! based on the current lambda value. It is called by [[ic_line_search]]. Based
    !! on the `icopt` and `id` values, the corresponding entry in `y` or `ydot` is updated.
+   !!
+   !! In DASKR: `DYYPNW`.
 
 
       integer, intent(in) :: neq
@@ -219,12 +223,12 @@ contains
          end do
       end if
 
-   end subroutine dyypnw
+   end subroutine ic_update
 
-   impure subroutine ddasin(t, y, ydot, neq, icopt, idy, problem, stats, solver, h, &
-                            tscale, wt, jskip, savr, delta, r, y0, ydot0, pwk, mxnit, &
-                            mxnj, lsoff, cj, uround, epli, epscon, ratemax, stptol, &
-                            icnflg, icnstr, iernls)
+   impure subroutine ic_iterate(t, y, ydot, neq, icopt, idy, problem, stats, solver, h, &
+                                tscale, wt, jskip, savr, delta, r, y0, ydot0, pwk, &
+                                mxnit, mxnj, lsoff, cj, uround, epli, epscon, ratemax, &
+                                stptol, icnflg, icnstr, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
@@ -237,10 +241,12 @@ contains
    !! - a direct method sets up the iteration matrix in every pass of the loop (`jskip` is
    !!   not used), and evaluates the residual again before a new matrix; a Krylov method
    !!   calls the preconditioner setup only if `solver%has_setup` is `.true.` and `jskip`
-   !!   is `0`, and reuses the residual that [[dnsin]] saved in `savr`;
+   !!   is `0`, and reuses the residual that [[ic_newton]] saved in `savr`;
    !! - the tolerance `epli*epscon` of the linear solver is used by a Krylov method only.
    !!
    !! The work arrays `savr` and `pwk` are used by a Krylov method only.
+   !!
+   !! In DASKR: `DDASIN`.
 
 
       real(dp), intent(in) :: t
@@ -363,9 +369,9 @@ contains
             jskip = 0
 
             ! Call the nonlinear Newton solver.
-            call dnsin(t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, savr, &
-                       delta, r, y0, ydot0, pwk, lsoff, cj, tscale, epslin, epscon, &
-                       ratemax, mxnit, stptol, icnflg, icnstr, iernew)
+            call ic_newton(t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, &
+                           savr, delta, r, y0, ydot0, pwk, lsoff, cj, tscale, epslin, &
+                           epscon, ratemax, mxnit, stptol, icnflg, icnstr, iernew)
 
             if ((iernew == 1) .and. (nj < mxnj) .and. solver%has_setup) then
                ! MXNIT iterations were done, the convergence rate is < 1, and the number
@@ -404,11 +410,12 @@ contains
          iernls = min(iernew, 2)
       end if
 
-   end subroutine ddasin
+   end subroutine ic_iterate
 
-   impure subroutine dnsin(t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, &
-                           savr, delta, r, yic, ydotic, pwk, lsoff, cj, tscale, epslin, &
-                           epscon, ratemax, maxit, stptol, icnflg, icnstr, iernew)
+   impure subroutine ic_newton(t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, &
+                               savr, delta, r, yic, ydotic, pwk, lsoff, cj, tscale, &
+                               epslin, epscon, ratemax, maxit, stptol, icnflg, icnstr, &
+                               iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !! $$ G(t, y, \dot{y}) = 0 $$
@@ -427,6 +434,8 @@ contains
    !!   solution after two good iterations as recoverable (`iernew = 1`), and accepts
    !!   `fnorm <= 0.1*fnorm0` as convergence for `iernew = 1` if the maximum number of
    !!   iterations is reached.
+   !!
+   !! In DASKR: `DNSIN`.
 
 
       real(dp), intent(in) :: t
@@ -505,8 +514,8 @@ contains
       if (solver%iterative) then
          ! Save residual in SAVR. Compute norm of (P-inverse)*(residual).
          savr = delta
-         call dfnrmin(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, problem, ires, &
-                      1, ierr, fnorm, epslin, pwk)
+         call ic_residual_norm(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, &
+                               problem, ires, 1, ierr, fnorm, epslin, pwk)
          stats%nps = stats%nps + 1
          if (ierr /= 0) then
             iernew = 3
@@ -549,9 +558,9 @@ contains
 
          ! Call linesearch routine for global strategy and set RATE.
          oldfnorm = fnorm
-         call dlinsin(neq, y, t, ydot, savr, cj, tscale, delta, deltanorm, wt, solver, &
-                      lsoff, stptol, iret, problem, stats, ires, fnorm, icopt, idy, r, &
-                      epslin, yic, ydotic, pwk, icnflg, icnstr, rlx)
+         call ic_line_search(neq, y, t, ydot, savr, cj, tscale, delta, deltanorm, wt, &
+                             solver, lsoff, stptol, iret, problem, stats, ires, fnorm, &
+                             icopt, idy, r, epslin, yic, ydotic, pwk, icnflg, icnstr, rlx)
          rate = fnorm/oldfnorm
 
          ! Check for error condition from linesearch.
@@ -607,11 +616,12 @@ contains
          end if
       end if
 
-   end subroutine dnsin
+   end subroutine ic_newton
 
-   impure subroutine dlinsin(neq, y, t, ydot, savr, cj, tscale, p, pnorm, wt, solver, &
-                             lsoff, stptol, iret, problem, stats, ires, fnorm, icopt, &
-                             idy, r, epslin, ynew, ydotnew, pwk, icnflg, icnstr, rlx)
+   impure subroutine ic_line_search(neq, y, t, ydot, savr, cj, tscale, p, pnorm, wt, &
+                                    solver, lsoff, stptol, iret, problem, stats, ires, &
+                                    fnorm, icopt, idy, r, epslin, ynew, ydotnew, pwk, &
+                                    icnflg, icnstr, rlx)
    !! This routine uses a linesearch algorithm to calculate a new \( (y,\dot{y}) \) pair,
    !! denoted \( (y_{new},\dot{y}_{new}) \), such that:
    !!
@@ -626,6 +636,8 @@ contains
    !! preconditioner. It is the one routine for the direct and the Krylov linear solvers
    !! (formerly `dlinsd` and `dlinsk`). The Krylov method counts the preconditioner
    !! solves (`nps`), and `savr` is used by it only.
+   !!
+   !! In DASKR: `DLINSIN`.
 
 
       integer, intent(in) :: neq
@@ -705,8 +717,8 @@ contains
       ! constraint check is repeated, until no violations are found.
       if (icnflg /= 0) then
          do
-            call dyypnw(neq, y, ydot, cj, rl, p, icopt, idy, ynew, ydotnew)
-            call dcnstr(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
+            call ic_update(neq, y, ydot, cj, rl, p, icopt, idy, ynew, ydotnew)
+            call check_constraints(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
             if (iret /= 1) exit
             ratio1 = tau/pnorm
             ratio = ratio*ratio1
@@ -728,9 +740,9 @@ contains
       ! YNEW,YDOTNEW can be found sufficiently distinct from Y,YDOT, then terminate
       ! with IRET = 1.
       do
-         call dyypnw(neq, y, ydot, cj, rl, p, icopt, idy, ynew, ydotnew)
-         call dfnrmin(neq, ynew, t, ydotnew, savr, r, cj, tscale, wt, solver, problem, &
-                      ires, 0, ierr, fnormp, epslin, pwk)
+         call ic_update(neq, y, ydot, cj, rl, p, icopt, idy, ynew, ydotnew)
+         call ic_residual_norm(neq, ynew, t, ydotnew, savr, r, cj, tscale, wt, solver, &
+                               problem, ires, 0, ierr, fnormp, epslin, pwk)
          stats%nre = stats%nre + 1
          ! Krylov: the preconditioner solve was done if the residual succeeded.
          if (solver%iterative .and. ires >= 0) stats%nps = stats%nps + 1
@@ -763,10 +775,10 @@ contains
 
       end do
 
-   end subroutine dlinsin
+   end subroutine ic_line_search
 
-   impure subroutine dfnrmin(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, problem, &
-                             ires, irin, ierr, rnorm, epslin, wk)
+   impure subroutine ic_residual_norm(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, &
+                                      problem, ires, irin, ierr, rnorm, epslin, wk)
    !! This routine calculates the scaled preconditioned norm of the residual
    !! \(G(t,y,\dot{y})\), for the line search of the initial condition calculation. It is
    !! the one routine for the direct and the Krylov linear solvers (formerly `dfnrmd` and
@@ -774,6 +786,8 @@ contains
    !! of the iteration matrix to it; a Krylov method evaluates the residual into `savr`
    !! (unless `irin = 1`, where `savr` is the residual already), copies it to `r`, and
    !! applies the inverse of the left preconditioner.
+   !!
+   !! In DASKR: `DFNRMIN`.
 
 
       integer, intent(in) :: neq
@@ -820,7 +834,7 @@ contains
          if (irin == 0) then
             ires = 0
             call problem%residual(t, y, ydot, cj, savr, ires)
-            ! The call to `res` is counted by the caller ([[dlinsin]]).
+            ! The call to `res` is counted by the caller ([[ic_line_search]]).
             if (ires < 0) return
          end if
          call dcopy(neq, savr, 1, r, 1)
@@ -840,6 +854,6 @@ contains
       rnorm = ddwnrm(neq, r, wt)
       if (tscale > zero) rnorm = rnorm*tscale*abs(cj)
 
-   end subroutine dfnrmin
+   end subroutine ic_residual_norm
 
 end module daskr_initial

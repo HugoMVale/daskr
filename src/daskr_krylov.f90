@@ -10,7 +10,6 @@ module daskr_krylov
    private
 
    public :: krylov_solver
-   public :: dspigm, datv, dorth, dheqr, dhels
 
    type, extends(linear_solver) :: krylov_solver
       !! Preconditioned GMRES with restarts, as linear solver of the Newton iterations.
@@ -37,7 +36,7 @@ module daskr_krylov
          !! Givens rotations, `(2*maxl)`.
       real(dp), allocatable :: wk(:)
          !! Work array, `(neq)`: the incomplete orthogonalization, and the temporary
-         !! vector of [[datv]] and the preconditioner.
+         !! vector of [[precond_matvec]] and the preconditioner.
       real(dp), allocatable :: dl(:)
          !! Residual of the restarts, `(neq)`.
       real(dp), allocatable :: z(:)
@@ -178,10 +177,9 @@ contains
       do while ((iflag == 1) .and. (nrsts < self%nrmax) .and. (ires == 0))
          nrsts = nrsts + 1
          if (nrsts > 0) call dcopy(neq, self%dl, 1, self%r, 1)
-         call dspigm(neq, t, y, ydot, savr, self%r, wt, self%maxl, &
-                     self%kmp, epslin, cj, problem, ires, nres, npsol, self%z, self%v, &
-                     self%hes, self%q, lgmr, self%wk, &
-                     self%dl, rhok, iflag, irst, nrsts)
+         call gmres(neq, t, y, ydot, savr, self%r, wt, self%maxl, self%kmp, epslin, cj, &
+                    problem, ires, nres, npsol, self%z, self%v, self%hes, self%q, lgmr, &
+                    self%wk, self%dl, rhok, iflag, irst, nrsts)
          stats%nli = stats%nli + lgmr
          stats%nps = stats%nps + npsol
          stats%nre = stats%nre + nres
@@ -238,12 +236,14 @@ contains
 
    end subroutine krylov_solver_precondition
 
-   impure subroutine dspigm(neq, t, y, ydot, savr, r, wght, maxl, kmp, epslin, cj, &
-                            problem, ires, nres, npsol, z, v, hes, q, lgmr, wk, dl, &
-                            rhok, iflag, irst, nrsts)
+   impure subroutine gmres(neq, t, y, ydot, savr, r, wght, maxl, kmp, epslin, cj, &
+                           problem, ires, nres, npsol, z, v, hes, q, lgmr, wk, dl, rhok, &
+                           iflag, irst, nrsts)
    !! This routine solves the linear system \(A z = r\) using a scaled preconditioned
    !! version of the generalized minimum residual method. An initial guess of \(z=0\) is
    !! assumed.
+   !!
+   !! In DASKR: `DSPIGM`.
 
 
 
@@ -290,12 +290,12 @@ contains
          !! whose entries are the scaled inner-products of `A*v(:,i)` and `v(:,k)`.
       real(dp), intent(inout) :: q(2*maxl)
          !! Components of the Givens rotations used in the QR decomposition of `hes`. It
-         !! is loaded in [[dheqr]] and used in [[dhels]].
+         !! is loaded in [[hessenberg_qr]] and used in [[hessenberg_solve]].
       integer, intent(out) :: lgmr
          !! The number of iterations performed and the current order of the upper
          !! Hessenberg matrix `hes`.
       real(dp), intent(inout) :: wk(*)
-         !! Real work array used by [[datv]] and `psol`.
+         !! Real work array used by [[precond_matvec]] and `psol`.
       real(dp), intent(inout) :: dl(*)
          !! Real work array used for calculation of the residual norm `rhok` when the
          !! method is incomplete (`kmp < maxl`) and/or when using restarting.
@@ -312,7 +312,7 @@ contains
       integer, intent(in) :: irst
          !! Restarting flag. If `irst > 0`, then restarting is being performed.
       integer, intent(in) :: nrsts
-         !! Number of restarts on the current call to [[dspigm]]. If `nrsts > 0`, then the
+         !! Number of restarts on the current call to [[gmres]]. If `nrsts > 0`, then the
          !! residual `r` is already scaled, and so scaling of `r` is not necessary.
 
       integer :: info, ierr, k, ll, maxlp1
@@ -363,22 +363,22 @@ contains
       do ll = 1, maxl
          lgmr = ll
 
-         ! Call routine DATV to compute VNEW = ABAR*V(LL), where ABAR is
+         ! Call routine precond_matvec to compute VNEW = ABAR*V(LL), where ABAR is
          ! the matrix A with scaling and inverse preconditioner factors applied.
-         call datv(neq, y, t, ydot, savr, v(1, ll), wght, z, &
-                   problem, ires, v(1, ll + 1), wk, cj, epslin, ierr, nres, npsol)
+         call precond_matvec(neq, y, t, ydot, savr, v(1, ll), wght, z, problem, ires, &
+                             v(1, ll + 1), wk, cj, epslin, ierr, nres, npsol)
          if (ires < 0) return
          if (ierr /= 0) then
             iflag = psol_iflag(ierr)
             return
          end if
 
-         ! Call routine DORTH to orthogonalize the new vector VNEW = V(:,LL+1).
-         call dorth(v(1, ll + 1), v, hes, neq, ll, maxlp1, kmp, snormw)
+         ! Call routine orthogonalize to orthogonalize the new vector VNEW = V(:,LL+1).
+         call orthogonalize(v(1, ll + 1), v, hes, neq, ll, maxlp1, kmp, snormw)
          hes(ll + 1, ll) = snormw
 
-         ! Call routine DHEQR to update the factors of HES.
-         call dheqr(hes, maxlp1, ll, q, info, ll)
+         ! Call routine hessenberg_qr to update the factors of HES.
+         call hessenberg_qr(hes, maxlp1, ll, q, info, ll)
          if (info == ll) then
             iflag = 2
             z = zero
@@ -408,7 +408,7 @@ contains
          ! Test for convergence. If passed, compute approximation ZL.
          ! If failed and LL < MAXL, then continue iterating.
          if (rho <= epslin) then
-            call dspigm_zl(neq, lgmr, maxlp1, rnorm, hes, q, r, v, wght, z)
+            call gmres_solution(neq, lgmr, maxlp1, rnorm, hes, q, r, v, wght, z)
             rhok = rho
             return
          end if
@@ -452,14 +452,14 @@ contains
       end if
 
       ! Compute the approximation ZL to the solution.
-      call dspigm_zl(neq, lgmr, maxlp1, rnorm, hes, q, r, v, wght, z)
+      call gmres_solution(neq, lgmr, maxlp1, rnorm, hes, q, r, v, wght, z)
       ! Load RHO into RHOK.
       rhok = rho
 
-   end subroutine dspigm
+   end subroutine gmres
 
    pure function psol_iflag(ierr) result(iflag)
-   !! Value of the error flag `iflag` of [[dspigm]] for a nonzero error flag `ierr` of
+   !! Value of the error flag `iflag` of [[gmres]] for a nonzero error flag `ierr` of
    !! `psol`: `-1` (unrecoverable error) if `ierr < 0`, and `3` (recoverable error: the
    !! preconditioner is out of date) if `ierr > 0`.
 
@@ -475,7 +475,7 @@ contains
 
    pure subroutine dl_rotate(neq, nrot, q, v, dl)
    !! Applies the first `nrot` Givens rotations in `q` to `dl`, with the basis vectors
-   !! `v(:,2:nrot+1)`, as in the computation of the vector `dl` in [[dspigm]].
+   !! `v(:,2:nrot+1)`, as in the computation of the vector `dl` in [[gmres]].
 
       integer, intent(in) :: neq
          !! Problem size.
@@ -501,10 +501,12 @@ contains
 
    end subroutine dl_rotate
 
-   pure subroutine dspigm_zl(neq, ll, maxlp1, rnorm, hes, q, r, v, wght, z)
-   !! Computes the approximation `z` to the solution of [[dspigm]] after `ll` iterations.
+   pure subroutine gmres_solution(neq, ll, maxlp1, rnorm, hes, q, r, v, wght, z)
+   !! Computes the approximation `z` to the solution of [[gmres]] after `ll` iterations.
    !! The vector `r` is used as workspace, and `z` is reset to zero first, because it was
    !! used as workspace too.
+   !!
+   !! Part of `DSPIGM` in DASKR, where it is in-line.
 
       integer, intent(in) :: neq
          !! Problem size.
@@ -531,17 +533,17 @@ contains
 
       r(1:ll + 1) = zero
       r(1) = rnorm
-      call dhels(hes, maxlp1, ll, q, r)
+      call hessenberg_solve(hes, maxlp1, ll, q, r)
       z = zero
       do i = 1, ll
          call daxpy(neq, r(i), v(1, i), 1, z, 1)
       end do
       z = z/wght
 
-   end subroutine dspigm_zl
+   end subroutine gmres_solution
 
-   impure subroutine datv(neq, y, t, ydot, savr, v, wght, ydottemp, problem, ires, z, &
-                          vtemp, cj, epslin, ierr, nres, npsol)
+   impure subroutine precond_matvec(neq, y, t, ydot, savr, v, wght, ydottemp, problem, &
+                                    ires, z, vtemp, cj, epslin, ierr, nres, npsol)
    !! This routine computes the matrix-vector product:
    !!
    !! $$ z = D^{-1} P^{-1} (\partial F / \partial y) D v $$
@@ -553,6 +555,8 @@ contains
    !! \(D\) is a diagonal scaling matrix, and \(P\) is the left preconditioning matrix.
    !! \(v\) is assumed to have L-2 norm equal to 1. The product is stored in \(z\) and is
    !! computed by means of a difference quotient, a call to `res`, and one call to `psol`.
+   !!
+   !! In DASKR: `DATV`.
 
 
       integer, intent(in) :: neq
@@ -618,12 +622,14 @@ contains
       ! Apply D-inverse to Z
       z = z*wght
 
-   end subroutine datv
+   end subroutine precond_matvec
 
-   pure subroutine dorth(vnew, v, hes, n, ll, ldhes, kmp, snormw)
+   pure subroutine orthogonalize(vnew, v, hes, n, ll, ldhes, kmp, snormw)
    !! This routine orthogonalizes the vector `vnew` against the previous `kmp` vectors in
    !! the `v` matrix. It uses a modified Gram-Schmidt orthogonalization procedure with
    !! conditional reorthogonalization.
+   !!
+   !! In DASKR: `DORTH`.
 
 
       integer, intent(in) :: n
@@ -691,14 +697,16 @@ contains
       arg = max(zero, snormw**2 - sumdsq)
       snormw = sqrt(arg)
 
-   end subroutine dorth
+   end subroutine orthogonalize
 
-   pure subroutine dheqr(a, lda, n, q, info, ijob)
+   pure subroutine hessenberg_qr(a, lda, n, q, info, ijob)
    !! This routine performs a QR decomposition of an upper Hessenberg matrix `a` using
    !! Givens rotations. There are two options available:
    !!
    !! 1. Performing a fresh decomposition;
    !! 2. Updating the QR factors by adding a row and a column to the matrix `a`.
+   !!
+   !! In DASKR: `DHEQR`.
 
 
       integer, intent(in) :: lda
@@ -714,7 +722,8 @@ contains
          !! Info flag.
          !! `info = 0`, if successful.
          !! `info = k`, if `a(k,k) = 0`; this is not an error condition for this
-         !! subroutine, but it does indicate that [[dhels]] will divide by zero if called.
+         !! subroutine, but it does indicate that `hessenberg_solve` will divide by zero
+         !! if called.
       integer, intent(in) :: ijob
          !! Job flag.
          !! `ijob = 1`, means that a fresh decomposition of the matrix `a` is desired.
@@ -788,11 +797,11 @@ contains
 
       end if
 
-   end subroutine dheqr
+   end subroutine hessenberg_qr
 
    pure subroutine givens(t1, t2, c, s)
    !! Computes the components `c` and `s` of the Givens rotation that zeroes `t2`, as used
-   !! in [[dheqr]].
+   !! in [[hessenberg_qr]].
 
       real(dp), intent(in) :: t1
          !! First component of the vector.
@@ -822,13 +831,15 @@ contains
 
    end subroutine givens
 
-   pure subroutine dhels(a, lda, n, q, b)
+   pure subroutine hessenberg_solve(a, lda, n, q, b)
    !! This routine solves the least squares problem:
    !!
    !!  $$ \min{\| b - A x \|^2} $$
    !!
-   !! using the factors computed by [[dheqr]]. This is similar to the LINPACK routine
-   !! [[dgesl]] except that \(A\) is an upper Hessenberg matrix.
+   !! using the factors computed by `hessenberg_qr`. This is similar to the LINPACK
+   !! routine [[dgesl]] except that \(A\) is an upper Hessenberg matrix.
+   !!
+   !! In DASKR: `DHELS`.
 
 
       integer, intent(in) :: lda
@@ -836,8 +847,8 @@ contains
       integer, intent(in) :: n
          !! Number of columns in `a` (originally a matrix with shape `(n+1, n)`).
       real(dp), intent(in) :: a(lda, n)
-         !! Output from [[dheqr]] which contains the upper triangular factor R in the QR
-         !! decomposition of `a`.
+         !! Output from `hessenberg_qr` which contains the upper triangular factor R in
+         !! the QR decomposition of `a`.
       real(dp), intent(in) :: q(2*n)
          !! Coefficients of the Givens rotations used in decomposing `a`.
       real(dp), intent(inout) :: b(n + 1)
@@ -867,6 +878,6 @@ contains
          call daxpy(k - 1, t, a(1, k), 1, b(1), 1)
       end do
 
-   end subroutine dhels
+   end subroutine hessenberg_solve
 
 end module daskr_krylov

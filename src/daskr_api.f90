@@ -18,7 +18,7 @@ module daskr_api
       illegal_not_initialized, illegal_not_started, illegal_nrmax, illegal_nrt, &
       illegal_option, illegal_rtol, illegal_size, illegal_tol_zero, &
       illegal_tout_equal_t, illegal_y_constraints
-   use daskr_norms, only: dcnst0
+   use daskr_norms, only: check_initial_constraints
    use daskr_state, only: solver_options, solver_state, solver_state_init, phi_columns, &
       krylov_defaults, ic_defaults, default_stptol
    implicit none
@@ -658,7 +658,7 @@ contains
             if (self%ic_done) c%ic_mode = DASKR_IC_NONE
             ! Checks of the first call that need `t`, `tout` and `y`
             if (c%icnflg == 1) then
-               call dcnst0(self%neq, self%y, c%icnstr, iret)
+               call check_initial_constraints(self%neq, self%y, c%icnstr, iret)
                if (iret /= 0) then
                   status = illegal(illegal_y_constraints)
                   return

@@ -5,11 +5,11 @@ module daskr_roots
    use daskr_blas_interfaces, only: dcopy
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
-   use daskr_bdf, only: bdf_state, ddatrp
+   use daskr_bdf, only: bdf_state, bdf_interpolate
    implicit none
    private
 
-   public :: root_state, root_init, drchek, droots
+   public :: root_state, root_init, root_check, root_locate
 
    type :: root_state
    !! State of the root search.
@@ -26,13 +26,15 @@ module daskr_roots
       integer :: irfnd = 0
          !! Flag: `1` if a root was found on the last call of the solver.
       real(dp) :: alpha = zero
-         !! State of [[droots]]: factor of the Illinois algorithm.
+         !! State of [[root_locate]]: factor of the Illinois algorithm.
       real(dp) :: x2 = zero
-         !! State of [[droots]]: last point where \(R\) was requested.
+         !! State of [[root_locate]]: last point where \(R\) was requested.
       integer :: imax = 0
-         !! State of [[droots]]: index of the component with the largest relative change.
+         !! State of [[root_locate]]: index of the component with the largest relative
+         !! change.
       integer :: last = 0
-         !! State of [[droots]]: `1` if the last move was of `x1`, `0` if it was of `x0`.
+         !! State of [[root_locate]]: `1` if the last move was of `x1`, `0` if it was of
+         !! `x0`.
    end type root_state
 
 contains
@@ -51,15 +53,17 @@ contains
       root%rx = zero
    end subroutine root_init
 
-   impure subroutine drchek(job, problem, stats, nrt, neq, tn, tout, y, yp, bdf, root, &
-                            jroot, irt, uround)
+   impure subroutine root_check(job, problem, stats, nrt, neq, tn, tout, y, yp, bdf, &
+                                root, jroot, irt, uround)
    !! This routine checks for the presence of a root of \(R(t,y,\dot{y})\) in the vicinity
    !! of the current \(t\), in a manner depending on the input flag `job`. It calls
-   !! [[droots]] to locate the root as precisely as possible.
+   !! [[root_locate]] to locate the root as precisely as possible.
    !!
    !! The root search state (the time `t0` of the last evaluation of \(R\), the time
    !! `tlast` of the last return of the solver, the flag `irfnd` and the values of \(R\))
    !! is in `root`. The number of calls to the root functions is `stats%nrte`.
+   !!
+   !! In DASKR: `DRCHEK`.
 
 
       integer, intent(in) :: job
@@ -92,7 +96,7 @@ contains
       type(root_state), intent(inout) :: root
          !! State of the root search: `r0` (input for `job >= 2`, output in all cases),
          !! `t0`, `tlast`, `irfnd`, the work arrays `r1` and `rx`, and the state of
-         !! [[droots]]. On return with `irt = 1`, `t0` is the root location.
+         !! [[root_locate]]. On return with `irt = 1`, `t0` is the root location.
       integer, intent(inout) :: jroot(*)
          !! Root information: `jroot(i) = 1` if \(R_i\) has a root at the returned \(t\)
          !! and changes from negative to positive, `-1` if it changes from positive to
@@ -113,7 +117,7 @@ contains
       real(dp) :: h, hminr, t1, temp1, temp2, x
       logical :: zroot
 
-      ! The state of `droots` is only needed during one search.
+      ! The state of `root_locate` is only needed during one search.
       root%alpha = zero
       root%x2 = zero
       root%imax = 0
@@ -128,7 +132,7 @@ contains
 
       case (1)
          ! Evaluate R at initial T (= RWORK(LT0)); check for zero values.
-         call ddatrp(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+         call bdf_interpolate(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
          call problem%roots(root%t0, y, yp, root%r0)
          stats%nrte = 1
          zroot = any(abs(root%r0(1:nrt)) == zero)
@@ -151,7 +155,7 @@ contains
       case (2)
          if (root%irfnd /= 0) then
             ! If a root was found on the previous step, evaluate R0 = R(T0).
-            call ddatrp(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+            call bdf_interpolate(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
             call problem%roots(root%t0, y, yp, root%r0)
             stats%nrte = stats%nrte + 1
             zroot = .false.
@@ -166,7 +170,8 @@ contains
                temp1 = sign(hminr, h)
                root%t0 = root%t0 + temp1
                if ((root%t0 - tn)*h < zero) then
-                  call ddatrp(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+                  call bdf_interpolate(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, &
+                                       bdf%psi)
                else
                   temp2 = temp1/h
                   do i = 1, neq
@@ -205,16 +210,16 @@ contains
          t1 = tout
          if ((t1 - root%t0)*h <= zero) return
       end if
-      call ddatrp(tn, t1, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+      call bdf_interpolate(tn, t1, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
       call problem%roots(t1, y, yp, root%r1)
       stats%nrte = stats%nrte + 1
 
-      ! Call DROOTS to search for root in interval from T0 to T1.
+      ! Call root_locate to search for root in interval from T0 to T1.
       jflag = 0
       do
-         call droots(nrt, hminr, jflag, t1, x, jroot, root)
+         call root_locate(nrt, hminr, jflag, t1, x, jroot, root)
          if (jflag > 1) exit
-         call ddatrp(tn, x, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+         call bdf_interpolate(tn, x, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
          call problem%roots(x, y, yp, root%rx)
          stats%nrte = stats%nrte + 1
       end do
@@ -223,12 +228,12 @@ contains
       if (jflag == 4) return
 
       ! Found a root. Interpolate to X and return.
-      call ddatrp(tn, x, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+      call bdf_interpolate(tn, x, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
       irt = 1
 
-   end subroutine drchek
+   end subroutine root_check
 
-   pure subroutine droots(nrt, hmin, jflag, x1, x, jroot, root)
+   pure subroutine root_locate(nrt, hmin, jflag, x1, x, jroot, root)
    !! This subroutine finds the leftmost root of a set of arbitrary functions \(R_i(x)\)
    !! (\(i = 1, \ldots, nrt\)) in an interval \((x_0, x_1)\). Only roots of odd
    !! multiplicity (i.e. changes of sign of the \(R_i\)) are found. Here the sign of \(x_1
@@ -241,6 +246,8 @@ contains
    !!
    !! Kathie L. Hiebert and Lawrence F. Shampine, Implicitly Defined Output Points for
    !! Solutions of ODEs, Sandia Report SAND80-0180, February 1980.
+   !!
+   !! In DASKR: `DROOTS`.
 
 
       integer, intent(in) :: nrt
@@ -442,6 +449,6 @@ contains
          end if
       end do
 
-   end subroutine droots
+   end subroutine root_locate
 
 end module daskr_roots

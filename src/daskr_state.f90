@@ -14,13 +14,13 @@ module daskr_state
       illegal_roots_too_close, illegal_tout_behind_t, illegal_tout_equal_t, &
       illegal_tout_too_close, illegal_tstop_behind_t, illegal_tstop_behind_tout, &
       illegal_weight
-   use daskr_norms, only: ddawts, ddwnrm, dinvwt
-   use daskr_bdf, only: bdf_init, bdf_state, ddatrp, ddstp
+   use daskr_norms, only: error_weights, ddwnrm, invert_weights
+   use daskr_bdf, only: bdf_init, bdf_state, bdf_interpolate, bdf_step
    use daskr_nonlinear, only: newton_init, newton_state
    use daskr_linear_solver, only: linear_solver, direct_solver
    use daskr_krylov, only: krylov_solver
-   use daskr_initial, only: ddasic
-   use daskr_roots, only: drchek, root_init, root_state
+   use daskr_initial, only: ic_solve
+   use daskr_roots, only: root_check, root_init, root_state
    implicit none
    private
 
@@ -469,15 +469,15 @@ contains
       state%bdf%psi(2) = 2.0_dp*h
       state%bdf%kold = 1
       if (state%nrt /= 0) then
-         call drchek(1, problem, state%stats, state%nrt, state%neq, t, tout, y, ydot, &
-                     state%bdf, state%roots, jroot, irt, state%uround)
+         call root_check(1, problem, state%stats, state%nrt, state%neq, t, tout, y, &
+                         ydot, state%bdf, state%roots, jroot, irt, state%uround)
          if (irt < 0) ierr = illegal_roots_too_close
       end if
    end subroutine start_first_call
 
    pure subroutine check_first_stepsize(state, t, tout, tdist, ydot, h0, tstop, ierr)
-   !! Sets the initial step size `h0`, to be used by `ddstp` or `ddasic`, depending on
-   !! `ic_mode`, and checks it against `hmax` and `tstop`.
+   !! Sets the initial step size `h0`, to be used by `bdf_step` or `ic_solve`,
+   !! depending on `ic_mode`, and checks it against `hmax` and `tstop`.
       type(solver_state), intent(in) :: state
       real(dp), intent(in) :: t, tout, tdist, ydot(:)
       real(dp), intent(out) :: h0
@@ -516,7 +516,7 @@ contains
    end subroutine check_first_stepsize
 
    pure subroutine reset_first_stepsize(state, t, tout, tdist, ydot, h0, tstop)
-   !! Resets the initial step size to be used by `ddstp`, after the initial condition
+   !! Resets the initial step size to be used by `bdf_step`, after the initial condition
    !! calculation. Uses `h0`, if this was input. Otherwise, recomputes it, with the new
    !! `ydot`. It is adjusted to meet the `hmax` and `tstop` bounds. Unlike
    !! `check_first_stepsize`, it checks nothing.
@@ -580,8 +580,8 @@ contains
 
       integer :: i
 
-      call ddawts(state%neq, state%config%tolerance_kind, rtol, atol, y, state%wt)
-      call dinvwt(state%neq, state%wt, ier)
+      call error_weights(state%neq, state%config%tolerance_kind, rtol, atol, y, state%wt)
+      call invert_weights(state%neq, state%wt, ier)
       if (ier /= 0) return
       if (with_vt .and. state%config%exclude_algebraic) then
          do i = 1, state%neq
@@ -592,10 +592,10 @@ contains
 
    impure subroutine compute_initial_conditions(state, solver, problem, tdist, tn, y, &
                                                 ydot, rtol, atol, idid, h0, ierr)
-   !! Computes the unknown components of the initial `y` and `ydot` with `ddasic`,
+   !! Computes the unknown components of the initial `y` and `ydot` with `ic_solve`,
    !! depending on `ic_mode`. The first time, the weights are those of the given `y`;
-   !! then they are updated with the computed `y`, and `ddasic` is called again.
-   !! `idid < 0` if `ddasic` fails; `ierr /= 0` if an error weight is not positive.
+   !! then they are updated with the computed `y`, and `ic_solve` is called again.
+   !! `idid < 0` if `ic_solve` fails; `ierr /= 0` if an error weight is not positive.
       type(solver_state), intent(inout) :: state
       class(linear_solver), intent(inout) :: solver
       class(dae_problem), intent(inout) :: problem
@@ -616,11 +616,11 @@ contains
       tscale = zero
       if (state%config%all_differential) tscale = tdist
       do
-         call call_ddasic(state, solver, problem, tn, y, ydot, h0, tscale, nwt, idid, &
-                          epconi)
+         call call_ic_solve(state, solver, problem, tn, y, ydot, h0, tscale, nwt, idid, &
+                            epconi)
          if (idid < 0) return
 
-         ! `ddasic` was successful. If this was the first call, update the `wt` array
+         ! `ic_solve` was successful. If this was the first call, update the `wt` array
          ! (with the current `y`) and call it again.
          if (nwt == 2) exit
          nwt = 2
@@ -632,9 +632,9 @@ contains
       end do
    end subroutine compute_initial_conditions
 
-   impure subroutine call_ddasic(state, solver, problem, tn, y, ydot, h0, tscale, nwt, &
-                                 idid, epconi)
-   !! Calls `ddasic`.
+   impure subroutine call_ic_solve(state, solver, problem, tn, y, ydot, h0, tscale, nwt, &
+                                   idid, epconi)
+   !! Calls `ic_solve`.
       type(solver_state), intent(inout) :: state
       class(linear_solver), intent(inout) :: solver
       class(dae_problem), intent(inout) :: problem
@@ -643,13 +643,13 @@ contains
       integer, intent(in) :: nwt
       integer, intent(inout) :: idid
 
-      call ddasic(tn, y, ydot, state%neq, state%config%ic_mode, state%config%id, &
-                  problem, state%stats, solver, h0, tscale, state%wt, nwt, idid, &
-                  state%bdf%phi, state%newton%savr, state%newton%delta, state%newton%e, &
-                  state%yic, state%ypic, state%pwk, state%config%mxnit, &
-                  state%config%mxnj, state%config%mxnh, state%config%lsoff, &
-                  state%uround, state%config%epli, epconi, state%config%stptol, &
-                  state%config%icnflg, state%config%icnstr)
+      call ic_solve(tn, y, ydot, state%neq, state%config%ic_mode, state%config%id, &
+                    problem, state%stats, solver, h0, tscale, state%wt, nwt, idid, &
+                    state%bdf%phi, state%newton%savr, state%newton%delta, &
+                    state%newton%e, state%yic, state%ypic, state%pwk, &
+                    state%config%mxnit, state%config%mxnj, state%config%mxnh, &
+                    state%config%lsoff, state%uround, state%config%epli, epconi, &
+                    state%config%stptol, state%config%icnflg, state%config%icnstr)
 
       ! DASKR keeps the results of a direct method in the columns 3 and 4 of `phi`, which
       ! are not used before the first step.
@@ -657,7 +657,7 @@ contains
          state%bdf%phi(:, 3) = state%yic
          state%bdf%phi(:, 4) = state%ypic
       end if
-   end subroutine call_ddasic
+   end subroutine call_ic_solve
 
    impure subroutine start_continuation(state, problem, t, tout, y, ydot, idid, jroot, &
                                         tn, h, tstop, ierr, finished)
@@ -685,8 +685,8 @@ contains
 
       if (state%nrt /= 0) then
          ! Check for a zero of `r` near `tn`.
-         call drchek(2, problem, state%stats, state%nrt, state%neq, tn, tout, y, ydot, &
-                     state%bdf, state%roots, jroot, irt, state%uround)
+         call root_check(2, problem, state%stats, state%nrt, state%neq, tn, tout, y, &
+                         ydot, state%bdf, state%roots, jroot, irt, state%uround)
          if (irt < 0) then
             ierr = illegal_roots_too_close
             return
@@ -781,8 +781,8 @@ contains
          ! Successful step (`idid = 1`). Test for roots and for stop conditions.
          if (state%nrt /= 0) then
             ! Check for a zero of `r` near `tn`.
-            call drchek(3, problem, state%stats, state%nrt, state%neq, tn, tout, y, &
-                        ydot, state%bdf, state%roots, jroot, irt, state%uround)
+            call root_check(3, problem, state%stats, state%nrt, state%neq, tn, tout, y, &
+                            ydot, state%bdf, state%roots, jroot, irt, state%uround)
             if (irt == 1) then
                call root_found(state, t, idid)
                call success_return(state, tn, t, h)
@@ -824,7 +824,7 @@ contains
    end subroutine check_accuracy
 
    impure subroutine take_step(state, solver, problem, tn, y, ydot, h, idid, hmin)
-   !! Calls the one-step integrator `ddstp`.
+   !! Calls the one-step integrator `bdf_step`.
       type(solver_state), intent(inout) :: state
       class(linear_solver), intent(inout) :: solver
       class(dae_problem), intent(inout) :: problem
@@ -839,8 +839,8 @@ contains
       ! on the first call, but there uses `k = 0` as order, and reads and writes outside
       ! of the arrays of the step. The first step expects `phi(:, 2) = h*ydot`; the
       ! first call computed it with the step size that it stored, `state%h`, and this
-      ! call can have changed `h` (`hmax`, `tstop`): rescale it, as `ddstp` does when it
-      ! retries the first step.
+      ! call can have changed `h` (`hmax`, `tstop`): rescale it, as `bdf_step` does
+      ! when it retries the first step.
       jstart = state%jstart
       if (jstart /= 0 .and. state%bdf%k < 1) then
          jstart = 0
@@ -849,9 +849,9 @@ contains
          end if
       end if
 
-      call ddstp(tn, y, ydot, state%neq, problem, state%stats, solver, h, state%wt, &
-                 state%vt, jstart, idid, state%bdf, state%newton, hmin, state%uround, &
-                 state%config%epli, state%epcon, state%config%nonneg)
+      call bdf_step(tn, y, ydot, state%neq, problem, state%stats, solver, h, state%wt, &
+                    state%vt, jstart, idid, state%bdf, state%newton, hmin, state%uround, &
+                    state%config%epli, state%epcon, state%config%nonneg)
       state%jstart = jstart
    end subroutine take_step
 
@@ -971,8 +971,8 @@ contains
       real(dp), intent(out) :: t
       integer, intent(out) :: idid
 
-      call ddatrp(tn, tt, y, ydot, state%neq, state%bdf%kold, state%bdf%phi, &
-                  state%bdf%psi)
+      call bdf_interpolate(tn, tt, y, ydot, state%neq, state%bdf%kold, state%bdf%phi, &
+                           state%bdf%psi)
       t = tt
       idid = code
    end subroutine interpolate_output

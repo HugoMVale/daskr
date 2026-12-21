@@ -162,10 +162,13 @@ module daskr_ilupre
 
 contains
 
-   pure subroutine jilu(neq, nnzmx, jac, ja, ia, ju, plu, jlu, rwk1, iwk1, lenplumx, &
-                        tolilut, lfililut, permtol, premeth, iperm, ierr)
+   pure subroutine ilu_factorize(neq, nnzmx, jac, ja, ia, ju, plu, jlu, rwk1, iwk1, &
+                                 lenplumx, tolilut, lfililut, permtol, premeth, iperm, &
+                                 ierr)
    !! This subroutine computes the incomplete LU decomposition of the Jacobian matrix and
    !! returns it in any given storage format.
+   !!
+   !! In DASKR: `JILU`.
 
       use daskr_sparskit, only: ilut, ilutp
 
@@ -216,11 +219,13 @@ contains
                     lenplumx, rwk1, iwk1, iperm, ierr)
       end if
 
-   end subroutine jilu
+   end subroutine ilu_factorize
 
-   pure subroutine jreord(neq, nnzmx, jac, ja, ia, awk, jwk, iwk, perm, qperm, levels, &
-                          mask)
+   pure subroutine ilu_reorder(neq, nnzmx, jac, ja, ia, awk, jwk, iwk, perm, qperm, &
+                               levels, mask)
    !! This subroutine reorders the Jacobian matrix.
+   !!
+   !! In DASKR: `JREORD`.
 
       use daskr_sparskit, only: atob, bfs, rversp, dperm
 
@@ -274,7 +279,7 @@ contains
       ! Permute rows and columns of Jacobian using PERM.
       call dperm(neq, awk, jwk, iwk, jac, ja, ia, perm, perm, 1)
 
-   end subroutine jreord
+   end subroutine ilu_reorder
 
    pure subroutine ilu_perturb(j, neq, mband, h, cj, rewt, y, ydot, ysave, ydsave)
    !! Saves and perturbs the components `j, j + mband, ...` of `y` and `ydot` (the saved
@@ -407,16 +412,17 @@ contains
          ! Reorder Jacobian rows and columns, if desired. `plu`, `jlu` and `ju` are work
          ! arrays here.
          if (o%reorder) then
-            call jreord(neq, nnzmx, self%jac, self%jac_ja, self%jac_ia, self%plu, &
-                        self%jlu, self%ju, self%perm, self%qperm, &
-                        self%jlu(nnzmx + 1:nnzmx + neq), &
-                        self%jlu(nnzmx + neq + 1:nnzmx + 2*neq))
+            call ilu_reorder(neq, nnzmx, self%jac, self%jac_ja, self%jac_ia, self%plu, &
+                             self%jlu, self%ju, self%perm, self%qperm, &
+                             self%jlu(nnzmx + 1:nnzmx + neq), &
+                             self%jlu(nnzmx + neq + 1:nnzmx + 2*neq))
          end if
 
          ! Compute ILU decomposition.
-         call jilu(neq, nnzmx, self%jac, self%jac_ja, self%jac_ia, self%ju, self%plu, &
-                   self%jlu, self%rwk1, self%iwk1, self%lenplumx, o%tolilut, o%lfil, &
-                   o%permtol, pmeth(o%method), self%iperm, ierr)
+         call ilu_factorize(neq, nnzmx, self%jac, self%jac_ja, self%jac_ia, self%ju, &
+                            self%plu, self%jlu, self%rwk1, self%iwk1, self%lenplumx, &
+                            o%tolilut, o%lfil, o%permtol, pmeth(o%method), self%iperm, &
+                            ierr)
          stop_res = (ierr == -2) .or. (ierr == -3)
 
       end associate

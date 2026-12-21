@@ -10,11 +10,11 @@ module daskr_bdf
    implicit none
    private
 
-   public :: bdf_state, bdf_init, ddstp, ddatrp
+   public :: bdf_state, bdf_init, bdf_step, bdf_interpolate
 
    type :: bdf_state
    !! State of the BDF method that is kept between the steps. The step size `h`, the
-   !! independent variable `tn` and the flag `jstart` are arguments of [[ddstp]].
+   !! independent variable `tn` and the flag `jstart` are arguments of [[bdf_step]].
       integer :: maxord = 5
          !! Maximum order of the method (at most 5).
       real(dp), allocatable :: phi(:, :)
@@ -36,8 +36,8 @@ module daskr_bdf
       real(dp) :: hold = zero
          !! Step size of the last successful step.
       integer :: k = 0
-         !! Order of the method for the current step; on return of [[ddstp]], for the next
-         !! step.
+         !! Order of the method for the current step; on return of [[bdf_step]], for the
+         !! next step.
       integer :: kold = 0
          !! Order of the last successful step.
       integer :: ns = 0
@@ -69,8 +69,9 @@ contains
       bdf%sigma = zero
    end subroutine bdf_init
 
-   impure subroutine ddstp(t, y, ydot, neq, problem, stats, solver, h, wt, vt, jstart, &
-                           idid, bdf, newton, hmin, uround, epli, epscon, nonneg)
+   impure subroutine bdf_step(t, y, ydot, neq, problem, stats, solver, h, wt, vt, &
+                              jstart, idid, bdf, newton, hmin, uround, epli, epscon, &
+                              nonneg)
 
    !! This routine solves a system of differential/algebraic equations of the form:
    !!
@@ -79,6 +80,8 @@ contains
    !! for one step (normally from \(t\) to \(t+h\)). The methods used are modified divided
    !! difference, fixed leading coefficient forms of backward differentiation formulas.
    !! The code adjusts the stepsize and order to control the local error per step.
+   !!
+   !! In DASKR: `DDSTP`.
 
 
       real(dp), intent(inout) :: t
@@ -305,7 +308,7 @@ contains
          if (.not. retry) then
             ! Restore `y` to its last value, and interpolate to find `ydot`. The callbacks
             ! could have changed `idid` to a nonnegative value.
-            call ddatrp(t, t, y, ydot, neq, bdf%k, bdf%phi, bdf%psi)
+            call bdf_interpolate(t, t, y, ydot, neq, bdf%k, bdf%phi, bdf%psi)
             jstart = 1
             if (idid >= 0) idid = -7
             return
@@ -399,13 +402,15 @@ contains
          end if
       end function vnorm
 
-   end subroutine ddstp
+   end subroutine bdf_step
 
-   pure subroutine ddatrp(t, tout, yout, ydotout, neq, kold, phi, psi)
-   !! The methods in subroutine [[ddstp]] use polynomials to approximate the solution.
+   pure subroutine bdf_interpolate(t, tout, yout, ydotout, neq, kold, phi, psi)
+   !! The methods in subroutine [[bdf_step]] use polynomials to approximate the solution.
    !! This routine approximates the solution and its derivative at `tout` by evaluating
    !! one of these polynomials, and its derivative, there. Information defining the
    !! polynomial is passed from the caller.
+   !!
+   !! In DASKR: `DDATRP`.
 
 
       real(dp), intent(in) :: t
@@ -443,6 +448,6 @@ contains
          ydotout = ydotout + d*phi(:, j)
       end do
 
-   end subroutine ddatrp
+   end subroutine bdf_interpolate
 
 end module daskr_bdf

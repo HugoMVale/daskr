@@ -5,16 +5,19 @@ module daskr_norms
    implicit none
    private
 
-   public :: ddawts, dinvwt, ddwnrm, dcnstr, dcnst0
+   public :: error_weights, invert_weights, ddwnrm, check_constraints
+   public :: check_initial_constraints
 
 contains
 
-   pure subroutine ddawts(neq, iwt, rtol, atol, y, wt)
+   pure subroutine error_weights(neq, iwt, rtol, atol, y, wt)
    !! This subroutine sets the error weight vector, `wt`, according to:
    !!```
    !!     wt(i) = rtol(i) * abs(y(i)) + atol(i)
    !!```
    !! where `rtol` and `atol` are scalars if `iwt = 0`, and vectors if `iwt = 1`.
+   !!
+   !! In DASKR: `DDAWTS`.
 
 
       integer, intent(in) :: neq
@@ -38,12 +41,14 @@ contains
          wt = rtol(1:neq)*abs(y) + atol(1:neq)
       end if
 
-   end subroutine ddawts
+   end subroutine error_weights
 
-   pure subroutine dinvwt(neq, wt, ierr)
+   pure subroutine invert_weights(neq, wt, ierr)
    !! This subroutine checks the error weight vector `wt` for components that are less
    !! or equal to 0, and if none are found, it inverts `wt` in place. This replaces
    !! division operations with multiplications in all norm evaluations.
+   !!
+   !! In DASKR: `DINVWT`.
 
 
       integer, intent(in) :: neq
@@ -67,7 +72,7 @@ contains
       wt = 1/wt
       ierr = 0
 
-   end subroutine dinvwt
+   end subroutine invert_weights
 
    real(dp) pure function ddwnrm(neq, v, rwt)
    !! This function computes the weighted root-mean-square norm of the vector `v` with
@@ -105,11 +110,13 @@ contains
 
    end function ddwnrm
 
-   pure subroutine dcnstr(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
+   pure subroutine check_constraints(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
    !! This subroutine checks for constraint violations in the proposed new approximate
    !! solution `ynew`. If a constraint violation occurs, then a new step length, `tau`, is
    !! calculated, and this value is given to the linesearch routine to calculate a new
    !! approximate solution `ynew`.
+   !!
+   !! In DASKR: `DCNSTR`.
 
 
       integer, intent(in) :: neq
@@ -119,7 +126,7 @@ contains
       real(dp), intent(in) :: ynew(neq)
          !! New approximate solution vector.
       integer, intent(in) :: icnstr(neq)
-         !! Flags for checking constraints. See [[dcnst0]] for details.
+         !! Flags for checking constraints. See [[check_initial_constraints]] for details.
       real(dp), intent(in) :: rlx
          !! Factor for restricting the update size for `icnstr = 2` or `icnstr = -2`.
       real(dp), intent(inout) :: tau
@@ -195,11 +202,13 @@ contains
          iret = 1
       end if
 
-   end subroutine dcnstr
+   end subroutine check_constraints
 
-   pure subroutine dcnst0(neq, y, icnstr, iret)
+   pure subroutine check_initial_constraints(neq, y, icnstr, iret)
    !! This routine checks for constraint violations in the initial approximate solution
    !! `y`.
+   !!
+   !! In DASKR: `DCNST0`.
 
 
       integer, intent(in) :: neq
@@ -246,6 +255,6 @@ contains
          end if
       end do
 
-   end subroutine dcnst0
+   end subroutine check_initial_constraints
 
 end module daskr_norms
