@@ -28,28 +28,28 @@
       "status": "0",
       "nst": "2239",
       "nre": "2698",
-      "time_median": "2.336497190e-01",
+      "time_median": "2.308142000e-01",
       "message": ""
     },
     "daskr_1e-13": {
       "status": "0",
       "nst": "3286",
       "nre": "3853",
-      "time_median": "3.153234450e-01",
+      "time_median": "3.146907350e-01",
       "message": ""
     },
     "ida_1e-12": {
       "status": "0",
       "nst": "2177",
       "nre": "2635",
-      "time_median": "2.223863560e-01",
+      "time_median": "2.307370000e-01",
       "message": ""
     },
     "ida_1e-13": {
       "status": "0",
       "nst": "3831",
       "nre": "4567",
-      "time_median": "3.603891950e-01",
+      "time_median": "3.580480540e-01",
       "message": ""
     }
   },
