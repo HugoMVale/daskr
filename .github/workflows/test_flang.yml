@@ -2,6 +2,9 @@ name: Test with Flang
 
 on: [push, pull_request, workflow_dispatch]
 
+# meson 1.13.0 passes clang-only -Werror=... options in the sanity check of the Fortran
+# compiler, which flang rejects ("Compiler flang cannot compile programs"). Pinned to 1.12.1
+# in the jobs that use meson; remove the pin when a fixed meson is released.
 jobs:
 
   # Quick test in Ubuntu with fpm
@@ -34,7 +37,7 @@ jobs:
           compiler: flang
           compiler-version: 22
           platform: ubuntu-latest
-          extra-packages: "clang pkg-config"
+          extra-packages: "clang pkg-config meson=1.12.1"
 
       - name: Test Debug
         run: |
@@ -62,7 +65,7 @@ jobs:
           compiler: ${{ matrix.compiler }}
           compiler-version: ${{ matrix.compiler-version }}
           platform: ${{ matrix.os }}
-          extra-packages: "openblas pkg-config"
+          extra-packages: "openblas pkg-config meson=1.12.1"
 
       - name: Test Debug
         run: |
