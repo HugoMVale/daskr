@@ -61,7 +61,7 @@ contains
       end do
    end subroutine test_residual
 
-   subroutine test_jacobian(self, t, y, ydot, cj, npd, pd)
+   subroutine test_jacobian(self, t, y, ydot, cj, npd, pd, ires)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -69,6 +69,7 @@ contains
       real(dp), intent(in) :: cj
       integer, intent(in) :: npd
       real(dp), intent(inout) :: pd(npd)
+      integer, intent(inout) :: ires
 
       integer :: i, j, k
       real(dp) :: a(self%neq, self%neq)

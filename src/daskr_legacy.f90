@@ -5,7 +5,8 @@ module daskr_legacy
 
    use, intrinsic :: iso_c_binding, only: c_f_pointer, c_loc
    use daskr_kinds, only: dp
-   use daskr_problem, only: dae_problem, jac_t, jack_t, psol_t, res_t, rt_t
+   use daskr_problem, only: dae_problem, ddaskr_jac_t, ddaskr_jack_t, ddaskr_psol_t, &
+      ddaskr_res_t, ddaskr_rt_t
    implicit none
    private
 
@@ -14,13 +15,13 @@ module daskr_legacy
    type, extends(dae_problem) :: legacy_problem
    !! Callbacks with the interfaces of DASKR, and pointers to the arrays that the driver
    !! passes to them. The pointers are valid during one call of the driver only.
-      procedure(res_t), pointer, nopass :: res => null()
-      procedure(jac_t), pointer, nopass :: jac => null()
+      procedure(ddaskr_res_t), pointer, nopass :: res => null()
+      procedure(ddaskr_jac_t), pointer, nopass :: jac => null()
          !! Jacobian (direct methods).
-      procedure(jack_t), pointer, nopass :: jack => null()
+      procedure(ddaskr_jack_t), pointer, nopass :: jack => null()
          !! Preconditioner setup (Krylov methods): the dummy argument `jac` of the driver.
-      procedure(psol_t), pointer, nopass :: psol => null()
-      procedure(rt_t), pointer, nopass :: rt => null()
+      procedure(ddaskr_psol_t), pointer, nopass :: psol => null()
+      procedure(ddaskr_rt_t), pointer, nopass :: rt => null()
       real(dp), pointer, contiguous :: rpar(:) => null()
          !! `rpar` of the caller. Its length is unknown: this pointer has length 1, and is
          !! passed on to the assumed-size arrays of the callbacks.
@@ -46,9 +47,9 @@ contains
       type(legacy_problem), intent(out) :: self
       integer, intent(in) :: neq
       integer, intent(in) :: nrt
-      procedure(res_t) :: res
-      procedure(psol_t) :: psol
-      procedure(rt_t) :: rt
+      procedure(ddaskr_res_t) :: res
+      procedure(ddaskr_psol_t) :: psol
+      procedure(ddaskr_rt_t) :: rt
       real(dp), intent(inout), target :: rpar(*)
       integer, intent(inout), target :: ipar(*)
       real(dp), intent(inout), target, contiguous :: rwp(:)
@@ -69,14 +70,14 @@ contains
    !! Sets the Jacobian routine of the direct methods. The driver receives it as an
    !! `external` argument, and calls this procedure only if `info(12) = 0`.
       type(legacy_problem), intent(inout) :: self
-      procedure(jac_t) :: jac
+      procedure(ddaskr_jac_t) :: jac
       self%jac => jac
    end subroutine legacy_set_jac
 
    subroutine legacy_set_jack(self, jack)
    !! Sets the preconditioner setup routine of the Krylov methods (`info(12) = 1`).
       type(legacy_problem), intent(inout) :: self
-      procedure(jack_t) :: jack
+      procedure(ddaskr_jack_t) :: jack
       self%jack => jack
    end subroutine legacy_set_jack
 
@@ -91,7 +92,7 @@ contains
       call self%res(t, y, ydot, cj, delta, ires, self%rpar, self%ipar)
    end subroutine legacy_residual
 
-   subroutine legacy_jacobian(self, t, y, ydot, cj, npd, pd)
+   subroutine legacy_jacobian(self, t, y, ydot, cj, npd, pd, ires)
       class(legacy_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -99,6 +100,7 @@ contains
       real(dp), intent(in) :: cj
       integer, intent(in) :: npd
       real(dp), intent(inout) :: pd(npd)
+      integer, intent(inout) :: ires
       call self%jac(t, y, ydot, pd, cj, self%rpar, self%ipar)
    end subroutine legacy_jacobian
 

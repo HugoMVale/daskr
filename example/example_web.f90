@@ -313,9 +313,9 @@ contains
    !! `f`. The procedure name `rates` is passed as the name of the routine which computes
    !! the individual blocks of \(R\).
 
-      use daskr, only: res_t, pjac_rbdpre, pjac_rbgpre
+      use daskr, only: ddaskr_res_t, pjac_rbdpre, pjac_rbgpre
 
-      procedure(res_t) :: res
+      procedure(ddaskr_res_t) :: res
       integer, intent(inout) :: ierr_res
       integer, intent(in) :: neq
       real(dp), intent(in) :: t

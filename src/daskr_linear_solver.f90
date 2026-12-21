@@ -249,7 +249,8 @@ contains
          isdense = .true.
          lenpd = size(self%matrix)
          self%matrix = zero
-         call problem%jacobian(t, y, ydot, cj, lenpd, self%matrix)
+         call problem%jacobian(t, y, ydot, cj, lenpd, self%matrix, ires)
+         if (ires < 0) return
 
       case (2)
          ! Dense finite-difference-generated matrix.
@@ -282,7 +283,8 @@ contains
          isdense = .false.
          lenpd = size(self%matrix)
          self%matrix = zero
-         call problem%jacobian(t, y, ydot, cj, lenpd, self%matrix)
+         call problem%jacobian(t, y, ydot, cj, lenpd, self%matrix, ires)
+         if (ires < 0) return
          meband = 2*self%ml + self%mu + 1
 
       case (5)
@@ -468,7 +470,7 @@ contains
          isdense = .true.
          lenpd = iwm(iwloc_npd)
          rwm(1:lenpd) = zero
-         call problem%jacobian(t, y, ydot, cj, lenpd, rwm)
+         call problem%jacobian(t, y, ydot, cj, lenpd, rwm, ires)
 
       case (2)
          ! Dense finite-difference-generated matrix.
@@ -501,7 +503,7 @@ contains
          isdense = .false.
          lenpd = iwm(iwloc_npd)
          rwm(1:lenpd) = zero
-         call problem%jacobian(t, y, ydot, cj, lenpd, rwm)
+         call problem%jacobian(t, y, ydot, cj, lenpd, rwm, ires)
          meband = 2*iwm(iwloc_ml) + iwm(iwloc_mu) + 1
 
       case (5)

@@ -88,7 +88,7 @@ module daskr_ilupre
 !! The program [[example_heatilu]] demonstrates the use of this preconditioner.
 
    use daskr_kinds, only: dp, zero, one
-   use daskr_problem, only: res_t
+   use daskr_problem, only: ddaskr_res_t
    implicit none
    private
 
@@ -272,7 +272,7 @@ contains
 
       use daskr_sparskit, only: amudia, roscal
 
-      procedure(res_t) :: res
+      procedure(ddaskr_res_t) :: res
          !! User-defined residuals routine.
       integer, intent(out) :: ierr_res
          !! Error flag set by `res`.
@@ -549,7 +549,7 @@ contains
          !! Real work space available to this subroutine.
       real(dp), intent(in) :: rewt(neq)
          !! Reciprocal error weights for scaling `y` and `ydot`.
-      procedure(res_t) :: res
+      procedure(ddaskr_res_t) :: res
          !! User-defined residuals routine.
       real(dp), intent(in) ::  h
          !! Current step size.

@@ -27,9 +27,9 @@ module daskr_state
    implicit none
    private
 
-   public :: daskr_config, solver_state
+   public :: solver_options, solver_state
 
-   type :: daskr_config
+   type :: solver_options
    !! Options of an integration. The legacy driver translates them from `info` and from
    !! the input elements of `rwork` and `iwork`.
       integer :: tolerance_kind = 0
@@ -118,7 +118,7 @@ module daskr_state
          !! Maximum number of restarts of the Krylov iteration (`iwork(26)`).
       real(dp) :: epli = 0.05_dp
          !! Convergence test constant of the Krylov iteration (`rwork(10)`).
-   end type daskr_config
+   end type solver_options
 
    type :: solver_state
    !! Everything that an integration keeps between the calls of the solver.
@@ -126,7 +126,7 @@ module daskr_state
          !! Problem size.
       integer :: nrt = 0
          !! Number of root functions.
-      type(daskr_config) :: config
+      type(solver_options) :: config
          !! Options.
       type(solver_statistics) :: stats
          !! Counters.

@@ -7,7 +7,7 @@ module daskr_driver
 
    use daskr_kinds, only: dp, zero, one
    use daskr_legacy, only: legacy_init, legacy_problem, legacy_set_jac, legacy_set_jack
-   use daskr_problem, only: psol_t, res_t, rt_t
+   use daskr_problem, only: ddaskr_psol_t, ddaskr_res_t, ddaskr_rt_t
    use daskr_statistics, only: solver_statistics
    use daskr_status_codes, only: idid_illegal_input, illegal_atol, illegal_hmax, &
       illegal_icnstr, illegal_ic_controls, illegal_id, illegal_epli, illegal_info, &
@@ -752,7 +752,7 @@ contains
    !! | 110608 | In `drchek`, fixed bug in setting of `t1`. |
 
 
-      procedure(res_t) :: res
+      procedure(ddaskr_res_t) :: res
          !! User-defined subroutine that defines the residual function
          !! \(G(t,y,\dot{y})\) of the differential/algebraic system. It must have the form
          !!
@@ -765,7 +765,7 @@ contains
          !! `delta` is a vector of length `neq` which is output from `res`.
          !!
          !! Subroutine `res` must not alter `t`, `y`, `yprime`, or `cj`. It must match the
-         !! interface [[res_t]], with assumed-size arrays.
+         !! interface [[ddaskr_res_t]], with assumed-size arrays.
          !!
          !! The input argument `cj` can be ignored, or used to rescale constraint
          !! equations in the system (see Ref. 2, p. 145). Note: In this respect, DASKR is
@@ -870,9 +870,9 @@ contains
          !! (and in `jac`, `psol` and `rt`) as an array of appropriate length.
       integer, intent(inout) :: ipar(*)
          !! Integer parameter array, used like `rpar`.
-      ! `jac` has two possible interfaces, depending on the method: [[jac_t]] if direct
-      ! (`info(12) = 0`), [[jack_t]] if Krylov (`info(12) = 1`). It remains an `external`
-      ! dummy argument until the legacy driver is removed.
+      ! `jac` has two possible interfaces, depending on the method: [[ddaskr_jac_t]]
+      ! if direct (`info(12) = 0`), [[ddaskr_jack_t]] if Krylov (`info(12) = 1`). It
+      ! remains an `external` dummy argument until the legacy driver is removed.
       external :: jac
          !! Optional user-defined routine that relates to the Jacobian matrix of the
          !! nonlinear system that the code must solve at each `t` step. The role of `jac`
@@ -952,7 +952,7 @@ contains
          !! smaller stepsize will be tried.) `ier = 0` on entry to `jac`, so need be reset
          !! only on a failure. If `res` is used within `jac`, then a nonzero value of
          !! `ires` will override any nonzero value of `ier` (see the `res` description).
-      procedure(psol_t) :: psol
+      procedure(ddaskr_psol_t) :: psol
          !! User-defined routine that you must supply if you have selected a Krylov method
          !! (`info(12) = 1`) with preconditioning. In the direct case (`info(12) = 0`),
          !! `psol` can be absent (a dummy routine may have to be supplied to satisfy the
@@ -1004,11 +1004,11 @@ contains
          !! current, in which case the step will be retried with a smaller step size. `ier
          !! = 0` on entry to `psol`, so need be reset only on a failure.
          !!
-         !! It must match the interface [[psol_t]].
-      procedure(rt_t) :: rt
+         !! It must match the interface [[ddaskr_psol_t]].
+      procedure(ddaskr_rt_t) :: rt
          !! User-defined subroutine for defining the vector \(R(t,y,\dot{y})\) of
          !! constraint functions \(R_i(t,y,\dot{y})\), whose roots are desired during the
-         !! integration. It must match the interface [[rt_t]], and have the
+         !! integration. It must match the interface [[ddaskr_rt_t]], and have the
          !! form
          !!
          !! ```fortran
@@ -1087,10 +1087,10 @@ contains
    !! and `iwork`, integrates with [[solver_state]], and copies the state back. `rpar`,
    !! `ipar`, `rwork` and `iwork` have the `target` attribute here, because the problem
    !! points to them.
-      procedure(res_t) :: res
+      procedure(ddaskr_res_t) :: res
       external :: jac
-      procedure(psol_t) :: psol
-      procedure(rt_t) :: rt
+      procedure(ddaskr_psol_t) :: psol
+      procedure(ddaskr_rt_t) :: rt
       integer, intent(in) :: neq, nrt, liw
       real(dp), intent(inout) :: t
       real(dp), intent(in) :: tout
@@ -1488,9 +1488,9 @@ contains
    !! preconditioner (empty for the direct methods).
       type(legacy_problem), intent(out) :: problem
       integer, intent(in) :: neq, nrt, info12
-      procedure(res_t) :: res
-      procedure(psol_t) :: psol
-      procedure(rt_t) :: rt
+      procedure(ddaskr_res_t) :: res
+      procedure(ddaskr_psol_t) :: psol
+      procedure(ddaskr_rt_t) :: rt
       external :: jac
       real(dp), intent(inout), target :: rpar(*)
       integer, intent(inout), target :: ipar(*)

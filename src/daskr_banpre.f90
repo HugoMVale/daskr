@@ -56,7 +56,7 @@ module daskr_banpre
 !! The program [[example_heat]] demonstrates the use of this preconditioner.
 
    use daskr_kinds, only: dp, one
-   use daskr_problem, only: res_t
+   use daskr_problem, only: ddaskr_res_t
    implicit none
    private
 
@@ -75,7 +75,7 @@ contains
 
       use daskr_linpack, only: dgbfa
 
-      procedure(res_t) :: res
+      procedure(ddaskr_res_t) :: res
         !! User-defined residuals routine.
       integer, intent(out) :: ierr_res
         !! Error flag set by `res`.
