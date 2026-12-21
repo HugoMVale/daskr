@@ -1,8 +1,8 @@
 examples = [
     'heat',
-    'heatilu',
+    'heat_ilu',
     'web',
-    'webilu'
+    'web_ilu'
 ]
 
 foreach example : examples

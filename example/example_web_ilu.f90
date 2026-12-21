@@ -1,63 +1,5 @@
-module webilu_par
-   !! Common set of parameters for [[example_webilu]].
-
-   use daskr_kinds, only: dp, one
-   implicit none
-
-   integer, parameter :: np = 1, ns = 2*np, mx = 20, my = mx, mxns = mx*ns
-   real(dp), parameter :: pi = 4*atan(one)
-
-   real(dp) :: aa, ee, gg, bb, dprey, dpred
-   real(dp) :: acoef(ns, ns), alpha, ax, ay, bcoef(ns), beta, cox(ns), coy(ns), &
-               diff(ns), dx, dy
-
-contains
-
-   impure subroutine setpar()
-   !! This routine sets the basic problem parameters which are passed to the various
-   !! routines via the module [[webilu_par]].
-
-      integer :: i, j
-
-      ax = one
-      ay = one
-
-      aa = one
-      ee = 1e4_dp
-      gg = 0.5e-6_dp
-      bb = one
-      dprey = one
-      dpred = 0.05_dp
-      alpha = 5e1_dp
-      beta = 1e2_dp
-
-      dx = ax/(mx - 1)
-      dy = ay/(my - 1)
-
-      do j = 1, np
-         do i = 1, np
-            acoef(np + i, j) = ee
-            acoef(i, np + j) = -gg
-         end do
-         acoef(j, j) = -aa
-         acoef(np + j, np + j) = -aa
-         bcoef(j) = bb
-         bcoef(np + j) = -bb
-         diff(j) = dprey
-         diff(np + j) = dpred
-      end do
-
-      do i = 1, ns
-         cox(i) = diff(i)/dx**2
-         coy(i) = diff(i)/dy**2
-      end do
-
-   end subroutine setpar
-
-end module webilu_par
-
-module webilu_m
-   !! Procedures for [[example_webilu]].
+module web_ilu_m
+!! Constants and procedures of [[example_web_ilu]].
 
    use, intrinsic :: iso_c_binding, only: c_f_pointer, c_ptr
    use daskr_kinds, only: dp, zero, one
@@ -65,99 +7,114 @@ module webilu_m
    implicit none
    private
 
-   type :: webilu_data
-   !! User data: the preconditioner and the work array that `res` fills.
-      real(dp), allocatable :: r(:)
-         !! The current vector \(R\) of interaction rates, saved by `res` (through `f`).
+   ! Size of the problem.
+   integer, parameter :: np = 1
+      !! Number of prey species (and of predator species).
+   integer, parameter :: ns = 2*np
+      !! Number of species.
+   integer, parameter :: mx = 20
+      !! Number of mesh points in the x-direction.
+   integer, parameter :: my = mx
+      !! Number of mesh points in the y-direction.
+   integer, parameter :: neq = ns*mx*my
+      !! Problem size.
+   integer, parameter :: nrt = 1
+      !! Number of root functions.
+
+   ! Parameters of the PDE system.
+   real(dp), parameter :: pi = 4*atan(one)
+   real(dp), parameter :: ax = one
+      !! Length of the domain in the x-direction.
+   real(dp), parameter :: ay = one
+      !! Length of the domain in the y-direction.
+   real(dp), parameter :: aa = one
+      !! Interaction coefficient \(a\), \(a_{ii} = -a\).
+   real(dp), parameter :: ee = 1e4_dp
+      !! Interaction coefficient \(e\) (effect of the prey on the predators).
+   real(dp), parameter :: gg = 0.5e-6_dp
+      !! Interaction coefficient \(g\) (effect of the predators on the prey).
+   real(dp), parameter :: bb = one
+      !! Coefficient \(b\) of the growth rate.
+   real(dp), parameter :: dprey = one
+      !! Diffusion coefficient of the prey.
+   real(dp), parameter :: dpred = 0.05_dp
+      !! Diffusion coefficient of the predators.
+   real(dp), parameter :: alpha = 5e1_dp
+      !! Coefficient \(\alpha\) of the growth rate.
+   real(dp), parameter :: beta = 1e2_dp
+      !! Coefficient \(\beta\) of the growth rate.
+
+   ! Derived constants.
+   real(dp), parameter :: dx = ax/(mx - 1)
+      !! Mesh spacing in the x-direction.
+   real(dp), parameter :: dy = ay/(my - 1)
+      !! Mesh spacing in the y-direction.
+   ! The tables below are written for one prey and one predator species (`np = 1`); the
+   ! compiler rejects a different `np`.
+   real(dp), parameter :: acoef(ns, ns) = reshape([-aa, ee, -gg, -aa], [ns, ns])
+      !! Interaction matrix \(a_{ij}\).
+   real(dp), parameter :: bcoef(ns) = [bb, -bb]
+      !! Coefficients \(b_i\) of the growth rates (prey: \(+b\), predators: \(-b\)).
+   real(dp), parameter :: diff(ns) = [dprey, dpred]
+      !! Diffusion coefficients \(d_i\).
+   real(dp), parameter :: cox(ns) = diff/dx**2
+      !! Diffusion coefficients over \(\Delta x^2\).
+   real(dp), parameter :: coy(ns) = diff/dy**2
+      !! Diffusion coefficients over \(\Delta y^2\).
+   logical, parameter :: algebraic(neq) = &
+      reshape(spread([.false., .true.], 2, mx*my), [neq])
+      !! Algebraic (`.true.`) and differential (`.false.`) components of the vector `c`:
+      !! at each mesh point, the first `np` components are differential.
+
+   type :: web_ilu_data
+   !! User data: the preconditioner.
       type(ilu_preconditioner) :: pre
          !! Sparse incomplete LU preconditioner.
-   end type webilu_data
+   end type web_ilu_data
 
-   public :: webilu_data
-   public :: set_algebraic, cinit, output, res, psetup, psolve, root, c1_average
+   public :: ns, mx, my, neq, nrt
+   public :: aa, ee, gg, bb, dprey, dpred, alpha, beta
+   public :: algebraic, web_ilu_data
+   public :: cinit, output, res, psetup, psolve, root, c1_average
 
 contains
 
-   pure subroutine set_algebraic(mx, my, ns, nsd, algebraic)
-   !! This routine sets the array that indicates which components are differential
-   !! (`.false.`) and which are algebraic (`.true.`): at each mesh point, the first `nsd`
-   !! components are differential.
+   pure subroutine cinit(pred_ic, c, cdot)
+   !! This routine computes and loads the vectors of initial values: the polynomial
+   !! profile for the prey, the flat guess `pred_ic` for the predators, and \(\dot{c}\)
+   !! from the right-hand sides (zero for the predators).
 
-      integer, intent(in) :: mx
-      integer, intent(in) :: my
-      integer, intent(in) :: ns
-      integer, intent(in) :: nsd
-      logical, intent(out) :: algebraic(:)
+      real(dp), intent(in) :: pred_ic
+         !! Flat initial guess for the predators.
+      real(dp), intent(out) :: c(ns, mx, my)
+      real(dp), intent(out) :: cdot(ns, mx, my)
 
-      integer :: i, i0, i00, jx, jy
+      integer :: i, jx, jy
+      real(dp) :: argx, argy, x, y
 
-      do jy = 1, my
-         i00 = mx*ns*(jy - 1)
-         do jx = 1, mx
-            i0 = i00 + ns*(jx - 1)
-            do i = 1, ns
-               algebraic(i0 + i) = i > nsd
-            end do
-         end do
-      end do
-
-   end subroutine set_algebraic
-
-   pure subroutine cinit(c, cdot, pred_ic, r)
-   !! This routine computes and loads the vectors of initial values.
-
-      use webilu_par, only: ax, ay, dx, dy, ns, np, mx, my, mxns
-
-      real(dp), intent(out) :: c(:)
-      real(dp), intent(out) :: cdot(:)
-      real(dp), intent(in)  :: pred_ic
-      real(dp), intent(inout) :: r(:)
-
-      integer :: i, ioff, iyoff, jx, jy, npp1
-      real(dp) :: argx, argy, t, x, y
-
-      ! Load C
-      npp1 = np + 1
       do jy = 1, my
          y = (jy - 1)*dy
          argy = 16*y*y*(ay - y)*(ay - y)
-         iyoff = mxns*(jy - 1)
          do jx = 1, mx
             x = (jx - 1)*dx
             argx = 16*x*x*(ax - x)*(ax - x)
-            ioff = iyoff + ns*(jx - 1)
             do i = 1, np
-               c(ioff + i) = 10.0_dp + i*argx*argy
+               c(i, jx, jy) = 10.0_dp + i*argx*argy
             end do
-            do i = npp1, ns
-               c(ioff + i) = pred_ic
-            end do
+            c(np + 1:ns, jx, jy) = pred_ic
          end do
       end do
 
-      ! Load CDOT
-      t = zero
-      call f(t, c, cdot, r)
-      do jy = 1, my
-         iyoff = mxns*(jy - 1)
-         do jx = 1, mx
-            ioff = iyoff + ns*(jx - 1)
-            do i = npp1, ns
-               cdot(ioff + i) = zero
-            end do
-         end do
-      end do
+      call f(zero, c, cdot)
+      cdot(np + 1:ns, :, :) = zero
 
    end subroutine cinit
 
-   impure subroutine output(t, c, ns, mx, my, lout)
+   impure subroutine output(t, c, lout)
    !! This routine prints the values of the individual species densities at the current
-   !! time `t`, to logical unit `lout`.
+   !! time `t`, to the logical unit `lout`.
 
       real(dp), intent(in) :: t
-      integer, intent(in) :: ns
-      integer, intent(in) :: mx
-      integer, intent(in) :: my
       real(dp), intent(in) :: c(ns, mx, my)
       integer, intent(in) :: lout
 
@@ -175,11 +132,9 @@ contains
 
    end subroutine output
 
-   impure subroutine res(neq, t, c, cdot, cj, delta, ierr, data)
+   pure subroutine res(neq, t, c, cdot, cj, delta, ierr, data)
    !! This routine computes the residuals vector, using subroutine `f` for the right-hand
    !! sides.
-
-      use webilu_par, only: ns, np, mx, my, mxns
 
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
@@ -190,68 +145,55 @@ contains
       integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
-      type(webilu_data), pointer :: d
-      integer :: i, ic0, ici, iyoff, jx, jy
-
-      call c_f_pointer(data, d)
-      call f(t, c, delta, d%r)
-
-      do jy = 1, my
-         iyoff = mxns*(jy - 1)
-         do jx = 1, mx
-            ic0 = iyoff + ns*(jx - 1)
-            do i = 1, ns
-               ici = ic0 + i
-               if (i > np) then
-                  delta(ici) = -delta(ici)
-               else
-                  delta(ici) = cdot(ici) - delta(ici)
-               end if
-            end do
-         end do
-      end do
+      call residual(t, c, cdot, delta)
 
    end subroutine res
 
-   pure subroutine f(t, c, cdot, r)
-   !! This routine computes the right-hand sides of all the equations and returns them in
-   !! the array `cdot`. The interaction rates are computed by calls to `rates`, and these
-   !! are saved in `r`.
-
-      use webilu_par, only: cox, coy, ns, mx, my, mxns
+   pure subroutine residual(t, c, cdot, delta)
+   !! Residuals of the DAE system: \(\dot{c}_i - f_i\) for the differential components
+   !! and \(-f_i\) for the algebraic ones.
 
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: c(*)
-      real(dp), intent(out) :: cdot(*)
-      real(dp), intent(inout) :: r(*)
+      real(dp), intent(in) :: c(ns, mx, my)
+      real(dp), intent(in) :: cdot(ns, mx, my)
+      real(dp), intent(out) :: delta(ns, mx, my)
 
-      integer :: i, ic, ici, idxl, idxu, idyl, idyu, iyoff, jx, jy
-      real(dp) :: dcxli, dcxui, dcyli, dcyui
+      call f(t, c, delta)
+      delta(1:np, :, :) = cdot(1:np, :, :) - delta(1:np, :, :)
+      delta(np + 1:ns, :, :) = -delta(np + 1:ns, :, :)
+
+   end subroutine residual
+
+   pure subroutine f(t, c, cdot)
+   !! This routine computes the right-hand sides of all the equations and returns them in
+   !! the array `cdot`. The interaction rates of each mesh point are computed by `rates`.
+   !! The boundary conditions (zero normal derivative) are imposed by mirroring the
+   !! neighbor of the boundary points.
+
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: c(ns, mx, my)
+      real(dp), intent(out) :: cdot(ns, mx, my)
+
+      integer :: i, jx, jxl, jxu, jy, jyl, jyu
+      real(dp) :: dcxli, dcxui, dcyli, dcyui, r(ns)
 
       do jy = 1, my
-         iyoff = mxns*(jy - 1)
-         idyu = mxns
-         if (jy == my) idyu = -mxns
-         idyl = mxns
-         if (jy == 1) idyl = -mxns
+         jyu = merge(jy - 1, jy + 1, jy == my)
+         jyl = merge(jy + 1, jy - 1, jy == 1)
          do jx = 1, mx
-            ic = iyoff + ns*(jx - 1) + 1
-            ! Get interaction rates at one point (X,Y)
-            call rates(t, jx, jy, c(ic), r(ic))
-            idxu = ns
-            if (jx == mx) idxu = -ns
-            idxl = ns
-            if (jx == 1) idxl = -ns
+            ! Get interaction rates at one point (x, y).
+            call rates(t, jx, jy, c(:, jx, jy), r)
+            jxu = merge(jx - 1, jx + 1, jx == mx)
+            jxl = merge(jx + 1, jx - 1, jx == 1)
             do i = 1, ns
-               ici = ic + i - 1
-               ! Do differencing in Y
-               dcyli = c(ici) - c(ici - idyl)
-               dcyui = c(ici + idyu) - c(ici)
-               ! Do differencing in X
-               dcxli = c(ici) - c(ici - idxl)
-               dcxui = c(ici + idxu) - c(ici)
-               ! Collect terms and load CDOT elements
-               cdot(ici) = coy(i)*(dcyui - dcyli) + cox(i)*(dcxui - dcxli) + r(ici)
+               ! Do differencing in y.
+               dcyli = c(i, jx, jy) - c(i, jx, jyl)
+               dcyui = c(i, jx, jyu) - c(i, jx, jy)
+               ! Do differencing in x.
+               dcxli = c(i, jx, jy) - c(i, jxl, jy)
+               dcxui = c(i, jxu, jy) - c(i, jx, jy)
+               ! Collect terms and load cdot elements.
+               cdot(i, jx, jy) = coy(i)*(dcyui - dcyli) + cox(i)*(dcxui - dcxli) + r(i)
             end do
          end do
       end do
@@ -262,13 +204,11 @@ contains
    !! This routine computes one block of the interaction term of the system, namely block
    !! `(jx, jy)`.
 
-      use webilu_par, only: alpha, beta, acoef, bcoef, dx, dy, pi, ns
-
       real(dp), intent(in) :: t
       integer, intent(in) :: jx
       integer, intent(in) :: jy
-      real(dp), intent(in) :: c(*)
-      real(dp), intent(out) :: rxy(*)
+      real(dp), intent(in) :: c(ns)
+      real(dp), intent(out) :: rxy(ns)
 
       integer :: i
       real(dp) :: fac, x, y
@@ -277,9 +217,9 @@ contains
       x = (jx - 1)*dx
       fac = one + alpha*x*y + beta*sin(4*pi*x)*sin(4*pi*y)
 
-      rxy(1:ns) = zero
+      rxy = zero
       do i = 1, ns
-         rxy(1:ns) = rxy(1:ns) + c(i)*acoef(1:ns, i)
+         rxy = rxy + c(i)*acoef(:, i)
       end do
 
       do i = 1, ns
@@ -304,7 +244,7 @@ contains
       integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
-      type(webilu_data), pointer :: d
+      type(web_ilu_data), pointer :: d
 
       call c_f_pointer(data, d)
       call d%pre%setup(res, data, neq, t, c, cdot, savr, rwt, h, cj, ierr)
@@ -326,38 +266,35 @@ contains
       integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
-      type(webilu_data), pointer :: d
+      type(web_ilu_data), pointer :: d
 
       call c_f_pointer(data, d)
       call d%pre%solve(b, rwt, ierr)
 
    end subroutine psolve
 
-   pure subroutine c1_average(c, c1ave)
-   !! This routine computes the spatial average value of \(c_1\).
+   pure function c1_average(c) result(c1ave)
+   !! This function computes the spatial average value of \(c_1\).
 
-      use webilu_par, only: mx, my, ns, mxns
-      real(dp), intent(in) :: c(*)
-      real(dp), intent(out) :: c1ave
+      real(dp), intent(in) :: c(ns, mx, my)
+      real(dp) :: c1ave
 
-      integer :: ioff, iyoff, jx, jy
+      integer :: jx, jy
       real(dp) :: total
 
       total = zero
       do jy = 1, my
-         iyoff = mxns*(jy - 1)
          do jx = 1, mx
-            ioff = iyoff + ns*(jx - 1)
-            total = total + c(ioff + 1)
+            total = total + c(1, jx, jy)
          end do
       end do
 
       c1ave = total/(mx*my)
 
-   end subroutine c1_average
+   end function c1_average
 
    pure subroutine root(neq, t, c, cdot, nroots, rval, data)
-   !! Roots routine.
+   !! Roots routine: the average of \(c_1\) minus 20.
 
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
@@ -367,16 +304,13 @@ contains
       real(dp), intent(out) :: rval(nroots)
       type(c_ptr), value :: data
 
-      real(dp) :: c1ave
-
-      call c1_average(c, c1ave)
-      rval(1) = c1ave - 20.0_dp
+      rval(1) = c1_average(c) - 20.0_dp
 
    end subroutine root
 
-end module webilu_m
+end module web_ilu_m
 
-program example_webilu
+program example_web_ilu
 !! Example program for [[daskr]]:
 !! DAE system derived from \(s\)-species interaction PDE in 2 dimensions; solution using
 !! the Krylov option with sparse incomplete LU preconditioner.
@@ -420,7 +354,8 @@ program example_webilu
 !!   d_i    &= d_{pred} \quad (i > p)
 !! \end{aligned}$$
 !!
-!! The various scalar parameters are set in subroutine [[setpar]].
+!! The parameters of the problem (\(a, e, g, b, \alpha, \beta, d_{prey}, d_{pred}\) and
+!! the mesh) are named constants of the module `web_ilu_m`.
 !!
 !! The boundary conditions are of Neumann type (zero normal derivative) everywhere. A
 !! polynomial in \(x\) and \(y\) is used to set the initial conditions. The PDEs are
@@ -438,15 +373,14 @@ program example_webilu
 !! University of Minnesota.
 !!
 !! The preconditioner is an [[ilu_preconditioner]], configured with an [[ilu_options]],
-!! which the program keeps in its user data (the derived type `webilu_data`), together
-!! with the array in which `res` saves the interaction rates. The procedures `psetup` and
-!! `psolve` of the problem call its type-bound procedures `setup` and `solve`. The user
-!! data reach the callbacks as a `type(c_ptr)` (`c_loc` in the program, `c_f_pointer` in
-!! the callbacks). The initial values are made consistent with `correct_initial`; the
-!! integration then starts from them.
+!! which the program keeps in its user data (the derived type `web_ilu_data`). The
+!! procedures `psetup` and `psolve` of the problem call its type-bound procedures `setup`
+!! and `solve`. The user data reach the callbacks as a `type(c_ptr)` (`c_loc` in the
+!! program, `c_f_pointer` in the callbacks). The initial values are made consistent with
+!! `correct_initial`; the integration then starts from them.
 !!
-!! Two output files are written: `example_webilu_d.out` with the problem description and
-!! performance statistics, and `example_webilu_c.out` with solution profiles at selected
+!! Two output files are written: `example_web_ilu_d.out` with the problem description and
+!! performance statistics, and `example_web_ilu_c.out` with solution profiles at selected
 !! output times.
 !!
 !! **References**
@@ -468,36 +402,27 @@ program example_webilu
    use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, ilu_options, DASKR_KRYLOV, DASKR_IC_ALGEBRAIC, &
                     DASKR_ROOT_FOUND, ILU_METHOD_ILUTP
-   use webilu_par, only: aa, alpha, bb, beta, dpred, dprey, ee, gg, mx, my, np, ns, setpar
-   use webilu_m, only: webilu_data, set_algebraic, cinit, output, res, psetup, psolve, &
-                       root, c1_average
+   use web_ilu_m, only: aa, algebraic, alpha, bb, beta, dpred, dprey, ee, gg, mx, my, &
+                        neq, nrt, ns, web_ilu_data, c1_average, cinit, output, psetup, &
+                        psolve, res, root
    implicit none
 
-   integer, parameter :: neq = ns*mx*my, nrt = 1
-   integer, parameter :: ml = ns*mx + 1, mu = ml
-   integer, parameter :: lenpfac = 10, lenplufac = 2, lfililut = 10, norm_type = 2
-   real(dp), parameter :: tolilut = 0.001_dp, permtol = 0.01_dp
-   integer :: ierr, iout, jroot(nrt), ldout, lcout, nli, nlidif, nni, nnidif, nout
-   real(dp) :: avlin, c1ave, c(neq), cdot(neq), pred_ic, t, tout
+   integer, parameter :: nout = 18
+   integer :: ierr, iout, jroot(nrt), ldout, lcout, nli_prev, nni_prev
+   real(dp) :: c(neq), cdot(neq), pred_ic, t, tout
    type(ilu_options) :: ilu_opts
-   type(webilu_data), target :: d
+   type(web_ilu_data), target :: d
    type(daskr_callbacks) :: callbacks
    type(daskr_config) :: config
    type(daskr_solver) :: solver
    type(daskr_status) :: status
    type(daskr_statistics) :: stats
 
-   ! The array of the user data in which `res` saves the interaction rates.
-   allocate (d%r(neq))
-
    ! Open output files.
-   open (newunit=ldout, file='example_webilu_d.out', action="write", position="rewind")
-   open (newunit=lcout, file='example_webilu_c.out', action="write", position="rewind")
+   open (newunit=ldout, file='example_web_ilu_d.out', action='write', position='rewind')
+   open (newunit=lcout, file='example_web_ilu_c.out', action='write', position='rewind')
 
-   ! Call SETPAR to set basic problem parameters.
-   call setpar
-
-   write (ldout, '(a, /)') 'DWEBILU: Example program for DASKR package'
+   write (ldout, '(a, /)') 'example_web_ilu: example program for DASKR'
    write (ldout, '(a, i4)') 'Food web problem with NS species, NS =', ns
    write (ldout, '(a, /)') 'Predator-prey interaction and diffusion on a 2-D square'
    write (ldout, '(a, e12.4, a, e12.4, a, e12.4)') &
@@ -516,21 +441,21 @@ program example_webilu
 
    ! Set the options of the sparse preconditioner and allocate its data: half-bandwidths,
    ! storage (average number of nonzeros per row of J and of the fill-in), the incomplete
-   ! factorization (ILUTP with fill-in parameter LFILILUT, drop tolerance TOLILUT and
-   ! pivoting tolerance PERMTOL), reordering, scaling by the row norms and scaling of the
-   ! columns by the weights. `init` checks the options and allocates the work arrays.
-   ilu_opts%ml = ml
-   ilu_opts%mu = mu
-   ilu_opts%lenpfac = lenpfac
-   ilu_opts%lenplufac = lenplufac
+   ! factorization (ILUTP with fill-in parameter `lfil`, drop tolerance `tolilut` and
+   ! pivoting tolerance `permtol`), reordering, scaling by the row norms and scaling of
+   ! the columns by the weights. `init` checks the options and allocates the work arrays.
+   ilu_opts%ml = ns*mx + 1
+   ilu_opts%mu = ns*mx + 1
+   ilu_opts%lenpfac = 10
+   ilu_opts%lenplufac = 2
    ilu_opts%method = ILU_METHOD_ILUTP
-   ilu_opts%lfil = lfililut
+   ilu_opts%lfil = 10
    ilu_opts%reorder = .true.
    ilu_opts%row_norm = .true.
-   ilu_opts%norm_type = norm_type
+   ilu_opts%norm_type = 2
    ilu_opts%scale_columns = .true.
-   ilu_opts%tolilut = tolilut
-   ilu_opts%permtol = permtol
+   ilu_opts%tolilut = 0.001_dp
+   ilu_opts%permtol = 0.01_dp
    call d%pre%init(neq, ilu_opts, ierr)
    if (ierr /= 0) error stop 'Illegal options of the preconditioner'
 
@@ -553,8 +478,7 @@ program example_webilu
    config%rtol = [1e-5_dp]
    config%atol = config%rtol
    config%initial_conditions = DASKR_IC_ALGEBRAIC
-   allocate (config%algebraic(neq))
-   call set_algebraic(mx, my, ns, np, config%algebraic)
+   config%algebraic = algebraic
    config%exclude_algebraic = .true.
 
    write (ldout, '(a, e10.2, a, e10.2, /)') &
@@ -562,21 +486,14 @@ program example_webilu
    write (ldout, '(a)') 'Internal I.C. calculation: on'
    write (ldout, '(a, e10.2, /)') 'Predator I.C. guess =', pred_ic
    write (ldout, '(a, /)') 'Alternate error test: on'
-
-   ! Set NOUT = number of output times.
-   nout = 18
-
    write (ldout, '(a)') 'Linear solver is: Krylov with ILU preconditioner'
    write (ldout, '(a, i3, a)') 'Preconditioner flag is IPREMETH =', ilu_opts%method, &
       '  (1 = ILUT, 2 = ILUTP)'
 
-   ! Set the initial T and TOUT, and call CINIT to set initial values.
+   ! Set the initial t and tout, and set the initial values.
    t = zero
    tout = 1.0e-8_dp
-   call cinit(c, cdot, pred_ic, d%r)
-
-   nli = 0
-   nni = 0
+   call cinit(pred_ic, c, cdot)
 
    ! Check the configuration, allocate the solver, and set the initial point.
    status = solver%initialize(callbacks, neq, config, nroots=nrt)
@@ -587,36 +504,28 @@ program example_webilu
    write (ldout, '(//, 3x, a, 12x, a, 4x, a, 10x, a)') &
       't', 'Ave.c1  NSTEP  NRE  NNI  NLI  NPE  NQ', 'H', 'AVLIN'
 
+   ! Calculate the initial values only (`correct_initial`), and report them. The
+   ! integration then starts from the computed values, with the initial tout; it does not
+   ! compute them again. The iterations of this calculation are counted in the first
+   ! output interval below.
+   nni_prev = 0
+   nli_prev = 0
+   status = solver%correct_initial(tout, c, cdot)
+   if (.not. status%ok()) error stop trim(status%message())
+   call report(0)
+
    ! Loop over output times and call the solver. At each output time, print average c1
-   ! value and performance data.
-   ! The first pass, with IOUT = 0, is to calculate initial values only
-   ! (`correct_initial`). The integration then starts from the computed values, with
-   ! the initial TOUT; it does not compute them again.
-   ! If a root was found, we flag this, and call the solver again.
-   do iout = 0, nout
+   ! value and performance data. If a root was found, we flag this, and call the solver
+   ! again.
+   do iout = 1, nout
 
       do
-         if (iout == 0) then
-            status = solver%correct_initial(tout, c, cdot)
-            t = zero
-         else
-            status = solver%solve(tout, t, c, cdot, roots=jroot)
-         end if
+         status = solver%solve(tout, t, c, cdot, roots=jroot)
 
+         call report(iout)
          stats = solver%statistics()
-         nnidif = stats%nni - nni
-         nni = stats%nni
-         nlidif = stats%nli - nli
-         nli = stats%nli
-         avlin = zero
-         if (nnidif > 0) avlin = real(nlidif, dp)/nnidif
-
-         if (mod(iout, 3) == 0) call output(t, c, ns, mx, my, lcout)
-
-         call c1_average(c, c1ave)
-         write (ldout, '(e13.5, f10.5, i5, i6, 3i5, i4, e11.2, f9.4)') &
-            t, c1ave, stats%nst, stats%nre, nni, nli, stats%nje, stats%order_last, &
-            stats%h_last, avlin
+         nni_prev = stats%nni
+         nli_prev = stats%nli
 
          if (status%code == DASKR_ROOT_FOUND) then
             write (ldout, '(15x, a, i3)') '*****   Root found, JROOT =', jroot
@@ -638,16 +547,9 @@ program example_webilu
          tout = 10*tout
       end if
 
-      if (iout == 0) then
-         tout = 1.0e-8_dp
-         nli = 0
-         nni = 0
-      end if
-
    end do
 
    stats = solver%statistics()
-   if (stats%nni > 0) avlin = real(stats%nli, dp)/stats%nni
 
    write (ldout, '(//a)') ' Final statistics for this run..'
    write (ldout, '(a, i5)') ' Number of time steps            =', stats%nst
@@ -658,11 +560,48 @@ program example_webilu
    write (ldout, '(a, i5)') ' Number of preconditioner solves =', stats%nps
    write (ldout, '(a, i5)') ' Number of nonlinear iterations  =', stats%nni
    write (ldout, '(a, i5)') ' Number of linear iterations     =', stats%nli
-   write (ldout, '(a, f8.4)') ' Average Krylov subspace dimension =', avlin
+   write (ldout, '(a, f8.4)') ' Average Krylov subspace dimension =', &
+      average_krylov_dimension(stats%nli, stats%nni)
    write (ldout, '(i3, a, i5, a)') &
       stats%ncfn, ' nonlinear conv. failures,', stats%ncfl, ' linear conv. failures'
 
    close (unit=ldout)
    close (unit=lcout)
 
-end program example_webilu
+contains
+
+   impure subroutine report(iout)
+   !! Writes one line of performance data (and every third time the solution profiles),
+   !! for the point `t, c` just reached. The average Krylov subspace dimension is that of
+   !! the iterations since the last output time (`nni_prev`, `nli_prev`).
+
+      integer, intent(in) :: iout
+
+      real(dp) :: avlin
+
+      stats = solver%statistics()
+      avlin = zero
+      if (stats%nni > nni_prev) &
+         avlin = average_krylov_dimension(stats%nli - nli_prev, stats%nni - nni_prev)
+
+      if (mod(iout, 3) == 0) call output(t, c, lcout)
+
+      write (ldout, '(e13.5, f10.5, i5, i6, 3i5, i4, e11.2, f9.4)') &
+         t, c1_average(c), stats%nst, stats%nre, stats%nni, stats%nli, stats%nje, &
+         stats%order_last, stats%h_last, avlin
+
+   end subroutine report
+
+   pure function average_krylov_dimension(nli, nni) result(avdim)
+   !! Ratio of the number of linear to nonlinear iterations (0 if there are none).
+
+      integer, intent(in) :: nli
+      integer, intent(in) :: nni
+      real(dp) :: avdim
+
+      avdim = zero
+      if (nni > 0) avdim = real(nli, dp)/nni
+
+   end function average_krylov_dimension
+
+end program example_web_ilu

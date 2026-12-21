@@ -67,8 +67,9 @@ jobs:
       - name: Run Examples (Release)
         run: |
           ./build_release/example/example_heat
-          ./build_release/example/example_heatilu
+          ./build_release/example/example_heat_ilu
           ./build_release/example/example_web
+          ./build_release/example/example_web_ilu
 
   # Coverage of the tests (meson), uploaded to Codecov
   coverage:
@@ -93,8 +94,9 @@ jobs:
           meson compile -C build_coverage
           meson test -C build_coverage --print-errorlogs
           ./build_coverage/example/example_heat
-          ./build_coverage/example/example_heatilu
+          ./build_coverage/example/example_heat_ilu
           ./build_coverage/example/example_web
+          ./build_coverage/example/example_web_ilu
           gcovr --filter src --gcov-ignore-parse-errors=negative_hits.warn \
             --print-summary --cobertura-pretty --output coverage.xml
 

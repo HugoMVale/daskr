@@ -1,34 +1,35 @@
-module heatilu_m
-!! Procedures for [[example_heatilu]].
+module heat_ilu_m
+!! Procedures and constants of [[example_heat_ilu]].
 
    use, intrinsic :: iso_c_binding, only: c_f_pointer, c_ptr
    use daskr_kinds, only: dp, zero, one
-   use daskr, only: ilu_preconditioner, res_t
+   use daskr, only: ilu_preconditioner
    implicit none
    private
 
+   integer, parameter :: m = 10
+      !! Number of interior points in each direction.
+   integer, parameter :: neq = (m + 2)**2
+      !! Problem size.
    integer, parameter :: nrt = 2
+      !! Number of root functions.
+   real(dp), parameter :: dx = one/(m + 1)
+      !! Mesh spacing.
+   real(dp), parameter :: coeff = one/dx**2
+      !! Coefficient \(1/\Delta x^2\).
 
-   type :: heatilu_data
-   !! User data: the parameters of the problem and the preconditioner.
-      integer :: m = 0
-         !! Number of interior points in each direction.
-      integer :: neq = 0
-         !! Problem size.
-      real(dp) :: dx = zero
-         !! Mesh spacing.
-      real(dp) :: coeff = zero
-         !! Coefficient \(1/\Delta x^2\).
+   type :: heat_ilu_data
+   !! User data: the preconditioner.
       type(ilu_preconditioner) :: pre
          !! Sparse incomplete LU preconditioner.
-   end type heatilu_data
+   end type heat_ilu_data
 
-   public :: nrt, heatilu_data
+   public :: m, neq, nrt, heat_ilu_data
    public :: uinit, res, root, psetup, psolve
 
 contains
 
-   pure subroutine uinit(d, u, udot)
+   pure subroutine uinit(u, udot)
    !! This routine computes and loads the vector of initial values.
    !! The initial \(u\) values are given by the polynomial:
    !!
@@ -37,23 +38,17 @@ contains
    !! The initial \(\dot{u}\) values are set to zero; ([[daskr_solver]] corrects these
    !! during the first time step).
 
-      type(heatilu_data), intent(in) :: d
-      real(dp), intent(out) :: u(:)
-      real(dp), intent(out) :: udot(:)
+      real(dp), intent(out) :: u(0:m + 1, 0:m + 1)
+      real(dp), intent(out) :: udot(0:m + 1, 0:m + 1)
 
-      integer :: i, ioff, j, k, m
-      real(dp) :: dx, xj, yk
-
-      m = d%m
-      dx = d%dx
+      integer :: j, k
+      real(dp) :: xj, yk
 
       do k = 0, m + 1
          yk = k*dx
-         ioff = (m + 2)*k
          do j = 0, m + 1
             xj = j*dx
-            i = ioff + j + 1
-            u(i) = 16*xj*(one - xj)*yk*(one - yk)
+            u(j, k) = 16*xj*(one - xj)*yk*(one - yk)
          end do
       end do
 
@@ -61,7 +56,7 @@ contains
 
    end subroutine uinit
 
-   impure subroutine res(neq, t, u, udot, cj, delta, ierr, data)
+   pure subroutine res(neq, t, u, udot, cj, delta, ierr, data)
    !! User-defined residuals routine.
    !! It computes the residuals for the 2D discretized heat equation, with zero boundary
    !! values.
@@ -75,31 +70,35 @@ contains
       integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
-      type(heatilu_data), pointer :: d
-      integer :: i, ioff, j, k, m, m2
-      real(dp) :: coeff, temx, temy
+      call residual(u, udot, delta)
 
-      ! Recover the problem constants from the user data.
-      call c_f_pointer(data, d)
-      m = d%m
-      coeff = d%coeff
-      m2 = m + 2
+   end subroutine res
 
-      ! Load U into DELTA, in order to set boundary values.
+   pure subroutine residual(u, udot, delta)
+   !! Residuals of the discretized heat equation on the mesh, as a function of the values
+   !! `u` and `udot` on the \((M+2) \times (M+2)\) points (first index: \(x\); second
+   !! index: \(y\)).
+
+      real(dp), intent(in) :: u(0:m + 1, 0:m + 1)
+      real(dp), intent(in) :: udot(0:m + 1, 0:m + 1)
+      real(dp), intent(out) :: delta(0:m + 1, 0:m + 1)
+
+      integer :: j, k
+      real(dp) :: temx, temy
+
+      ! Boundary points: the residual is the value itself (zero boundary values).
       delta = u
 
-      ! Loop over interior points, and load residual values.
+      ! Interior points: the discretized PDE.
       do k = 1, m
-         ioff = m2*k
          do j = 1, m
-            i = ioff + j + 1
-            temx = u(i - 1) + u(i + 1)
-            temy = u(i - m2) + u(i + m2)
-            delta(i) = udot(i) - (temx + temy - 4*u(i))*coeff
+            temx = u(j - 1, k) + u(j + 1, k)
+            temy = u(j, k - 1) + u(j, k + 1)
+            delta(j, k) = udot(j, k) - (temx + temy - 4*u(j, k))*coeff
          end do
       end do
 
-   end subroutine res
+   end subroutine residual
 
    pure subroutine root(neq, t, u, udot, nroots, rval, data)
    !! User-defined roots routine.
@@ -135,7 +134,7 @@ contains
       integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
-      type(heatilu_data), pointer :: d
+      type(heat_ilu_data), pointer :: d
 
       call c_f_pointer(data, d)
       call d%pre%setup(res, data, neq, t, u, udot, savr, rwt, h, cj, ierr)
@@ -157,16 +156,16 @@ contains
       integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
-      type(heatilu_data), pointer :: d
+      type(heat_ilu_data), pointer :: d
 
       call c_f_pointer(data, d)
       call d%pre%solve(b, rwt, ierr)
 
    end subroutine psolve
 
-end module heatilu_m
+end module heat_ilu_m
 
-program example_heatilu
+program example_heat_ilu
 !! Example program for [[daskr]]:
 !! DAE system derived from the discretized heat equation on a square; solution using the
 !! Krylov option with sparse incomplete LU preconditioner.
@@ -176,13 +175,15 @@ program example_heatilu
 !! $$ \frac{\partial u}{\partial t} =
 !! \frac{\partial^2 u}{\partial x^2} + \frac{\partial^2 u}{\partial y^2} $$
 !!
-!! posed on the 2D unit square \(0 \le x,y \le y\) with zero Dirichlet boundary conditions.
-!! An \((M+2)^2\) mesh is set on the square, with uniform spacing \(\Delta x = \Delta y = 1/(M+1)\).
+!! posed on the 2D unit square \(0 \le x,y \le 1\) with zero Dirichlet boundary
+!! conditions. An \((M+2)^2\) mesh is set on the square, with uniform spacing
+!! \(\Delta x = \Delta y = 1/(M+1)\).
 !! The spatial deriviatives are represented by standard central finite difference
 !! approximations. At each interior point of the mesh, the discretized PDE becomes an ODE
 !! for the discrete value of \(u\). At each point on the boundary, we pose the equation
 !! \(u = 0\). The discrete values of \(u\) form a vector \(U\), ordered first by \(x\),
-!! then by \(y\). The result is a DAE system \(G(t,U,\dot{U}) = 0\) of size \(\mathrm{NEQ} = (M+2)^2\).
+!! then by \(y\). The result is a DAE system \(G(t,U,\dot{U}) = 0\) of size
+!! \(\mathrm{NEQ} = (M+2)^2\).
 !!
 !! The initial conditions are posed as:
 !!
@@ -204,11 +205,12 @@ program example_heatilu
 !! iterations resulting from this approximation are offset by the lower storage and linear
 !! system solution costs for a tridiagonal matrix.
 !!
-!! The preconditioner is an [[ilu_preconditioner]], configured with an [[ilu_options]],
-!! which the program keeps in its user data (the derived type `heatilu_data`). The
-!! procedures `psetup` and `psolve` of the problem call its type-bound procedures `setup`
-!! and `solve`. The user data reach the callbacks as a `type(c_ptr)` (`c_loc` in the
-!! program, `c_f_pointer` in the callbacks).
+!! The constants of the problem (mesh size, spacing) are named constants of the module
+!! `heat_ilu_m`. The preconditioner is an [[ilu_preconditioner]], configured with an
+!! [[ilu_options]], which the program keeps in its user data (the derived type
+!! `heat_ilu_data`). The procedures `psetup` and `psolve` of the problem call its
+!! type-bound procedures `setup` and `solve`. The user data reach the callbacks as a
+!! `type(c_ptr)` (`c_loc` in the program, `c_f_pointer` in the callbacks).
 !!
 !! The output times are \(t = 0.01 \times 2^n, (n = 0,..., 10)\). The maximum of \(|u|\)
 !! over the mesh and various performance statistics are printed.
@@ -217,72 +219,63 @@ program example_heatilu
 !!
 !! **References**
 !!
-!! 1. Peter N. Brown, Alan C. Hindmarsh, and Linda R. Petzold, "Using Krylov Methods in the
-!!    Solution of Large-Scale Differential-Algebraic Systems", SIAM J. Sci. Comput., 15 (1994),
-!!    pp. 1467-1488.
+!! 1. Peter N. Brown, Alan C. Hindmarsh, and Linda R. Petzold, "Using Krylov Methods in
+!!    the Solution of Large-Scale Differential-Algebraic Systems", SIAM J. Sci. Comput.,
+!!    15 (1994), pp. 1467-1488.
 !!
 !! @note
-!! [[example_heat]] solves the same problem, but without using incomplete LU factorization.
+!! [[example_heat]] solves the same problem, but without using incomplete LU
+!! factorization.
 
    use, intrinsic :: iso_c_binding, only: c_loc
    use iso_fortran_env, only: stdout => output_unit
-   use daskr_kinds, only: dp, one, zero
+   use daskr_kinds, only: dp, zero
    use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, ilu_options, DASKR_KRYLOV, DASKR_ROOT_FOUND, &
                     ILU_METHOD_ILUT
-   use heatilu_m, only: heatilu_data, nrt, psetup, psolve, res, root, uinit
+   use heat_ilu_m, only: heat_ilu_data, m, neq, nrt, psetup, psolve, res, root, uinit
    implicit none
 
-   integer, parameter :: m = 10, neq = (m + 2)**2, ml = 1, mu = 1
-   integer, parameter :: lenpfac = 5, lenplufac = 5, lfililut = 5
-   real(dp), parameter :: permtol = 0.01_dp, tolilut = 0.001_dp
-   integer :: iout, nout, ierr, jroot(nrt)
+   integer, parameter :: ml = 1, mu = 1
+   integer :: iout, ierr, jroot(nrt), nre
    real(dp) :: avdim, t, tout, umax
    real(dp) :: u(neq), udot(neq)
-   integer :: nre
    type(ilu_options) :: ilu_opts
-   type(heatilu_data), target :: d
+   type(heat_ilu_data), target :: d
    type(daskr_callbacks) :: callbacks
    type(daskr_config) :: config
    type(daskr_solver) :: solver
    type(daskr_status) :: status
    type(daskr_statistics) :: stats
 
-   ! Set parameters for the problem being solved. They are communicated to the callbacks
-   ! through the user data.
-   d%m = m
-   d%neq = neq
-   d%dx = one/(m + 1)
-   d%coeff = one/d%dx**2
-
    ! Set the options of the sparse preconditioner and allocate its data: half-bandwidths,
    ! storage (average number of nonzeros per row of J and of the fill-in), the incomplete
-   ! factorization (ILUT with fill-in parameter LFILILUT and drop tolerance TOLILUT),
+   ! factorization (ILUT with fill-in parameter `lfil` and drop tolerance `tolilut`),
    ! reordering and scaling by the row norms (2-norm).
    ilu_opts%ml = ml
    ilu_opts%mu = mu
-   ilu_opts%lenpfac = lenpfac
-   ilu_opts%lenplufac = lenplufac
+   ilu_opts%lenpfac = 5
+   ilu_opts%lenplufac = 5
    ilu_opts%method = ILU_METHOD_ILUT
-   ilu_opts%lfil = lfililut
+   ilu_opts%lfil = 5
    ilu_opts%reorder = .true.
    ilu_opts%row_norm = .true.
    ilu_opts%norm_type = 2
    ilu_opts%scale_columns = .true.
-   ilu_opts%tolilut = tolilut
-   ilu_opts%permtol = permtol
+   ilu_opts%tolilut = 0.001_dp
+   ilu_opts%permtol = 0.01_dp
    call d%pre%init(neq, ilu_opts, ierr)
    if (ierr /= 0) error stop 'Illegal options of the preconditioner'
 
-   ! Call subroutine UINIT to initialize U and UDOT.
-   call uinit(d, u, udot)
+   ! Initialize u and udot.
+   call uinit(u, udot)
 
    ! Describe the problem to the solver: the procedures, and the user data.
    !
    ! We select the iterative preconditioned Krylov method, and supply the preconditioner
-   ! procedures PSETUP and PSOLVE. Since the preconditioner involves approximate Jacobian
-   ! elements requiring preprocessing, we have a PSETUP routine. The user data are passed
-   ! as a C pointer; the callbacks convert it back with C_F_POINTER.
+   ! procedures `psetup` and `psolve`. Since the preconditioner involves approximate
+   ! Jacobian elements requiring preprocessing, we have a `psetup` routine. The user data
+   ! are passed as a C pointer; the callbacks convert it back with `c_f_pointer`.
    callbacks%res => res
    callbacks%psetup => psetup
    callbacks%psolve => psolve
@@ -297,9 +290,9 @@ program example_heatilu
    config%atol = [1.0e-5_dp]
 
    ! Generate a heading with important parameter values.
-   write (stdout, '(a, /)') 'HEATILU: Heat Equation Example Program for DASKR'
+   write (stdout, '(a, /)') 'example_heat_ilu: heat equation example program for DASKR'
    write (stdout, '(a, i3, a, i4)') 'M+2 by M+2 mesh, M =', m, ', System size NEQ =', neq
-   write (stdout, '(a)') 'Root functions are: R1 = max(u) - 0.1 and R2 = max(u) - 0.01'
+   write (stdout, '(a)') 'Root functions are: r1 = max(u) - 0.1 and r2 = max(u) - 0.01'
    write (stdout, '(a)') 'Linear solver method: Krylov, with preconditioner'
    write (stdout, '(a, i3, a, i3)') &
       'Preconditioner is a sparse approximation with ML =', ml, ' MU =', mu
@@ -307,7 +300,8 @@ program example_heatilu
       'Incomplete factorization option =', ilu_opts%method, ' (1 = ILUT, 2 = ILUTP)'
    write (stdout, '(a, e10.1, a, e10.1, /)') &
       'Tolerances are RTOL =', config%rtol(1), ' ATOL =', config%atol(1)
-   write (stdout, '("t", 12x, "UMAX", 9x, "NQ", 5x, "H", 10x, "STEPS", 5x, "NNI", 5x, "NLI")')
+   write (stdout, '("t", 12x, "UMAX", 9x, "NQ", 5x, "H", 10x, "STEPS", 5x, "NNI", 5x, &
+                   &"NLI")')
 
    ! Check the configuration, allocate the solver, and set the initial point.
    status = solver%initialize(callbacks, neq, config, nroots=nrt)
@@ -319,8 +313,8 @@ program example_heatilu
    !--------------------------------------------------------------------------------------
    ! Solve the problem.
    !
-   ! The solver will be called to compute 11 intermediate solutions from tout=0.01 to
-   ! tout=10.24 by powers of 2.
+   ! The solver will be called to compute 11 intermediate solutions from tout = 0.01 to
+   ! tout = 10.24 by powers of 2.
    !
    ! At each output time, we compute and print the max-norm of the solution (which should
    ! decay exponentially in t). We also print some relevant statistics -- the current
@@ -334,8 +328,7 @@ program example_heatilu
    !--------------------------------------------------------------------------------------
 
    tout = 0.01_dp
-   nout = 11
-   do iout = 1, nout
+   do iout = 1, 11
 
       do
          status = solver%solve(tout, t, u, udot, roots=jroot)
@@ -347,7 +340,7 @@ program example_heatilu
             t, umax, stats%order_last, stats%h_last, stats%nst, stats%nni, stats%nli
 
          if (status%code == DASKR_ROOT_FOUND) then
-            write (stdout, '(15x, a, 2i3)') '*****   Root found, JROOT =', jroot(1:2)
+            write (stdout, '(15x, a, 2i3)') '*****   Root found, JROOT =', jroot
          else
             exit
          end if
@@ -365,12 +358,12 @@ program example_heatilu
    end do
 
    ! Display some final statistics for the problem.
-   ! The ratio NLI/NNI is the average dimension of the Krylov subspace involved in the
+   ! The ratio nli/nni is the average dimension of the Krylov subspace involved in the
    ! Krylov linear iterative method.
    stats = solver%statistics()
    nre = stats%nre + stats%nje*(ml + mu + 1)
    avdim = zero
-   if (stats%nni /= 0) avdim = real(stats%nli)/real(stats%nni)
+   if (stats%nni /= 0) avdim = real(stats%nli, dp)/stats%nni
 
    write (stdout, '(/, a)') 'Final statistics for this run:'
    write (stdout, '(a, i5)') 'Number of time steps ................ =', stats%nst
@@ -385,4 +378,4 @@ program example_heatilu
    write (stdout, '(i5, 1x, a, i5, 1x, a)') &
       stats%ncfn, 'nonlinear conv. failures,', stats%ncfl, 'linear conv. failures'
 
-end program example_heatilu
+end program example_heat_ilu

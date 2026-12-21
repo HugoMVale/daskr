@@ -50,7 +50,7 @@ module daskr_ilupre
 !!
 !! ## Example
 !!
-!! The program [[example_heatilu]] demonstrates the use of this preconditioner.
+!! The program [[example_heat_ilu]] demonstrates the use of this preconditioner.
 
    use, intrinsic :: iso_c_binding, only: c_ptr
    use daskr_kinds, only: dp, zero, one

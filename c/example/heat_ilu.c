@@ -1,7 +1,7 @@
 /* The heat equation on the unit square, u_t = u_xx + u_yy, with u = 0 on the boundary and
  * u(x, y, 0) = 16 x (1 - x) y (1 - y). The (M+2) x (M+2) mesh gives a DAE system of size
  * NEQ = (M+2)^2: an ODE at each interior point, and the equation u = 0 at each boundary
- * point. It is the problem of example/example_heatilu.f90, solved on 0 <= t <= 10.24.
+ * point. It is the problem of example/example_heat_ilu.f90, solved on 0 <= t <= 10.24.
  *
  * It shows the Krylov method with the built-in sparse preconditioner
  * (DASKR_PRECOND_ILU): an incomplete LU factorization (ILUT) of a sparse approximation of
