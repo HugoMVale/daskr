@@ -1,0 +1,83 @@
+name: Test with Flang
+
+on: [push, pull_request, workflow_dispatch]
+
+# meson 1.13.0 passes clang-only -Werror=... options in the sanity check of the Fortran
+# compiler, which flang rejects ("Compiler flang cannot compile programs"). Pinned to 1.12.1
+# in the jobs that use meson; remove the pin when a fixed meson is released.
+jobs:
+
+  # Quick test in Ubuntu with fpm
+  test_quick:
+    runs-on: ubuntu-latest
+    steps:
+    
+      - name: Set up Fortran
+        uses: gha3mi/setup-fortran-conda@latest
+        with:
+          compiler: flang
+          compiler-version: 22
+          platform: ubuntu-latest
+          extra-packages: "openblas pkg-config"
+      
+      - name: Test debug
+        run: |
+          fpm test --profile debug --compiler flang-new
+        
+  # Test in Ubuntu with meson (tests, examples). The comment of the matrix says that meson
+  # failed there in the past; the job does not stop the workflow, to see whether it works now
+  test_meson_linux:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+
+      - name: Set up Fortran
+        uses: gha3mi/setup-fortran-conda@latest
+        with:
+          compiler: flang
+          compiler-version: 22
+          platform: ubuntu-latest
+          extra-packages: "clang pkg-config meson=1.12.1"
+
+      - name: Test Debug
+        run: |
+          printf "[binaries]\nc = 'clang'\nfortran = 'flang'\n" > flang.ini
+          meson setup build_debug --native-file flang.ini --buildtype=debug -Dblas_option=refblas -Dbuild_tests=true -Dbuild_examples=true
+          meson compile -C build_debug
+          meson test -C build_debug --print-errorlogs
+
+  # Matrix test with meson
+  test_matrix:
+    name: ${{ matrix.os }}-${{ matrix.compiler }}-${{ matrix.compiler-version }}
+    runs-on: ${{ matrix.os }}
+    needs: test_quick
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest] # fails in ubuntu; can't find iso_fortran_env
+        compiler: [flang]
+        compiler-version: ["22", "23"]
+                
+    steps:
+      - name: Set up Fortran
+        uses: gha3mi/setup-fortran-conda@latest
+        with:
+          compiler: ${{ matrix.compiler }}
+          compiler-version: ${{ matrix.compiler-version }}
+          platform: ${{ matrix.os }}
+          extra-packages: "openblas pkg-config meson=1.12.1"
+
+      - name: Test Debug
+        run: |
+          meson setup --wipe build_debug --buildtype=debug --backend=ninja -Dbuild_tests=true
+          meson compile -C build_debug
+          meson test -C build_debug
+
+      - name: Test Release
+        run: |
+          meson setup --wipe build_release --buildtype=release --backend=ninja -Dbuild_tests=true
+          meson compile -C build_release
+          meson test -C build_release
+   
+# fpm+windows+flang: fails  
+# flang-new: error: unsupported option '-fPIC' for target 'x86_64-pc-windows-msvc'

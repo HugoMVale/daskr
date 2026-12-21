@@ -1,12 +1,12 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/examples/dkrdem.f`
-!-----------------------------------------------------------------------------------------
-
 module krdem1_m
 !! Procedures for [[test_krdem1]].
 
-   use daskr_kinds, only: rk, zero, one
+   use iso_c_binding, only: c_ptr
+   use iso_fortran_env, only: real64
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
    private
 
    integer, parameter :: neq = 1, nrt = 2
@@ -16,25 +16,26 @@ module krdem1_m
 
 contains
 
-   pure subroutine res(t, y, ydot, cj, delta, ierr, rpar, ipar)
+   pure subroutine res(neq, t, y, ydot, cj, delta, ierr, data)
    !! Residuals routine.
 
-      real(rk), intent(in):: t
-      real(rk), intent(in):: y(neq)
-      real(rk), intent(in):: ydot(neq)
-      real(rk), intent(in):: cj
-      real(rk), intent(out):: delta(neq)
-      integer, intent(out) :: ierr
-      real(rk), intent(inout):: rpar
-      integer, intent(inout) :: ipar
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
+      real(dp), intent(in) :: cj
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
 
       ! Check Y to make sure that it is valid input.
-      ! If Y is less than or equal to zero, this is invalid input.
+      ! If Y is less than or equal to zero, this is invalid input: the error is
+      ! recoverable (ierr > 0), the solver tries a smaller step.
       if (y(1) <= zero) then
-         ierr = -1
+         ierr = 1
       else
-         call f(t, y, delta)
-         delta = ydot - delta
+         call f(t, y(1:neq), delta(1:neq))
+         delta(1:neq) = ydot(1:neq) - delta(1:neq)
       end if
 
    end subroutine res
@@ -42,27 +43,26 @@ contains
    pure subroutine f(t, y, ydot)
    !! dy1/dt routine.
 
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: y(:)
-      real(rk), intent(out) :: ydot(:)
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(:)
+      real(dp), intent(out) :: ydot(:)
 
-      ydot(1) = ((2*log(y(1)) + 8.0_rk)/t - 5.0_rk)*y(1)
+      ydot(1) = ((2*log(y(1)) + 8.0_dp)/t - 5.0_dp)*y(1)
 
    end subroutine f
 
-   pure subroutine root(neq, t, y, ydot, nrt, rval, rpar, ipar)
+   pure subroutine root(neq, t, y, ydot, nroots, rval, data)
      !! Roots routine.
       integer, intent(in) :: neq
-      real(rk), intent(in) :: t
-      real(rk), intent(in) :: y(neq)
-      real(rk), intent(in) :: ydot(neq)
-      integer, intent(in) :: nrt
-      real(rk), intent(out) :: rval(nrt)
-      real(rk), intent(in) :: rpar
-      integer, intent(in) :: ipar
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      type(c_ptr), value :: data
 
       rval(1) = ydot(1)
-      rval(2) = log(y(1)) - 2.2491_rk
+      rval(2) = log(y(1)) - 2.2491_dp
 
    end subroutine root
 
@@ -92,16 +92,25 @@ program test_krdem1
 !! If the errors are too large, or other difficulty occurs, a warning message is printed.
 !! To run the demonstration problem with full printing, set `iprint = 3`.
 
-   use iso_fortran_env, only: stdout => output_unit
-   use daskr_kinds, only: rk, zero, one, two
+   use iso_fortran_env, only: stdout => output_unit, real64
+   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
+                    daskr_status, DASKR_ROOT_FOUND
    use krdem1_m, only: res, root, neq, nrt
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
+   real(dp), parameter :: two = 2.0_dp
 
-   integer, parameter :: lrwork = 76, liwork = 41 ! @todo: replace by formula or alloc
-   integer :: idid, iout, ipar, jdum, jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst
-   integer :: info(20), iwork(liwork), jroot(2)
-   real(rk) :: er, ero, errt, psdum, rpar, t, tout, yt
-   real(rk) :: atol(neq), rtol(neq), rwork(lrwork), y(neq), ydot(neq)
+   integer :: iout, jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst
+   integer :: jroot(nrt)
+   real(dp) :: er, ero, errt, t, tout, yt
+   real(dp) :: y(neq), ydot(neq)
+   type(daskr_callbacks) :: callbacks
+   type(daskr_config) :: config
+   type(daskr_solver) :: solver
+   type(daskr_status) :: status
+   type(daskr_statistics) :: stats
 
    ! Set report options
    lout = stdout
@@ -109,22 +118,17 @@ program test_krdem1
 
    ! Initialize variables and set tolerance parameters.
    nerr = 0
-   idid = 0
-   info = 0
-   rtol = zero
-   atol = 1e-6_rk
+   config%rtol = [zero]
+   config%atol = [1e-6_dp]
 
-   ! Set INFO(11) = 1 if DASKR is to compute the initial YDOT, and generate an initial guess
-   ! for YDOT. Otherwise, set INFO(11) = 0 and supply the correct initial value for YDOT.
-   info(11) = 0
+   ! No initial condition calculation (the default): the correct initial YDOT is supplied.
    y(1) = one
-   ydot(1) = 3.0_rk
+   ydot(1) = 3.0_dp
 
    ! Note: JTYPE indicates the Jacobian type:
    ! JTYPE = 1 ==> Jacobian is dense and user-supplied
-   ! JTYPE = 2 ==> Jacobian is dense and computed internally
+   ! JTYPE = 2 ==> Jacobian is dense and computed internally (no `jac` callback)
    jtype = 2
-   info(5) = 2 - jtype
    if (iprint >= 2) then
       write (lout, '(/, a, /)') 'DKRDEM-1: Test Program for DASKR'
       write (lout, '(a)') 'Problem is  dy/dt = ((2*ln(y)+8)/t - 5)*y,  y(1) = 1'
@@ -133,20 +137,26 @@ program test_krdem1
       write (lout, '(a)') 'r1 = dy/dt  (root at t = 2.5)'
       write (lout, '(a)') 'r2 = ln(y) - 2.2491  (roots at t = 2.47 and t = 2.53)'
       write (lout, '(a, e10.1, a, e10.1, a, i3, /)') &
-         'RTOL =', rtol(1), ' ATOL =', atol(1), ' JTYPE =', jtype
+         'RTOL =', config%rtol(1), ' ATOL =', config%atol(1), ' JTYPE =', jtype
    end if
 
-   ! Call DASKR in loop over TOUT values = 2, 3, 4, 5, 6.
+   callbacks%res => res
+   callbacks%roots => root
+   status = solver%initialize(callbacks, neq, config, nroots=nrt)
+   if (.not. status%ok()) error stop trim(status%message())
    t = one
+   status = solver%start(t, y, ydot)
+   if (.not. status%ok()) error stop trim(status%message())
+
+   ! Call the solver in loop over TOUT values = 2, 3, 4, 5, 6.
    tout = two
    ero = zero
    do iout = 1, 5
       do
-         call daskr(res, neq, t, y, ydot, tout, info, rtol, atol, idid, &
-                    rwork, lrwork, iwork, liwork, rpar, ipar, jdum, psdum, root, nrt, jroot)
+         status = solver%solve(tout, t, y, ydot, roots=jroot)
 
          ! Print Y and error in Y, and print warning if error too large.
-         yt = exp(-t**2 + 5*t - 4.0_rk)
+         yt = exp(-t**2 + 5*t - 4.0_dp)
          er = y(1) - yt
 
          if (iprint > 2) then
@@ -154,11 +164,11 @@ program test_krdem1
                'At t =', t, ' y =', y(1), ' error =', er
          end if
 
-         if (idid < 0) exit
+         if (.not. status%ok()) exit
 
-         er = abs(er)/atol(1)
+         er = abs(er)/config%atol(1)
          ero = max(ero, er)
-         if (er >= 1e3_rk) then
+         if (er >= 1e3_dp) then
             nerr = nerr + 1
             if (iprint >= 2) then
                write (lout, '(/, a, /)') 'WARNING: Error exceeds 1e3*tolerance'
@@ -168,7 +178,7 @@ program test_krdem1
          ! If no root found, increment TOUT and loop back.
          ! If a root was found, write results and check root location.
          ! Then return to DASKR to continue the integration.
-         if (idid /= 5) then
+         if (status%code /= DASKR_ROOT_FOUND) then
             tout = tout + one
             exit
          else
@@ -177,14 +187,14 @@ program test_krdem1
                   'Root found at t =', t, ' JROOT =', jroot(1:2)
             end if
 
-            if (jroot(1) /= 0) errt = t - 2.5_rk
-            if (jroot(2) /= 0 .and. t <= 2.5_rk) errt = t - 2.47_rk
-            if (jroot(2) /= 0 .and. t > 2.5_rk) errt = t - 2.53_rk
+            if (jroot(1) /= 0) errt = t - 2.5_dp
+            if (jroot(2) /= 0 .and. t <= 2.5_dp) errt = t - 2.47_dp
+            if (jroot(2) /= 0 .and. t > 2.5_dp) errt = t - 2.53_dp
             if (iprint > 2) then
                write (lout, '(4x, a, e12.4, /)') 'Error in t location of root is', errt
             end if
 
-            if (abs(errt) >= 1e-3_rk) then
+            if (abs(errt) >= 1e-3_dp) then
                nerr = nerr + 1
                if (iprint >= 2) then
                   write (lout, '(/, a, /)') 'WARNING: Root error exceeds 1e-3'
@@ -195,16 +205,17 @@ program test_krdem1
 
       end do
 
-      if (idid < 0) exit
+      if (.not. status%ok()) exit
 
    end do
 
    ! Problem complete. Print final statistics.
-   if (idid < 0) nerr = nerr + 1
-   nst = iwork(11)
-   nre = iwork(12)
-   nje = iwork(13)
-   nrte = iwork(36)
+   if (.not. status%ok()) nerr = nerr + 1
+   stats = solver%statistics()
+   nst = stats%nst
+   nre = stats%nre
+   nje = stats%nje
+   nrte = stats%nrte
    nrea = nre
    if (jtype == 2) nre = nre + neq*nje
 

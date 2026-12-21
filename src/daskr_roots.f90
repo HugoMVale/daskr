@@ -1,0 +1,463 @@
+module daskr_roots
+!! Root finding.
+
+   use daskr_kinds, only: dp, zero, half, one, two
+   use daskr_blas_interfaces, only: dcopy
+   use daskr_problem, only: dae_problem
+   use daskr_stats, only: daskr_statistics
+   use daskr_bdf, only: bdf_state, bdf_interpolate
+   implicit none
+   private
+
+   public :: root_state, root_init, root_check, root_locate
+
+   type :: root_state
+   !! State of the root search.
+      real(dp), allocatable :: r0(:)
+         !! Values of the root functions at `t0`.
+      real(dp), allocatable :: r1(:)
+         !! Work array: values of the root functions at the end of the interval.
+      real(dp), allocatable :: rx(:)
+         !! Work array: values of the root functions at the point of the search.
+      real(dp) :: t0 = zero
+         !! Time of the last evaluation of the root functions.
+      real(dp) :: tlast = zero
+         !! Time of the last return of the solver.
+      integer :: irfnd = 0
+         !! Flag: `1` if a root was found on the last call of the solver.
+      real(dp) :: alpha = zero
+         !! State of [[root_locate]]: factor of the Illinois algorithm.
+      real(dp) :: x2 = zero
+         !! State of [[root_locate]]: last point where \(R\) was requested.
+      integer :: imax = 0
+         !! State of [[root_locate]]: index of the component with the largest relative
+         !! change.
+      integer :: last = 0
+         !! State of [[root_locate]]: `1` if the last move was of `x1`, `0` if it was of
+         !! `x0`.
+   end type root_state
+
+contains
+
+   pure subroutine root_init(root, nrt, ierr)
+   !! Allocates the arrays of `root` for `nrt` root functions, and sets all values to
+   !! zero.
+      type(root_state), intent(out) :: root
+         !! State of the root search.
+      integer, intent(in) :: nrt
+         !! Number of root functions.
+      integer, intent(out) :: ierr
+         !! `0` success; `1` out of memory. After an error the arrays are not allocated.
+
+      allocate (root%r0(nrt), root%r1(nrt), root%rx(nrt), stat=ierr)
+      if (ierr /= 0) then
+         ierr = 1
+         if (allocated(root%r0)) deallocate (root%r0)
+         if (allocated(root%r1)) deallocate (root%r1)
+         if (allocated(root%rx)) deallocate (root%rx)
+         return
+      end if
+      root%r0 = zero
+      root%r1 = zero
+      root%rx = zero
+   end subroutine root_init
+
+   impure subroutine root_check(job, problem, stats, nrt, neq, tn, tout, y, yp, bdf, &
+                                root, jroot, irt, uround)
+   !! This routine checks for the presence of a root of \(R(t,y,\dot{y})\) in the vicinity
+   !! of the current \(t\), in a manner depending on the input flag `job`. It calls
+   !! [[root_locate]] to locate the root as precisely as possible.
+   !!
+   !! The root search state (the time `t0` of the last evaluation of \(R\), the time
+   !! `tlast` of the last return of the solver, the flag `irfnd` and the values of \(R\))
+   !! is in `root`. The number of calls to the root functions is `stats%nrte`.
+   !!
+   !! In DASKR: `DRCHEK`.
+
+
+      integer, intent(in) :: job
+         !! Type of call:
+         !!
+         !! * `1`: the problem is being initialized, and a root is sought at or very near
+         !!   the initial \(t\).
+         !! * `2`: a continuation call to the solver was just made, and a root is sought
+         !!   in the relevant part of the step last taken.
+         !! * `3`: a successful step was just taken, and a root is sought in the interval
+         !!   of the step.
+      class(dae_problem), intent(inout) :: problem
+         !! The problem; its root functions are called.
+      type(daskr_statistics), intent(inout) :: stats
+         !! Counters; `nrte` is updated.
+      integer, intent(in) :: nrt
+         !! Number of root functions.
+      integer, intent(in) :: neq
+         !! Problem size.
+      real(dp), intent(in) :: tn
+         !! Current value of the independent variable.
+      real(dp), intent(in) :: tout
+         !! Final output time for the solver.
+      real(dp), intent(inout) :: y(*)
+         !! Solution vector. On return with `irt = 1`, it is the solution at the root.
+      real(dp), intent(inout) :: yp(*)
+         !! Derivative of the solution vector.
+      type(bdf_state), intent(in) :: bdf
+         !! State of the BDF method: `phi`, `psi` and `kold` are used to interpolate.
+      type(root_state), intent(inout) :: root
+         !! State of the root search: `r0` (input for `job >= 2`, output in all cases),
+         !! `t0`, `tlast`, `irfnd`, the work arrays `r1` and `rx`, and the state of
+         !! [[root_locate]]. On return with `irt = 1`, `t0` is the root location.
+      integer, intent(inout) :: jroot(*)
+         !! Root information: `jroot(i) = 1` if \(R_i\) has a root at the returned \(t\)
+         !! and changes from negative to positive, `-1` if it changes from positive to
+         !! negative, and `0` otherwise.
+      integer, intent(out) :: irt
+         !! Completion flag:
+         !!
+         !! * `0`: no root was found.
+         !! * `-1`: `job = 1` and a zero was found both at `t0` and very close to `t0`.
+         !! * `-2`: `job = 2` and some \(R_i\) was found to have a zero both at `t0` and
+         !!   very close to `t0`.
+         !! * `1`: a legitimate root was found (`job = 2` or `3`). On return, `t0` is the
+         !!   root location, and `y` is the corresponding solution vector.
+      real(dp), intent(in) :: uround
+         !! Unit roundoff.
+
+      integer :: i, jflag
+      real(dp) :: h, hminr, t1, temp1, temp2, x
+      logical :: zroot
+
+      ! The state of `root_locate` is only needed during one search.
+      root%alpha = zero
+      root%x2 = zero
+      root%imax = 0
+      root%last = 0
+
+      h = bdf%psi(1)
+      irt = 0
+      jroot(1:nrt) = 0
+      hminr = (abs(tn) + abs(h))*uround*100.0_dp
+
+      select case (job)
+
+      case (1)
+         ! Evaluate R at initial T (= RWORK(LT0)); check for zero values.
+         call bdf_interpolate(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+         call problem%roots(root%t0, y, yp, root%r0)
+         stats%nrte = 1
+         zroot = any(abs(root%r0(1:nrt)) == zero)
+         if (.not. zroot) return
+         ! R has a zero at T. Look at R at T + (small increment).
+         temp2 = max(hminr/abs(h), 0.1_dp)
+         temp1 = temp2*h
+         root%t0 = root%t0 + temp1
+         do i = 1, neq
+            y(i) = y(i) + temp2*bdf%phi(i, 2)
+         end do
+         call problem%roots(root%t0, y, yp, root%r0)
+         stats%nrte = stats%nrte + 1
+         zroot = any(abs(root%r0(1:nrt)) == zero)
+         if (.not. zroot) return
+         ! R has a zero at T and also close to T. Take error return.
+         irt = -1
+         return
+
+      case (2)
+         if (root%irfnd /= 0) then
+            ! If a root was found on the previous step, evaluate R0 = R(T0).
+            call bdf_interpolate(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+            call problem%roots(root%t0, y, yp, root%r0)
+            stats%nrte = stats%nrte + 1
+            zroot = .false.
+            do i = 1, nrt
+               if (abs(root%r0(i)) == zero) then
+                  zroot = .true.
+                  jroot(i) = 1
+               end if
+            end do
+            if (zroot) then
+               ! R has a zero at T0. Look at R at T0+ = T0 + (small increment).
+               temp1 = sign(hminr, h)
+               root%t0 = root%t0 + temp1
+               if ((root%t0 - tn)*h < zero) then
+                  call bdf_interpolate(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, &
+                                       bdf%psi)
+               else
+                  temp2 = temp1/h
+                  do i = 1, neq
+                     y(i) = y(i) + temp2*bdf%phi(i, 2)
+                  end do
+               end if
+               call problem%roots(root%t0, y, yp, root%r0)
+               stats%nrte = stats%nrte + 1
+               do i = 1, nrt
+                  if (abs(root%r0(i)) > zero) cycle
+                  if (jroot(i) == 1) then
+                     ! If Ri has a zero at both T0+ and T0, return an error flag.
+                     irt = -2
+                     return
+                  else
+                     ! If Ri has a zero at T0+, but not at T0, return valid root.
+                     jroot(i) = int(-sign(one, root%r0(i)))
+                     irt = 1
+                  end if
+               end do
+               if (irt == 1) return
+            end if
+            ! R0 has no zero components. Proceed to check relevant interval.
+         end if
+         if (tn == root%tlast) return
+
+      case (3)
+         continue
+
+      end select
+
+      ! Set T1 to TN or TOUT, whichever comes first, and get R at T1.
+      if ((tout - tn)*h >= zero) then
+         t1 = tn
+      else
+         t1 = tout
+         if ((t1 - root%t0)*h <= zero) return
+      end if
+      call bdf_interpolate(tn, t1, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+      call problem%roots(t1, y, yp, root%r1)
+      stats%nrte = stats%nrte + 1
+
+      ! Call root_locate to search for root in interval from T0 to T1.
+      jflag = 0
+      do
+         call root_locate(nrt, hminr, jflag, t1, x, jroot, root)
+         if (jflag > 1) exit
+         call bdf_interpolate(tn, x, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+         call problem%roots(x, y, yp, root%rx)
+         stats%nrte = stats%nrte + 1
+      end do
+      root%t0 = x
+      call dcopy(nrt, root%rx, 1, root%r0, 1)
+      if (jflag == 4) return
+
+      ! Found a root. Interpolate to X and return.
+      call bdf_interpolate(tn, x, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+      irt = 1
+
+   end subroutine root_check
+
+   pure subroutine root_locate(nrt, hmin, jflag, x1, x, jroot, root)
+   !! This subroutine finds the leftmost root of a set of arbitrary functions \(R_i(x)\)
+   !! (\(i = 1, \ldots, nrt\)) in an interval \((x_0, x_1)\). Only roots of odd
+   !! multiplicity (i.e. changes of sign of the \(R_i\)) are found. Here the sign of \(x_1
+   !! - x_0\) is arbitrary, but is constant for a given problem, and *leftmost* means
+   !! nearest to \(x_0\).
+   !! The values of the vector-valued function \(R(x) = (R_i, i = 1, \ldots, nrt)\) are
+   !! communicated through the call sequence. The method used is the Illinois algorithm.
+   !!
+   !! ## Reference
+   !!
+   !! Kathie L. Hiebert and Lawrence F. Shampine, Implicitly Defined Output Points for
+   !! Solutions of ODEs, Sandia Report SAND80-0180, February 1980.
+   !!
+   !! In DASKR: `DROOTS`.
+
+
+      integer, intent(in) :: nrt
+         !! Number of functions \(R_i\), or the number of components of the vector valued
+         !! function \(R(x)\).
+      real(dp), intent(in) :: hmin
+         !! Resolution parameter in `x`. When a root is found, it is located only to
+         !! within an error of `hmin` in `x`. Typically, it should be set to something on
+         !! the order of `100*uround*max(abs(x0), abs(x1))`, where `uround` is the unit
+         !! roundoff of the machine.
+      integer, intent(inout) :: jflag
+         !! Flag for input and output communication. On input, set `jflag = 0` on the
+         !! first call for the problem, and leave it unchanged until the problem is
+         !! completed (it is
+         !! completed when `jflag >= 2` on return). On output, it has the following
+         !! values:
+         !!
+         !! * `1`: needs a value of \(R(x)\). Set `rx = R(x)` and call again.
+         !! * `2`: a root has been found. The root is at `x`, and `rx` contains \(R(x)\)
+         !!   (actually, `x` is the rightmost approximation to the root on an interval
+         !!   \((x_0, x_1)\) of size `hmin` or less).
+         !! * `3`: `x = x1` is a root, with one or more of the \(R_i\) being zero at `x1`
+         !!   and no sign changes in \((x_0, x_1)\). `rx` contains \(R(x)\) on output.
+         !! * `4`: no roots (of odd multiplicity) were found in \((x_0, x_1)\) (no sign
+         !!   changes).
+      real(dp), intent(inout) :: x1
+         !! Endpoint of the interval where roots are sought. The other endpoint, `x0`, is
+         !! `root%t0`. They are input when `jflag = 0` (first call), and must be left
+         !! unchanged between calls until the problem is completed. `x0` and `x1` must be
+         !! distinct, but `x1 - x0` may be of either sign. However, the notion of *left*
+         !! and *right* is used to mean nearer to `x0` or `x1`, respectively. When
+         !! `jflag >= 2` on return, `x0` and `x1` are output, and are the endpoints of the
+         !! relevant interval.
+      real(dp), intent(out) :: x
+         !! Independent variable value. When `jflag = 1` on output, `x` is the point at
+         !! which \(R(x)\) is to be evaluated and loaded into `rx`. When `jflag = 2` or
+         !! `3`, `x` is the root. When `jflag = 4`, `x` is the right endpoint of the
+         !! interval, `x1`.
+      integer, intent(inout) :: jroot(nrt)
+         !! Root information. When `jflag = 2` or `3`, it indicates which components of
+         !! \(R(x)\) have a root at `x`, and the direction of the sign change across the
+         !! root in the direction of integration: `jroot(i) = 1` if \(R_i\) has a root and
+         !! changes from - to +, `jroot(i) = -1` if \(R_i\) has a root and changes from +
+         !! to -, and `jroot(i) = 0` otherwise.
+      type(root_state), intent(inout) :: root
+         !! State of the root search. `root%t0` is the endpoint `x0`. `root%r0`, `root%r1`
+         !! and `root%rx` are the values \(R(x_0)\), \(R(x_1)\) and \(R(x)\):
+         !!
+         !! * `r0`: when `jflag = 0`, it is input and none of the `r0(i)` should be zero.
+         !!   When `jflag >= 2` on return, it is output.
+         !! * `r1`: when `jflag = 0`, it is input. When `jflag >= 2` on return, it is
+         !!   output.
+         !! * `rx`: input when `jflag = 1`, and output when `jflag >= 2`.
+         !!
+         !! `alpha`, `x2`, `imax` and `last` are the state kept between the calls:
+         !! factor of the Illinois algorithm, last point where \(R\) was requested,
+         !! index of the component with the largest relative change, and `1` if the last
+         !! move was of `x1`, `0` if it was of `x0`.
+
+      real(dp), parameter :: tenth = 0.1_dp, five = 5.0_dp
+
+      integer :: i, imxold, nxlast
+      real(dp) :: t2, tmax, fracint, fracsub
+      logical :: zroot, sgnchg, xroot
+
+      if (jflag == 1) then
+
+         ! Check to see in which interval R changes sign.
+         imxold = root%imax
+         root%imax = 0
+         tmax = zero
+         zroot = .false.
+         do i = 1, nrt
+            if (abs(root%rx(i)) > zero) then
+               ! Neither R0(i) nor RX(i) can be zero at this point.
+               if (sign(one, root%r0(i)) == sign(one, root%rx(i))) cycle
+               t2 = abs(root%rx(i)/(root%rx(i) - root%r0(i)))
+               if (t2 <= tmax) cycle
+               tmax = t2
+               root%imax = i
+            else
+               zroot = .true.
+            end if
+         end do
+         sgnchg = root%imax > 0
+         if (.not. sgnchg) root%imax = imxold
+         nxlast = root%last
+         if (sgnchg) then
+            ! Sign change between X0 and X2, so replace X1 with X2.
+            x1 = root%x2
+            call dcopy(nrt, root%rx, 1, root%r1, 1)
+            root%last = 1
+            xroot = .false.
+         else if (zroot) then
+            ! Zero value at X2 and no sign change in (X0,X2), so X2 is a root.
+            x1 = root%x2
+            call dcopy(nrt, root%rx, 1, root%r1, 1)
+            xroot = .true.
+         else
+            ! No sign change between X0 and X2. Replace X0 with X2.
+            call dcopy(nrt, root%rx, 1, root%r0, 1)
+            root%t0 = root%x2
+            root%last = 0
+            xroot = .false.
+         end if
+         if (abs(x1 - root%t0) <= hmin) xroot = .true.
+
+      else
+
+         ! JFLAG /= 1. Check for change in sign of R or zero at X1.
+         root%imax = 0
+         tmax = zero
+         zroot = .false.
+         do i = 1, nrt
+            if (abs(root%r1(i)) > zero) then
+               ! At this point, R0(i) has been checked and cannot be zero.
+               if (sign(one, root%r0(i)) == sign(one, root%r1(i))) cycle
+               t2 = abs(root%r1(i)/(root%r1(i) - root%r0(i)))
+               if (t2 <= tmax) cycle
+               tmax = t2
+               root%imax = i
+            else
+               zroot = .true.
+            end if
+         end do
+
+         if (root%imax == 0) then
+            ! No sign change in the interval. Check for zero at right endpoint.
+            if (zroot) then
+               ! Zero value at X1 and no sign change in (X0,X1). Return JFLAG = 3.
+               x = x1
+               call dcopy(nrt, root%r1, 1, root%rx, 1)
+               do i = 1, nrt
+                  jroot(i) = 0
+                  if (abs(root%r1(i)) == zero) jroot(i) = int(-sign(one, root%r0(i)))
+               end do
+               jflag = 3
+            else
+               ! No sign changes in this interval. Set X = X1, return JFLAG = 4.
+               call dcopy(nrt, root%r1, 1, root%rx, 1)
+               x = x1
+               jflag = 4
+            end if
+            return
+         end if
+
+         ! There is a sign change. Find the first root in the interval.
+         xroot = .false.
+         nxlast = 0
+         root%last = 1
+
+      end if
+
+      if (.not. xroot) then
+         ! Not yet found: compute the next point X2, and return to the calling routine to
+         ! get a value of RX = R(X).
+         if (nxlast /= root%last) then
+            root%alpha = one
+         else if (root%last == 0) then
+            root%alpha = two*root%alpha
+         else
+            root%alpha = half*root%alpha
+         end if
+         root%x2 = x1 - (x1 - root%t0)*root%r1(root%imax)/ &
+                   (root%r1(root%imax) - root%alpha*root%r0(root%imax))
+         if (abs(root%x2 - root%t0) < half*hmin) then
+            fracint = abs(x1 - root%t0)/hmin
+            if (fracint > five) then
+               fracsub = tenth
+            else
+               fracsub = half/fracint
+            end if
+            root%x2 = root%t0 + fracsub*(x1 - root%t0)
+         end if
+         if (abs(x1 - root%x2) < half*hmin) then
+            fracint = abs(x1 - root%t0)/hmin
+            if (fracint > five) then
+               fracsub = tenth
+            else
+               fracsub = half/fracint
+            end if
+            root%x2 = x1 - fracsub*(x1 - root%t0)
+         end if
+         jflag = 1
+         x = root%x2
+         return
+      end if
+
+      ! Return with X1 as the root. Set JROOT. Set X = X1 and RX = R1.
+      jflag = 2
+      x = x1
+      call dcopy(nrt, root%r1, 1, root%rx, 1)
+      do i = 1, nrt
+         jroot(i) = 0
+         if (abs(root%r1(i)) == zero) then
+            jroot(i) = int(-sign(one, root%r0(i)))
+         else if (sign(one, root%r0(i)) /= sign(one, root%r1(i))) then
+            jroot(i) = int(sign(one, root%r1(i) - root%r0(i)))
+         end if
+      end do
+
+   end subroutine root_locate
+
+end module daskr_roots

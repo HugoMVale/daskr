@@ -1,0 +1,4 @@
+nl_ires2_old 1 0 1  0.0000000000000000E+000  3.0000000000000000E+000  ! name nc nrt nret t0 tend; then rtol, atol; per return: idid jroot(nrt) nst nre nje netf ncfn ncfl nni nli nps nrte / t y(nc) ydot(nc)
+  9.9999999999999995E-007  1.0000000000000000E-008
+-11 18 37 14 0 1 0 22 0 0 0
+  4.1369094999999988E-002  9.5947427002736463E-001 -9.5949606741520044E-001

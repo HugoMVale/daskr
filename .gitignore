@@ -34,3 +34,11 @@ notes.md
 *.exe
 *.out
 *.app
+
+build
+_build
+builddir
+.vscode
+.venv
+benchmark/scripts/__pycache__/
+PLAN.md

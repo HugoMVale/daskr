@@ -1,0 +1,124 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
+project adheres to [Semantic Versioning](https://semver.org/). Before 1.0.0 the APIs may still
+change.
+
+## [0.2.0] - 2026-12-21
+
+First release of the modernized library. `daskr` is now a Fortran 2018 library with a Fortran
+API, a C API, and no global state. The numerical algorithms are those of the original
+DASKR, whose results the tests reproduce.
+
+### Added
+
+- **Fortran API.** One public module, `daskr`, with reals of kind `real64` (`iso_fortran_env`). A `daskr_solver` object, configured with a
+  `daskr_config` and given the procedures of the problem in a `daskr_callbacks`
+  (`res`, and optionally `jac`, `psetup`, `psolve`, `roots`, with user data). Its methods:
+  `initialize`, `start`, `correct_initial`, `solve`, `step`, `set_max_step`,
+  `set_max_order`, `statistics` (a `daskr_statistics`) and `tolerances`. Linear solvers:
+  `DASKR_DENSE`, `DASKR_BANDED`, `DASKR_KRYLOV`. It replaces the work arrays `rwork` and
+  `iwork` and the integer array `info` of DASKR by named options.
+- **C API.** The header `daskr/daskr.h` (installed with the library) declares an opaque handle
+  `daskr_solver *`, `daskr_create`, `daskr_initialize`, `daskr_start`,
+  `daskr_correct_initial`, `daskr_solve`, `daskr_step`, `daskr_get_statistics`,
+  `daskr_get_tolerances`, `daskr_set_max_step`, `daskr_set_max_order`, `daskr_destroy`, and
+  the functions for messages, status strings and the ABI version (`DASKR_ABI_VERSION = 1`).
+  Documented in `c/README.md`, with three examples in `c/example/` and C tests.
+- **Shared library** (`-Dbuild_shared=true`): the C ABI only. It exports exactly the functions
+  of the header, through a version script (Linux), an exported symbols list (macOS) or a
+  module definition file (Windows); the vendored BLAS and the Fortran module procedures stay
+  hidden. Fortran programs use the static library.
+- **Thread safety.** No `save` variables, no module variables that change, no `common`: any
+  number of independent solvers can be used at the same time from different threads. One
+  solver is not to be used by two threads at the same time.
+- **Status codes** instead of messages printed to the terminal: `daskr_status` (code,
+  detail, `ok()`, `message()`) in Fortran, `int` codes with `daskr_message`,
+  `daskr_status_string` and `daskr_status_detail` in C. They keep the values of `idid` of
+  DASKR; illegal input (`DASKR_ILLEGAL_INPUT`) has a reason code and a text. The library
+  never stops the program and does no I/O.
+- **Out of memory is a status**, `DASKR_OUT_OF_MEMORY = -20`: every allocation of the
+  library is checked, and `initialize` and `start` (in C also `daskr_correct_initial` and
+  `daskr_get_tolerances`) return it; `daskr_create` returns `NULL`. Array sizes that overflow
+  the default integer are reported the same way.
+- **Preconditioners as types that own their data**, for the Krylov method: banded
+  (`banded_preconditioner`), incomplete LU (`ilu_preconditioner` with `ilu_options`;
+  ILUT and ILUTP) and reaction-based, without and with block-grouping
+  (`rbd_preconditioner`, `rbg_preconditioner`). Several of them can exist at the same time
+  (before, the reaction-based ones kept their data in module variables). In the C API, the
+  banded and the incomplete LU preconditioners are built in (`DASKR_PRECOND_BANDED`,
+  `DASKR_PRECOND_ILU`); a user preconditioner is still possible.
+- **Build options** of meson: `blas_option` (`auto`, `openblas`, `refblas`), `build_shared`,
+  `build_tests`, `build_examples`, `valgrind_tests`. `meson install` installs the library,
+  the C header, the Fortran module files and the licenses. The reference BLAS routines
+  that the library uses are vendored (`external/`), so that no BLAS library is needed with
+  `-Dblas_option=refblas`.
+- **Tests.** Reference cases whose data were generated with the original DASKR code
+  (`original/`), compared with the counters of steps and evaluations too
+  (`DASKR_STRICT=1`); unit tests of the linear solvers, the preconditioners and SPARSKIT;
+  tests of the Fortran and the C API, including the layout of the C structures, concurrent use,
+  the export lists and allocation failures. Valgrind runs on CI.
+- **Documentation**: API documentation generated with FORD, a rewritten `README.md`, and
+  `c/README.md`.
+- **Continuous integration** on Linux, macOS and Windows with gfortran (12 and 14), also
+  with the shared library; flang; Valgrind; coverage.
+- `benchmark/`: comparison with SUNDIALS IDA and the original DASKR (optional, meson
+  option `build_benchmark`); results in `benchmark/REPORT.md`.
+
+### Changed
+
+- The code is Fortran 2018, free form, lower case, in modules named `daskr` or `daskr_*`;
+  no `goto`, labels, `data` statements or messages (`xerrwd`) remain. The solver is
+  divided into procedures with descriptive names (`bdf_step`, `ic_solve`, `gmres`, ...); the
+  documentation of each says which routine of DASKR it is.
+- Examples were ported to the new API (`example_heat`, `example_heat_ilu`, `example_web`,
+  `example_web_ilu`), plus C examples. The output of the examples is that of the original
+  programs.
+- The results of the solver are those of DASKR for the same options: in the strict
+  comparison of the reference cases (gfortran, reference BLAS), the counters of steps and
+  evaluations are equal and the solution agrees to about 1e-10; with another BLAS, compiler
+  or flags, the last bits can differ, and the tests compare within a multiple of the
+  tolerances.
+- Direct solvers keep using LINPACK (not LAPACK), so that the results stay identical to
+  those of DASKR.
+- Documentation of the options, from the findings of the benchmark: `constraints` act
+  only on the initial values, `nonnegative` during the integration; `DASKR_IC_Y` needs
+  a nonsingular dG/dy; `exclude_algebraic` for index 2 and 3 needs suitable absolute
+  tolerances for the Newton iteration; `krylov_tolerance` with weak preconditioners.
+
+### Removed
+
+- The legacy interface: the `ddaskr` driver with `info`, `rwork`, `iwork`, `rpar`, `ipar`, the
+  `iwloc_*` positions in the work arrays, and the legacy procedures of the
+  preconditioners. Use `daskr_solver` (Fortran) or the C API.
+- The module variables of the reaction-based preconditioners.
+
+### Fixed
+
+Errors of the first translation of the code, found by the new tests and corrected before
+the release: a converged step with non-negativity constraints (`info(10) = 2, 3`) ended in
+the failure exit; the array that identifies the algebraic variables of the reaction-based
+preconditioner with block-grouping (`rbgpre`) was wrong; the banded LINPACK routines `dgbfa`
+and `dgbsl` accessed an array out of bounds for `ml = 0`; a second setup of the
+block-grouping preconditioner failed; arguments declared `intent(out)` were read; a call of
+`solve` after a failure of the calculation of the initial values continued from steps that
+were never set up (it now begins again, as DASKR does). None of these is in DASKR itself.
+
+### Differences from DASKR
+
+- The numerical controls of `daskr_config` use `0` for "let the solver choose": the values
+  that DASKR documents as defaults are the same, but an explicit value of `0` cannot be
+  expressed (for example `h0`, the Krylov dimension and the initial-condition controls).
+- A recoverable failure of `res` inside the setup of a built-in preconditioner is reported
+  as a failure of the preconditioner (`DASKR_PRECONDITIONER_FAILED`, -5), where DASKR gives
+  -10.
+- A maximum order lowered on a continuation below the current order is refused
+  (`set_max_order`); in DASKR (`iwork(3)`) the order could then grow beyond the columns of
+  the history array, out of bounds.
+- The code -20 (out of memory) is new; DASKR has no such status.
+- The checks of the input are in a different order, so that for input with several errors
+  the reported reason can differ.
+
+[0.2.0]: https://github.com/HugoMVale/daskr/releases/tag/v0.2.0

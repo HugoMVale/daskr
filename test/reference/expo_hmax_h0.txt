@@ -1,0 +1,4 @@
+expo_hmax_h0 1 0 1  0.0000000000000000E+000  3.0000000000000000E+000  ! name nc nrt nret t0 tend; then rtol, atol; per return: idid jroot(nrt) nst nre nje netf ncfn ncfl nni nli nps nrte / t y(nc) ydot(nc)
+  1.0000000000000000E-002  1.0000000000000000E+000
+3 429 431 2 0 0 0 429 0 0 0
+  3.0000000000000000E+000  4.9788161222052200E-002 -4.9788161221701085E-002
