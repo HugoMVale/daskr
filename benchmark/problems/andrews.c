@@ -1,29 +1,30 @@
 /* Andrews' squeezing mechanism, index-3 formulation (27 equations), t in [0, 0.03].
  *
  * Objects in this file: andrews (index 3, atol weighted per component, works),
- * andrews_raw (index 3, scalar atol: FAILS at t = 0 for daskr, ddaskr and IDA), andrews_i2
- * (velocity-level constraints gp(q) v = 0 instead of g(q) = 0: index 2, same solution).
+ * andrews_raw (index 3, scalar atol: FAILS at t = 0 for daskr, ddaskr and IDA),
+ * andrews_i2 (velocity-level constraints gp(q) v = 0 instead of g(q) = 0: index 2, same
+ * solution).
  *
  * WHY andrews_raw FAILS (benchmark finding, not a bug of the problem or of a solver):
  * residual and Jacobian were checked against the Test Set Fortran (feval: identical to
  * rounding; jeval: approximate, see below) and the initial values are consistent (|G| <
  * 3e-15); the failure is the same with a finite-difference Jacobian, with any choice of
- * excluded components, for h0 = 1e-9..1e-4 and rtol = atol = 1e-4..1e-9, and with the three
- * solvers (IDID -7 / IDA_CONV_FAIL at t = 0, h shrinks to 1e-10). Cause: rounding noise in
- * the Newton iteration. The residual of rows 15..21 contains terms of size |gp^T lambda|
- * ~ 1e4 -> noise ~ 1e-11; the increments of w (index 3) are noise / h^2 (v: / h), i.e.
- * 1e2..1e6 weighted units at h = 1e-6..1e-8, while the weights are rtol |w| + atol with
- * atol = 1e-6 (w ~ 1e4..1e5, v ~ 1e2..1e3, lambda ~ 1e1..1e2): the convergence test (which
- * uses all components, also the ones excluded from the error test) sees a diverging
- * iteration, cuts h, and the noise grows. A plain-Newton script confirms it: the weighted
- * increment of w stays at 1e2..1e3 at h = 1e-6.
- * Remedy (used by andrews and andrews_i2): atol_i = atol * (1 for q, 1e3 for v, 1e5 for w,
- * 30 for lambda), i.e. vector tolerances by the size of the components (the same as scaling
- * the unknowns). Then daskr, ddaskr and IDA integrate to tend with rtol = atol = 1e-4..1e-8
- * with practically the same counts (e.g. 1e-6: nst 263, nre 970, all three). The index-3
- * form fails again for rtol = atol >= ... <= 1e-9 (noise floor, eps/h^2); the index-2 form
- * still works at 1e-9. Excluding only w and lambda from the error test is not enough: v, w
- * and lambda (components 8..27) must be excluded for the index-3 form (15..27 for the
+ * excluded components, for h0 = 1e-9..1e-4 and rtol = atol = 1e-4..1e-9, and with the
+ * three solvers (IDID -7 / IDA_CONV_FAIL at t = 0, h shrinks to 1e-10). Cause: rounding
+ * noise in the Newton iteration. The residual of rows 15..21 contains terms of size |gp^T
+ * lambda| ~ 1e4 -> noise ~ 1e-11; the increments of w (index 3) are noise / h^2 (v: / h),
+ * i.e. 1e2..1e6 weighted units at h = 1e-6..1e-8, while the weights are rtol |w| + atol
+ * with atol = 1e-6 (w ~ 1e4..1e5, v ~ 1e2..1e3, lambda ~ 1e1..1e2): the convergence test
+ * (which uses all components, also the ones excluded from the error test) sees a
+ * diverging iteration, cuts h, and the noise grows. A plain-Newton script confirms it:
+ * the weighted increment of w stays at 1e2..1e3 at h = 1e-6. Remedy (used by andrews and
+ * andrews_i2): atol_i = atol * (1 for q, 1e3 for v, 1e5 for w, 30 for lambda), i.e.
+ * vector tolerances by the size of the components (the same as scaling the unknowns).
+ * Then daskr, ddaskr and IDA integrate to tend with rtol = atol = 1e-4..1e-8 with
+ * practically the same counts (e.g. 1e-6: nst 263, nre 970, all three). The index-3 form
+ * fails again for rtol = atol >= ... <= 1e-9 (noise floor, eps/h^2); the index-2 form
+ * still works at 1e-9. Excluding only w and lambda from the error test is not enough: v,
+ * w and lambda (components 8..27) must be excluded for the index-3 form (15..27 for the
  * index-2 form, where v is index 1).
  *
  * Source: Test Set for IVP solvers (Bari), http://www.dm.uniba.it/~testset/ ,
@@ -399,7 +400,8 @@ static void andrews_algebraic_i2(void *ctx, int *alg)
 static void andrews_atol_scale(void *ctx, double *scale)
 {
    (void)ctx;
-   for (int i = 0; i < NEQ; i++) scale[i] = i < 7 ? 1.0 : i < 14 ? 1e3 : i < 21 ? 1e5 : 30.0;
+   for (int i = 0; i < NEQ; i++)
+      scale[i] = i < 7 ? 1.0 : i < 14 ? 1e3 : i < 21 ? 1e5 : 30.0;
 }
 
 /* Reference solution at t = 0.03 (Test Set, PSIDE, rtol = atol = 1e-14). */
@@ -460,7 +462,8 @@ const bench_problem bench_problem_andrews_i2 = {
 
 const bench_problem bench_problem_andrews = {
    .name = "andrews",
-   .description = "Andrews' squeezing mechanism (Test Set), index-3 DAE, 27 eq., atol scaled",
+   .description = "Andrews' squeezing mechanism (Test Set), index-3 DAE, 27 eq., "
+                  "atol scaled",
    .neq = NEQ,
    .index = 3,
    .t0 = 0.0,

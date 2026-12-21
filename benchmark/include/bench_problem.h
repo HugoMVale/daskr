@@ -1,14 +1,15 @@
 /* Common description of a benchmark problem G(t, y, ydot) = 0.
  *
  * Every solver backend (daskr, original DASKR, IDA) receives the same bench_problem and
- * calls the same callbacks: only the solver differs. A backend adapts these callbacks to the
- * signatures of its solver; the adaptation must not do work that depends on the solver
- * (beyond copying a Jacobian from the canonical storage below to the solver's storage, which
- * is O(nnz) for every backend).
+ * calls the same callbacks: only the solver differs. A backend adapts these callbacks to
+ * the signatures of its solver; the adaptation must not do work that depends on the
+ * solver (beyond copying a Jacobian from the canonical storage below to the solver's
+ * storage, which is O(nnz) for every backend).
  *
  * Conventions
  *  - All arrays are 0-based, column-major.
- *  - Return value of a callback: 0 success, > 0 recoverable error (the solver should retry
+ *  - Return value of a callback: 0 success, > 0 recoverable error (the solver should
+ *    retry
  *    with a smaller step), < 0 unrecoverable error.
  *  - `ctx` is the problem instance created by `create` (NULL if `create` is NULL).
  */
@@ -27,13 +28,14 @@ typedef int (*bench_res_fn)(void *ctx, double t, const double *y, const double *
 
 /* Iteration matrix J = dG/dy + cj dG/dydot. `J` is zero on entry.
  *  Dense (ml < 0): element (i, j) is J[i + j*neq].
- *  Band  (ml >= 0): canonical compact band storage, ld = ml + mu + 1; element (i, j), with
+ *  Band (ml >= 0): canonical compact band storage, ld = ml + mu + 1; element (i, j), with
  *        -mu <= i - j <= ml, is J[(i - j + mu) + j*ld]. */
 typedef int (*bench_jac_fn)(void *ctx, double t, const double *y, const double *ydot,
                             double cj, double *J);
 
 /* Preconditioner of the Krylov methods: setup with the current iteration matrix
- * parameters, then solve P x = b in place (b on entry, x on return). `r` is G(t, y, ydot). */
+ * parameters, then solve P x = b in place (b on entry, x on return). `r` is G(t, y,
+ * ydot). */
 typedef int (*bench_psetup_fn)(void *ctx, double t, const double *y, const double *ydot,
                                const double *r, double cj);
 typedef int (*bench_psolve_fn)(void *ctx, double t, const double *y, const double *ydot,
@@ -47,8 +49,9 @@ struct bench_problem {
    const char *name;        /* short identifier, e.g. "robertson", "heat" */
    const char *description; /* one line */
 
-   /* Size. For scalable problems, `create(n)` sets the size; `neq` is then filled from
-      `get_neq(ctx)`. Fixed-size problems set `neq` and leave create/destroy/get_neq NULL. */
+   /* Size. For scalable problems, `create(n)` sets the size; `neq` is then filled
+      from `get_neq(ctx)`. Fixed-size problems set `neq` and leave create/destroy/
+      get_neq NULL. */
    int neq;
    void *(*create)(int n);
    void (*destroy)(void *ctx);
@@ -61,9 +64,10 @@ struct bench_problem {
    /* Consistent initial values at t0 (y0, ydot0: neq elements). */
    void (*initial)(void *ctx, double *y0, double *ydot0);
 
-   /* Component types: algebraic[i] = 1 for an algebraic component, 0 for a differential
-      one. May be NULL (all differential). Needed for initial-condition calculation and for
-      excluding algebraic (index >= 2) variables from the error test. */
+   /* Component types: algebraic[i] = 1 for an algebraic component, 0 for a
+      differential one. May be NULL (all differential). Needed for initial-condition
+      calculation and for excluding algebraic (index >= 2) variables from the error
+      test. */
    void (*algebraic)(void *ctx, int *alg);
    int exclude_algebraic;    /* 1: exclude algebraic components from the error test */
 

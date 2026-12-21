@@ -4,7 +4,7 @@
  * Mapping of bench_options to INFO (1-based, as in the prologue of ddaskr.f)
  *   INFO(1)  0 first call (1 for the continuation after IDID = -1)
  *   INFO(2)  1  vector tolerances: rtol_i = rtol, atol_i = atol * atol_scale[i]
- *   INFO(3)  0  interval-output mode: the integration goes to each output point, steps past
+ *   INFO(3) 0 interval-output mode: the integration goes to each output point, steps past
  *               it and interpolates (IDID = 3)
  *   INFO(4)  o->tstop: RWORK(1) = tend (re-set before every call)
  *   INFO(5)  analytic_jac (direct methods only)
@@ -33,17 +33,19 @@
  * Sizes (LRW, LIW) follow the formulas of the prologue (+16 slack).
  *
  * Counters (IWORK): NST 11, NRE 12, NJE 13, NETF 14, NCFN 15, NCFL 16, NNI 19, NLI 20,
- * NPS 21, NRTE 36 (all read always: 0 where not applicable). KOLD = IWORK(8), HOLD = RWORK(7). nsetups: -1. nre_ls: nje * neq (dense
- * FD), nje * min(ml+mu+1, neq) (band FD), 0 (analytic Jacobian), -1 (Krylov: the Jv
- * differences are not separated from the other residual calls). NRE counts all residual
- * calls of the solver, the FD ones included. The counters of an initial-condition
- * calculation are reset by DDASKR at the start of the integration and are NOT included (as
- * in the daskr backend, whose statistics start at daskr_start()).
+ * NPS 21, NRTE 36 (all read always: 0 where not applicable). KOLD = IWORK(8), HOLD =
+ * RWORK(7). nsetups: -1. nre_ls: nje * neq (dense FD), nje * min(ml+mu+1, neq) (band FD),
+ * 0 (analytic Jacobian), -1 (Krylov: the Jv differences are not separated from the other
+ * residual calls). NRE counts all residual calls of the solver, the FD ones included. The
+ * counters of an initial-condition calculation are reset by DDASKR at the start of the
+ * integration and are NOT included (as in the daskr backend, whose statistics start at
+ * daskr_start()).
  *
  * max_steps: DDASKR returns IDID = -1 after 500 steps in one call. The backend then
  * continues with INFO(1) = 1. After every call of DDASKR the total number of steps (NST)
  * is compared with max_steps (0: 1e8): failure (solver_code -1) if it is exceeded. The
- * granularity of the limit is one call of DDASKR (up to 500 steps, or one output interval).
+ * granularity of the limit is one call of DDASKR (up to 500 steps, or one output
+ * interval).
  *
  * IDID: 2 tstop reached, 3 tout reached by interpolation, 4 initial conditions computed,
  * 5 root found (continue): success codes; 1 (not returned with INFO(3) = 0) continues.
@@ -57,8 +59,8 @@
  *
  * Fixed in the F77 source, equal to the matched values: Newton iterations per step 4.
  *
- * Messages: on errors DDASKR prints through XERRWD with Fortran I/O (unit 6); the original
- * is not edited, so that output is not suppressed here.
+ * Messages: on errors DDASKR prints through XERRWD with Fortran I/O (unit 6); the
+ * original is not edited, so that output is not suppressed here.
  *
  * Thread safety: NOT thread-safe. Mutable SAVEd variables in ddaskr.f: `SAVE LID, LENID,
  * NONNEG, NCPHI` in DDASKR itself (set on the first call, read on continuation calls),
@@ -177,8 +179,9 @@ static void bd_rt(const int *neq, const double *t, const double *y, const double
    c->p->roots(c->ctx, *t, y, yp, rval);
 }
 
-static void bd_rt_dummy(const int *neq, const double *t, const double *y, const double *yp,
-                        const int *nrt, double *rval, const double *rpar, int *ipar)
+static void bd_rt_dummy(const int *neq, const double *t, const double *y,
+                        const double *yp, const int *nrt, double *rval,
+                        const double *rpar, int *ipar)
 {
    (void)neq; (void)t; (void)y; (void)yp; (void)nrt; (void)rval; (void)rpar; (void)ipar;
 }
@@ -192,7 +195,8 @@ static const char *bd_idid_text(int idid)
    case -1: return "about 500 steps taken (step limit)";
    case -2: return "error tolerances too stringent";
    case -3: return "zero ATOL component and zero solution component";
-   case -5: return "repeated failures in the evaluation or processing of the preconditioner";
+   case -5: return "repeated failures in the evaluation or processing of the "
+                   "preconditioner";
    case -6: return "repeated error test failures";
    case -7: return "the nonlinear solver could not converge";
    case -8: return "the matrix of partial derivatives appears to be singular";
@@ -306,7 +310,8 @@ static int bd_run(const bench_problem *p, void *ctx, int neq, const bench_option
       }
       if (use_id && !p->algebraic)
       {
-         snprintf(r->message, sizeof r->message, "ID array needed: problem->algebraic NULL");
+         snprintf(r->message, sizeof r->message,
+                  "ID array needed: problem->algebraic NULL");
          r->status = 1;
          ok = 0;
       }

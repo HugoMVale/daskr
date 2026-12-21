@@ -68,7 +68,8 @@ int bench_check_problem(const bench_problem *p, int n, double ic_tol, double jac
          for (int j = 0; j < neq; j++)
             for (int i = 0; i < neq; i++)
                if (i - j > ml || j - i > mu)
-                  if (fabs(Jfd[i + (size_t)j * neq]) > out) out = fabs(Jfd[i + (size_t)j * neq]);
+                  if (fabs(Jfd[i + (size_t)j * neq]) > out)
+                     out = fabs(Jfd[i + (size_t)j * neq]);
          if (out > 0.0) {
             printf("  FAIL band: max |J| outside band (ml=%d, mu=%d) = %.3e\n", ml, mu,
                    out);

@@ -10,13 +10,14 @@
  *  - A dense solve of a problem that declares a band (ml >= 0) expands the band to dense.
  *  - The half-bandwidths are read with bench_bandwidth().
  *  - Preconditioner: user psetup/psolve of the problem; none if precond = 0.
- *  - IC: DASKR_IC_ALGEBRAIC or DASKR_IC_Y through daskr_correct_initial(); the first output
+ *  - IC: DASKR_IC_ALGEBRAIC or DASKR_IC_Y through daskr_correct_initial(); the first
+ *    output
  *    point gives the direction (and tstop, if used, the bound of the first step).
  *  - Roots: every root is recorded and the integration continues to the same tout.
  *  - Matched mode: max_order 5, Krylov dimension min(5, neq), 5 restarts, tolerance 0.05
  *    (these are daskr's own defaults, set explicitly). Not alignable through the API: the
- *    maximum number of Newton iterations (fixed at 4 in DASKR), the step-size selection and
- *    the initial-step heuristics (differ from IDA), the Newton convergence tests.
+ *    maximum number of Newton iterations (fixed at 4 in DASKR), the step-size selection
+ *    and the initial-step heuristics (differ from IDA), the Newton convergence tests.
  */
 #include "bench_solver.h"
 #include "bench_util.h"
@@ -152,12 +153,14 @@ static int daskr_run(const bench_problem *p, void *ctx, int neq, const bench_opt
    cfg.h0 = o->h0;
    cfg.exclude_algebraic = p->exclude_algebraic;
    if (p->exclude_algebraic || o->ic == BENCH_IC_ALGEBRAIC) cfg.algebraic = alg;
-   cfg.initial_conditions = (int)o->ic;   /* same numbering as enum daskr_initial_conditions */
+   cfg.initial_conditions = (int)o->ic;   /* same numbering as enum
+                                             daskr_initial_conditions */
    if (o->constraints && p->nonnegative) {
       cons = calloc((size_t)neq, sizeof(int));
       if (!cons) { rc = dk_error(r, "out of memory"); goto done; }
       p->nonnegative(ctx, cons);
-      cfg.constraints = cons;   /* sign constraints: IC calculation and check of y0 only */
+      cfg.constraints = cons;   /* sign constraints: IC calculation and check of y0
+                                   only */
       /* Non-negativity during the integration exists only for all components at once
          (`nonnegative`, INFO(10) = 2/3 of the original); IDASetConstraints is per
          component. Set it when every component is constrained, as in the ddaskr
@@ -226,8 +229,9 @@ static int daskr_run(const bench_problem *p, void *ctx, int neq, const bench_opt
       const double tout = p->nout > 0 ? p->output(ctx, k) : p->tend;
       do {
          code = daskr_solve(s, tout, o->tstop ? &tstop : NULL, &t, y, yp, jroot);
+         /* t is the point reached, also after a failure (except an illegal input) */
+         if (code != DASKR_ILLEGAL_INPUT) r->t_reached = t;
          if (code < 0) { rc = dk_fail(r, code, "daskr_solve", s); goto done; }
-         r->t_reached = t;
          if (code == DASKR_ROOT_FOUND) {
             for (i = 0; i < nroots; i++) {
                if (jroot[i] == 0) continue;

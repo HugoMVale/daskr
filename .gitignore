@@ -40,3 +40,4 @@ _build
 builddir
 .vscode
 .venv
+benchmark/scripts/__pycache__/

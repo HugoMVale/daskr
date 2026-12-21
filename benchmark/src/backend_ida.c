@@ -2,15 +2,16 @@
  *
  * Mapping of the options (bench_solver.h) and fairness notes:
  *  - One SUNContext, N_Vector (serial), matrix and linear solver per run; everything is
- *    created and freed inside run(), as in the daskr backend (creation is timed for both).
+ *    created and freed inside run(), as in the daskr backend (creation is timed for
+ *    both).
  *  - Tolerances: IDASStolerances if the problem has no atol_scale, else IDASVtolerances
  *    with atol*atol_scale[i].
  *  - Direct: SUNDenseMatrix + SUNLinSol_Dense, SUNBandMatrix(N, mu, ml) + SUNLinSol_Band
- *    (SUNBandMatrix allocates the extra storage for pivoting itself). Without analytic_jac
- *    IDA's own difference-quotient Jacobian is used (dense or band). The analytic band
- *    Jacobian is copied from the canonical compact band into the SUNMatrix (O(nnz)); a
- *    dense solve of a band problem expands the band to dense. Half-bandwidths are read with
- *    bench_bandwidth().
+ *    (SUNBandMatrix allocates the extra storage for pivoting itself). Without
+ *    analytic_jac IDA's own difference-quotient Jacobian is used (dense or band). The
+ *    analytic band Jacobian is copied from the canonical compact band into the SUNMatrix
+ *    (O(nnz)); a dense solve of a band problem expands the band to dense. Half-bandwidths
+ *    are read with bench_bandwidth().
  *  - Krylov: SUNLinSol_SPGMR (left preconditioning if precond, else none); IDA's own
  *    difference-quotient J*v.
  *  - Exclude algebraic: IDASetId + IDASetSuppressAlg(true).
@@ -19,7 +20,8 @@
  *    output point; the result is read with IDAGetConsistentIC.
  *  - Roots: IDARootInit; each root is recorded, then IDASolve continues to the same tout.
  *  - tstop: IDASetStopTime(tend); outputs are with IDA_NORMAL.
- *  - Counters: nre = IDAGetNumResEvals + IDAGetNumLinResEvals (the latter are the residual
+ *  - Counters: nre = IDAGetNumResEvals + IDAGetNumLinResEvals (the latter are the
+ *    residual
  *    calls of the difference-quotient Jacobian / Jv), nre_ls = IDAGetNumLinResEvals,
  *    nje = Jacobian evaluations (direct) or preconditioner setups (Krylov).
  *  - Matched mode: IDASetMaxOrd(5), IDASetMaxNonlinIters(4), SPGMR maxl = 5 and 5
@@ -201,7 +203,11 @@ static int ida_run(const bench_problem *p, void *ctx, int neq, const bench_optio
    if (o->constraints && p->nonnegative) {
       int *nn = calloc((size_t)neq, sizeof(int));
       cons = N_VNew_Serial(neq, sunctx);
-      if (!nn || !cons) { free(nn); rc = ida_error(r, -1, "allocation", "oom"); goto done; }
+      if (!nn || !cons) {
+         free(nn);
+         rc = ida_error(r, -1, "allocation", "oom");
+         goto done;
+      }
       p->nonnegative(ctx, nn);
       for (i = 0; i < neq; i++) NV_Ith_S(cons, i) = nn[i] ? 1.0 : 0.0;
       free(nn);

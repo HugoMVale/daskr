@@ -1,4 +1,5 @@
-/* Smoke test of the benchmark build: links daskr, the original DASKR (F77) and SUNDIALS IDA.
+/* Smoke test of the benchmark build: links daskr, the original DASKR (F77) and SUNDIALS
+ * IDA.
  * It does not solve anything; it checks that the three libraries are linked and usable.
  */
 #include <stdio.h>

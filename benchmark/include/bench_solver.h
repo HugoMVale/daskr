@@ -1,9 +1,11 @@
 /* Interface of the solver backends of the benchmark: daskr (C API of the modern library),
- * ddaskr (the original FORTRAN 77 DASKR, original/solver/ddaskr.f) and ida (SUNDIALS IDA).
+ * ddaskr (the original FORTRAN 77 DASKR, original/solver/ddaskr.f) and ida (SUNDIALS
+ * IDA).
  *
- * A backend integrates one bench_problem from t0 to tend with the given options, and fills
- * a bench_result. It measures nothing itself: the runner times the call of `run`, which
- * includes the creation and the release of the solver (the same work for every backend).
+ * A backend integrates one bench_problem from t0 to tend with the given options, and
+ * fills a bench_result. It measures nothing itself: the runner times the call of `run`,
+ * which includes the creation and the release of the solver (the same work for every
+ * backend).
  *
  * Fairness rules for the backends:
  *  - Use the problem's callbacks; adapting the storage of a Jacobian is allowed (O(nnz)).
@@ -11,12 +13,14 @@
  *  - "defaults" mode (matched = 0): only the options listed here are set; everything else
  *    keeps the solver's default. "matched" mode (matched = 1): additionally align the
  *    options both solvers have, to the values of DASKR's defaults (max order 5, at most 4
- *    Newton iterations, Krylov: maxl = 5, eplin = 0.05, at most 5 GMRES restarts; no limit
- *    of the step size; the same initial step if h0 > 0), and document in the backend each
- *    option that cannot be aligned.
- *  - Algebraic components are excluded from the error test iff problem->exclude_algebraic.
+ *    Newton iterations, Krylov: maxl = 5, eplin = 0.05, at most 5 GMRES restarts; no
+ *    limit of the step size; the same initial step if h0 > 0), and document in the
+ *    backend each option that cannot be aligned.
+ *  - Algebraic components are excluded from the error test iff
+ *    problem->exclude_algebraic.
  *  - Initial values are consistent unless `ic` asks for a calculation.
- *  - The integration goes to each output point with the solver's "normal" mode (no tstop),
+ *  - The integration goes to each output point with the solver's "normal" mode (no
+ *    tstop),
  *    and interpolates there, as a user would. tstop = tend only if `tstop` is set.
  */
 #ifndef BENCH_SOLVER_H
@@ -66,7 +70,8 @@ typedef struct {
    long nst;            /* steps */
    long nre;            /* residual calls of the integrator (incl. finite-difference
                            Jacobian/Jv calls for daskr/ddaskr; for IDA nre + nreLS) */
-   long nre_ls;         /* of these, residual calls for the FD Jacobian or Jv (if known) */
+   long nre_ls;         /* of these, residual calls for the FD Jacobian or Jv (if
+                           known) */
    long nje;            /* Jacobian evaluations / preconditioner setups */
    long nsetups;        /* linear solver setups (IDA); -1 for daskr */
    long netf;           /* error test failures */

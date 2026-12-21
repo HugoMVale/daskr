@@ -1,7 +1,8 @@
 /* Checks of the problems "heat" and "foodweb" (group C): the generic checks of
  * check_problem.c at two sizes, plus tests of the exact solution of heat. The
  * half-bandwidth of both problems depends on n, whereas bench_problem has fixed ml/mu:
- * for a size other than the default the copy of the problem gets ml = mu = n (heat) or 2 n (foodweb). */
+ * for a size other than the default the copy of the problem gets ml = mu = n (heat) or
+ * 2 n (foodweb). */
 #include "bench_problem.h"
 #include "check_problem.h"
 

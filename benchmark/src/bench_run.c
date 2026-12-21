@@ -18,7 +18,8 @@
 #define HEADER                                                                         \
    "problem,n,neq,backend,linsol,jac,precond,matched,ic,roots,constraints,rtol,atol,"  \
    "status,solver_code,t_reached,time_min,time_median,nst,nre,nre_ls,nje,nsetups,netf," \
-   "ncfn,nni,nli,ncfl,nps,nrte,last_order,last_h,scd,mescd,max_abs_err,mescd_out,"        \
+   "ncfn,nni,nli,ncfl,nps,nrte,last_order,last_h,scd,mescd,"                          \
+   "max_abs_err,mescd_out,"        \
    "deterministic," \
    "thread_ok,nroots_found,roots,message"
 
@@ -29,7 +30,8 @@ static void usage(void)
       "  [--linsol dense|band|krylov] [--jac analytic|fd] [--precond 0|1] [--n N]\n"
       "  [--matched 0|1] [--ic none|alg|y] [--ic-perturb X] [--roots 0|1]\n"
       "  [--constraints 0|1] [--tstop 0|1] [--h0 H] [--repeat K] [--threads T]\n"
-      "  [--force-threads] [--ref FILE] [--dump-y FILE] [--header] [--list] [--verbose]\n");
+      "  [--force-threads] [--ref FILE] [--dump-y FILE]\n"
+      "  [--ref-out FILE] [--dump-out FILE] [--header] [--list] [--verbose]\n");
 }
 
 static double now(void)
@@ -102,8 +104,9 @@ static void sanitize(char *dst, size_t len, const char *src)
 {
    size_t i = 0;
    for (; src[i] && i + 1 < len; i++)
-      dst[i] = (src[i] == ',' || src[i] == '"' || src[i] == '\n' || src[i] == '\r') ? ';'
-                                                                                     : src[i];
+      dst[i] = (src[i] == ',' || src[i] == '"' || src[i] == '\n' || src[i] == '\r')
+                  ? ';'
+                  : src[i];
    dst[i] = '\0';
 }
 
@@ -120,7 +123,8 @@ static int read_ref(const char *file, int neq, double *ref)
 
 int main(int argc, char **argv)
 {
-   const char *pname = NULL, *bname = NULL, *reffile = NULL, *dumpfile = NULL;
+   const char *pname = NULL, *bname = NULL, *reffile = NULL, *dumpfile = NULL,
+              *refoutfile = NULL, *dumpoutfile = NULL;
    bench_options o;
    int n = 0, repeat = 1, nthreads = 0, force_threads = 0, list = 0, header = 0;
    int a, k, i;
@@ -170,6 +174,8 @@ int main(int argc, char **argv)
       else if (OPT("--threads")) nthreads = atoi(v);
       else if (OPT("--ref")) reffile = v;
       else if (OPT("--dump-y")) dumpfile = v;
+      else if (OPT("--ref-out")) refoutfile = v;
+      else if (OPT("--dump-out")) dumpoutfile = v;
       else if (!strcmp(s, "--force-threads")) force_threads = 1;
       else if (!strcmp(s, "--header")) header = 1;
       else if (!strcmp(s, "--list")) list = 1;
@@ -206,7 +212,8 @@ int main(int argc, char **argv)
    out = fdopen(out_fd, "w");
    dup2(2, 1);
 
-   o.record_outputs = (p->reference_at != NULL && p->nout > 0);
+   o.record_outputs = ((p->reference_at != NULL || refoutfile != NULL
+                        || dumpoutfile != NULL) && p->nout > 0);
 
    /* serial runs */
    int neq = 0;
@@ -257,22 +264,44 @@ int main(int argc, char **argv)
                const double e = fabs(first->y_end[i] - ref[i]);
                const double ai = o.atol * sc[i];
                if (e > maxabs) maxabs = e;
-               if (ref[i] != 0.0) { nz = 1; if (e / fabs(ref[i]) > mr) mr = e / fabs(ref[i]); }
+               if (ref[i] != 0.0) {
+                  nz = 1;
+                  if (e / fabs(ref[i]) > mr) mr = e / fabs(ref[i]);
+               }
                const double m = e / (ai / o.rtol + fabs(ref[i]));
                if (m > mm) mm = m;
             }
             if (nz) scd = -log10(mr > 1e-20 ? mr : 1e-20);
             mescd = -log10(mm > 1e-20 ? mm : 1e-20);
          }
-         /* mixed error at all output points, against reference_at */
-         if (o.record_outputs && first->y_out && first->status == 0) {
+         /* mixed error at all output points, against reference_at or --ref-out */
+         if (o.record_outputs && first->y_out && first->status == 0 &&
+             (p->reference_at != NULL || refoutfile)) {
             double *yr = malloc(sizeof(double) * (size_t)neq);
+            double *refall = NULL;
             double worst = 0.0;
             int okk = (yr != NULL);
+            if (okk && refoutfile) {
+               FILE *f = fopen(refoutfile, "r");
+               refall = malloc(sizeof(double) * (size_t)neq * (size_t)p->nout);
+               okk = (f != NULL && refall != NULL);
+               for (k = 0; okk && k < p->nout; k++)
+                  for (i = 0; i < neq; i++)
+                     if (fscanf(f, "%lf", &refall[(size_t)k * neq + i]) != 1) {
+                        okk = 0;
+                        break;
+                     }
+               if (f) fclose(f);
+            }
             for (i = 0; i < neq; i++) sc[i] = 1.0;
             if (p->atol_scale) p->atol_scale(ctx, sc);
             for (k = 0; okk && k < p->nout; k++) {
-               if (p->reference_at(ctx, p->output(ctx, k), yr) != 0) { okk = 0; break; }
+               if (refall)
+                  memcpy(yr, refall + (size_t)k * neq, sizeof(double) * (size_t)neq);
+               else if (p->reference_at(ctx, p->output(ctx, k), yr) != 0) {
+                  okk = 0;
+                  break;
+               }
                for (i = 0; i < neq; i++) {
                   const double e = fabs(first->y_out[(size_t)k * neq + i] - yr[i]);
                   const double m = e / (o.atol * sc[i] / o.rtol + fabs(yr[i]));
@@ -281,7 +310,7 @@ int main(int argc, char **argv)
                }
             }
             if (okk) mescd_out = -log10(worst > 1e-20 ? worst : 1e-20);
-            free(yr);
+            free(yr); free(refall);
          }
          free(ref); free(sc);
          if (p->destroy) p->destroy(ctx);
@@ -291,6 +320,18 @@ int main(int argc, char **argv)
          FILE *f = fopen(dumpfile, "w");
          if (f) {
             for (i = 0; i < neq; i++) fprintf(f, "%.17e\n", first->y_end[i]);
+            fclose(f);
+         }
+      }
+
+      if (dumpoutfile && first->status == 0 && first->y_out) {
+         FILE *f = fopen(dumpoutfile, "w");
+         if (f) {
+            for (k = 0; k < p->nout; k++) {
+               for (i = 0; i < neq; i++)
+                  fprintf(f, "%s%.17e", i ? " " : "", first->y_out[(size_t)k * neq + i]);
+               fprintf(f, "\n");
+            }
             fclose(f);
          }
       }
@@ -325,7 +366,8 @@ int main(int argc, char **argv)
       static const char *ic_n[] = {"none", "alg", "y"};
       char msg[300], roots[BENCH_MAX_ROOTS * 40 + 8];
       size_t pos = 0;
-      int nr = first->nroots_found < BENCH_MAX_ROOTS ? first->nroots_found : BENCH_MAX_ROOTS;
+      int nr = first->nroots_found < BENCH_MAX_ROOTS
+                  ? first->nroots_found : BENCH_MAX_ROOTS;
       roots[0] = '\0';
       for (i = 0; i < nr; i++)
          pos += (size_t)snprintf(roots + pos, sizeof roots - pos, "%s%d:%d:%.15e",

@@ -1,0 +1,65 @@
+{
+  "n": 10,
+  "neq": 200,
+  "reference": "daskr band rtol=atol=1e-13",
+  "max_rel_diff_over_four_runs": 5.480879520861899e-16,
+  "max_rel_diff_vs_ref": 5.459998045536976e-16,
+  "max_abs_diff_over_max_ref": 2.405735270744901e-16,
+  "per_run": {
+    "daskr_1e-12": {
+      "max_rel_diff_vs_ref": 4.523034505458516e-16,
+      "max_abs_diff_over_max_ref": 2.405735270744901e-16
+    },
+    "daskr_1e-13": {
+      "max_rel_diff_vs_ref": 0.0,
+      "max_abs_diff_over_max_ref": 0.0
+    },
+    "ida_1e-12": {
+      "max_rel_diff_vs_ref": 4.4408230532807555e-16,
+      "max_abs_diff_over_max_ref": 2.405735270744901e-16
+    },
+    "ida_1e-13": {
+      "max_rel_diff_vs_ref": 5.459998045536976e-16,
+      "max_abs_diff_over_max_ref": 1.2028676353724505e-16
+    }
+  },
+  "runs": {
+    "daskr_1e-12": {
+      "status": "0",
+      "nst": "2268",
+      "nre": "2857",
+      "time_median": "3.993916599e-02",
+      "message": ""
+    },
+    "daskr_1e-13": {
+      "status": "0",
+      "nst": "3078",
+      "nre": "3696",
+      "time_median": "5.098782899e-02",
+      "message": ""
+    },
+    "ida_1e-12": {
+      "status": "0",
+      "nst": "2066",
+      "nre": "2431",
+      "time_median": "2.947860101e-02",
+      "message": ""
+    },
+    "ida_1e-13": {
+      "status": "0",
+      "nst": "4002",
+      "nre": "4765",
+      "time_median": "5.585101299e-02",
+      "message": ""
+    }
+  },
+  "outputs_max_rel_diff_vs_ref": {
+    "daskr_1e-12": 9.459859208627686e-12,
+    "daskr_1e-13": 0.0,
+    "ida_1e-12": 1.1932560257095677e-11,
+    "ida_1e-13": 1.8452394591203367e-12
+  },
+  "outputs_max_rel_diff_ida_1e-13": 1.8452394591203367e-12,
+  "outputs_max_rel_diff_daskr_1e-12": 9.459859208627686e-12,
+  "max_abs_ref": 1935629.7967213742
+}
