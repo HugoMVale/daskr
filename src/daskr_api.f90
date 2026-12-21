@@ -47,7 +47,10 @@ module daskr_api
       !! Compute the algebraic components of `y` and the differential ones of `ydot`;
       !! needs `algebraic`.
    integer, parameter :: DASKR_IC_Y = 2
-      !! Compute `y` from `ydot`.
+      !! Compute `y` from `ydot`. The Newton iteration solves \(G(t, y, \dot{y}) = 0\)
+      !! for `y`: it needs a nonsingular \(\partial G / \partial y\), which semi-explicit
+      !! systems with algebraic constraints often do not have (then it fails).
+      !! For these, use `DASKR_IC_ALGEBRAIC`.
 
    type :: daskr_config
    !! Options of the solver. The numerical controls have `0` as default value ("let the
@@ -73,10 +76,15 @@ module daskr_api
       integer :: max_steps = 500
          !! Maximum number of steps in one call of `solve` or `step`.
       logical :: nonnegative = .false.
-         !! All components of the solution must be non-negative.
+         !! All components of the solution must be non-negative, during the
+         !! integration: after each converged corrector iteration, negative components
+         !! are set to zero if the change is small in the error norm; otherwise the
+         !! step is retried with a smaller step size. It applies to all components.
       integer, allocatable :: constraints(:)
          !! If allocated, `neq` sign constraints, one per component: `0` none, `1`
-         !! `y >= 0`, `2` `y > 0`, `-1` `y <= 0`, `-2` `y < 0`.
+         !! `y >= 0`, `2` `y > 0`, `-1` `y <= 0`, `-2` `y < 0`. They act only on the
+         !! calculation of the initial values and on the check of the initial `y`,
+         !! not during the integration (see `nonnegative`).
       integer :: initial_conditions = DASKR_IC_NONE
          !! `DASKR_IC_NONE`, `DASKR_IC_ALGEBRAIC` or `DASKR_IC_Y`.
       logical, allocatable :: algebraic(:)
@@ -84,7 +92,12 @@ module daskr_api
          !! for a differential one (`id = 1`). Required if `initial_conditions` is
          !! `DASKR_IC_ALGEBRAIC` or `exclude_algebraic`.
       logical :: exclude_algebraic = .false.
-         !! Exclude the algebraic components from the error test.
+         !! Exclude the algebraic components from the error test. Needed for systems of
+         !! index 2 or 3, whose index-2 and index-3 variables (in mechanics: velocities,
+         !! accelerations, multipliers) are flagged in `algebraic`. They stay in the
+         !! convergence test of the Newton iteration: if they are large or badly
+         !! scaled, give them their own absolute tolerances (vector `atol`), or the
+         !! iteration may fail to converge, already at the first step.
       integer :: initial_max_iterations = 0
          !! Initial conditions: maximum Newton iterations per Jacobian (`mxnit`); `0`:
          !! 5, or 15 for the Krylov method.
@@ -108,7 +121,10 @@ module daskr_api
       integer :: krylov_max_restarts = 5
          !! Krylov: maximum number of restarts (`nrmax`); `0` is legal.
       real(dp) :: krylov_tolerance = 0.05_dp
-         !! Krylov: convergence test constant (`epli`), in `(0, 1)`.
+         !! Krylov: convergence test constant (`epli`), in `(0, 1)`. With a weak
+         !! preconditioner (many iterations per Newton step, or many error test
+         !! failures), a smaller value (0.01 to 0.02) or a larger
+         !! `krylov_max_dimension` (10 to 20) can save many steps.
    end type daskr_config
 
    type :: daskr_solver

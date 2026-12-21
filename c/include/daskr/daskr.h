@@ -204,7 +204,9 @@ enum daskr_initial_conditions {
     /** Compute the algebraic components of `y` and the differential ones of `ydot`; needs
      *  `algebraic`. */
     DASKR_IC_ALGEBRAIC = 1,
-    /** Compute `y` from `ydot`. */
+    /** Compute `y` from `ydot`. The Newton iteration solves G(t, y, ydot) = 0 for `y`: it
+     *  needs a nonsingular dG/dy, which semi-explicit systems with algebraic constraints
+     *  often do not have (then it fails). For these, use DASKR_IC_ALGEBRAIC. */
     DASKR_IC_Y = 2
 };
 
@@ -335,10 +337,15 @@ typedef struct {
     /** Maximum number of steps in one call of daskr_solve() or daskr_step(); default 500. */
     int max_steps;
 
-    /** Boolean: all components of the solution must be non-negative; default 0. */
+    /** Boolean: all components of the solution must be non-negative, during the
+     *  integration; default 0. After each converged corrector iteration, negative
+     *  components are set to zero if the change is small in the error norm; otherwise the
+     *  step is retried with a smaller step size. It applies to all components. */
     int nonnegative;
     /** NULL (default), or `neq` sign constraints: 0 none, 1 `y >= 0`, 2 `y > 0`, -1
-     *  `y <= 0`, -2 `y < 0`. */
+     *  `y <= 0`, -2 `y < 0`. They act only on the calculation of the initial values and
+     *  on the check of the initial `y`, not during the integration (see
+     *  `nonnegative`). */
     const int *constraints;
 
     /** enum daskr_initial_conditions; default DASKR_IC_NONE. */
@@ -347,7 +354,12 @@ typedef struct {
      *  one. Required if `initial_conditions` is DASKR_IC_ALGEBRAIC or `exclude_algebraic`
      *  is set. */
     const int *algebraic;
-    /** Boolean: exclude the algebraic components from the error test; default 0. */
+    /** Boolean: exclude the algebraic components from the error test; default 0. Needed
+     *  for systems of index 2 or 3, whose index-2 and index-3 variables (in mechanics:
+     *  velocities, accelerations, multipliers) are flagged in `algebraic`. They stay in
+     *  the convergence test of the Newton iteration: if they are large or badly scaled,
+     *  give them their own absolute tolerances (vector `atol`), or the iteration may fail
+     *  to converge, already at the first step. */
     int exclude_algebraic;
 
     /** Initial conditions: maximum Newton iterations per Jacobian; 0: 5, or 15 for the
@@ -372,7 +384,10 @@ typedef struct {
     int krylov_orthogonalization;
     /** Krylov: maximum number of restarts, not negative; default 5. */
     int krylov_max_restarts;
-    /** Krylov: constant of the convergence test, in (0, 1); default 0.05. */
+    /** Krylov: constant of the convergence test, in (0, 1); default 0.05. With a weak
+     *  preconditioner (many iterations per Newton step, or many error test failures), a
+     *  smaller value (0.01 to 0.02) or a larger `krylov_max_dimension` (10 to 20) can
+     *  save many steps. */
     double krylov_tolerance;
 
     /** Krylov: enum daskr_preconditioner; default DASKR_PRECOND_USER. A built-in

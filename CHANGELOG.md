@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 project adheres to [Semantic Versioning](https://semver.org/). Before 1.0.0 the APIs may still
 change.
 
+## [Unreleased]
+
+### Added
+
+- `benchmark/`: comparison with SUNDIALS IDA and the original DASKR (optional, meson
+  option `build_benchmark`); results in `benchmark/REPORT.md`.
+
+### Changed
+
+- Documentation of the options, from the findings of the benchmark: `constraints` act
+  only on the initial values, `nonnegative` during the integration; `DASKR_IC_Y` needs
+  a nonsingular dG/dy; `exclude_algebraic` for index 2 and 3 needs suitable absolute
+  tolerances for the Newton iteration; `krylov_tolerance` with weak preconditioners.
+
 ## [0.2.0] - 2026-12-21
 
 First release of the modernized library. `daskr` is now a Fortran 2018 library with a Fortran
