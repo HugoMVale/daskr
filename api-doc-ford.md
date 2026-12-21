@@ -5,6 +5,7 @@ summary: daskr is a differential-algebraic system solver with rootfinding
 src_dir: src
          example
          test
+page_dir: doc
 output_dir: _site
 extra_mods: iso_fortran_env:https://gcc.gnu.org/onlinedocs/gfortran/ISO_005fFORTRAN_005fENV.html
             iso_c_binding:https://gcc.gnu.org/onlinedocs/gfortran/ISO_005fC_005fBINDING.html#ISO_005fC_005fBINDING
@@ -35,4 +36,8 @@ DASKR.
 The Fortran API is the module [[daskr]]: a [[daskr_solver]] configured with a
 [[daskr_config]] and the procedures of the problem in a [[daskr_callbacks]]. Its
 operations return a [[daskr_status]]. The programs in `example/` show complete uses; the
-C API is described in `c/README.md` and `c/include/daskr/daskr.h` in the repository.
+C API is described in [Use from C](page/c.html).
+
+Guides: [Building and installing](page/building.html), [Use from Fortran](page/fortran.html),
+[Use from C](page/c.html), [Thread safety](page/thread-safety.html) and
+[Status codes](page/status-codes.html).

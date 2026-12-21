@@ -1,0 +1,37 @@
+---
+title: Status codes
+---
+
+The Fortran methods return a `daskr_status` (`status%code`, `status%detail`,
+`status%ok()`, `status%message()`), the C functions an `int` (`daskr_message(s)`,
+`daskr_status_string(code)`). The codes are the same, and they are those of `idid` of DASKR:
+**a negative code is an error, zero or positive is success.**
+
+| Code (Fortran and C)                 | Value | Meaning |
+|--------------------------------------|:-----:|---------|
+| `DASKR_SUCCESS`                      |   0   | `initialize`, `start`, `set_*`: done |
+| `DASKR_STEP_TAKEN`                   |   1   | `step`: a step was taken, `tout` not reached |
+| `DASKR_TSTOP_REACHED`                |   2   | `tstop` was reached |
+| `DASKR_TOUT_REACHED`                 |   3   | `tout` was reached |
+| `DASKR_INITIAL_CONDITIONS`           |   4   | `correct_initial`: the initial values were computed |
+| `DASKR_ROOT_FOUND`                   |   5   | a root was found; call again to go on |
+| `DASKR_TOO_MANY_STEPS`               |  -1   | `max_steps` steps taken before `tout`; can be continued |
+| `DASKR_TOO_MUCH_ACCURACY`            |  -2   | the tolerances were increased; can be continued |
+| `DASKR_ZERO_WEIGHT`                  |  -3   | an error weight became zero |
+| `DASKR_PRECONDITIONER_FAILED`        |  -5   | repeated failures of the preconditioner setup |
+| `DASKR_ERROR_TEST_FAILED`            |  -6   | repeated failures of the error test |
+| `DASKR_CONVERGENCE_FAILED`           |  -7   | repeated failures of the Newton iteration |
+| `DASKR_SINGULAR_MATRIX`              |  -8   | the iteration matrix is singular |
+| `DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED` | -9 | Newton failures after error test failures |
+| `DASKR_CALLBACK_RECOVERABLE`         |  -10  | a callback returned a positive error flag repeatedly |
+| `DASKR_CALLBACK_STOP`                |  -11  | a callback returned a negative error flag |
+| `DASKR_INITIAL_CONDITIONS_FAILED`    |  -12  | the calculation of the initial values failed |
+| `DASKR_PSOLVE_FAILED`                |  -13  | `psolve` returned a negative error flag |
+| `DASKR_KRYLOV_FAILED`                |  -14  | the Krylov iteration did not converge |
+| `DASKR_OUT_OF_MEMORY`                |  -20  | an allocation failed (see below) |
+| `DASKR_ILLEGAL_INPUT`                |  -33  | an argument or option is wrong; `detail` says which |
+
+Running out of memory is a status, not a stop: `initialize` and `start` return
+`DASKR_OUT_OF_MEMORY`, and then the solver is not initialized, or not started, but it stays
+valid (in C, `daskr_create` returns `NULL`). A size that needs an array of more than
+`huge(0)` elements gives the same status.

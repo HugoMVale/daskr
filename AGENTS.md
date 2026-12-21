@@ -10,7 +10,7 @@ are in [PLAN.md](PLAN.md). Read the section of your task there before changing a
 ## Environment
 
 Activate the environment before running any command; it provides `gfortran`, `flang`, `fpm`,
-`meson`, `ford` and `gcovr`:
+`meson`, `ford`, `gcovr` and `python` with `matplotlib` (for `scripts/readme_figure.py`):
 
 ```sh
 export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"   # or: micromamba activate fortran
