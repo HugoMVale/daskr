@@ -695,9 +695,15 @@ contains
       end if
       status = daskr_status(idid, 0)
       ! After the initial conditions, the next call is a first call; else a continuation,
-      ! also after a failure.
-      self%first_call = idid == DASKR_INITIAL_CONDITIONS
-      self%ic_done = self%first_call
+      ! also after a failure, except a failure of the initial condition calculation of a
+      ! first call: the steps were never set up (`h = 0`), so the next call starts again
+      ! (as DASKR called again with `info(1) = 0`).
+      if (self%first_call .and. idid < 0 .and. self%state%h == zero) then
+         self%ic_done = .false.
+      else
+         self%first_call = idid == DASKR_INITIAL_CONDITIONS
+         self%ic_done = self%first_call
+      end if
    end function advance
 
    function daskr_solver_set_max_step(self, hmax) result(status)

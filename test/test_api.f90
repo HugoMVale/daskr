@@ -1,7 +1,8 @@
 module api_problems
 !! Four small problems for [[test_api]] (`core_*`): 1 Robertson (index-1 DAE, 3
 !! equations), 2 Van der Pol (2 equations, stiff), 3 heat-like chain (10 equations,
-!! tridiagonal), 4 index-1 DAE (2 equations). `id`, `ml`, `mu` are in [[ctx_t]], which
+!! tridiagonal), 4 index-1 DAE (2 equations), 5 a DAE without consistent initial values
+!! (2 equations). `id`, `ml`, `mu` are in [[ctx_t]], which
 !! also keeps the diagonal of the preconditioner.
 
    use, intrinsic :: iso_c_binding, only: c_f_pointer, c_ptr
@@ -17,6 +18,8 @@ module api_problems
       integer :: ml = 0
       integer :: mu = 0
       real(dp), allocatable :: diag(:)
+      integer :: psetup_ierr = 0
+         !! `ierr` that `new_psetup` returns, if not `0`.
    end type ctx_t
 
 contains
@@ -26,7 +29,7 @@ contains
       select case (id)
       case (1)
          neq_of = 3
-      case (2, 4)
+      case (2, 4, 5)
          neq_of = 2
       case default
          neq_of = 10
@@ -56,6 +59,10 @@ contains
             if (i < n) r = y(i + 1)
             delta(i) = ydot(i) - 10.0_dp*(l - 2.0_dp*y(i) + r) - 0.0_dp*t
          end do
+      case (5)
+         ! No consistent initial value: `y(2)**2 + 1 = 0`
+         delta(1) = ydot(1) + y(1)
+         delta(2) = y(2)**2 + 1.0_dp
       case default
          delta(1) = ydot(1) + y(1) - y(2)
          delta(2) = y(2) - 2.0_dp*y(1)
@@ -152,6 +159,11 @@ contains
       type(ctx_t), pointer :: c
       real(dp) :: a(neq, neq)
       call c_f_pointer(data, c)
+      ! The leading dimension of the dense or banded storage; else stop
+      if (ldpd /= merge(neq, 2*c%ml + c%mu + 1, c%ml < 0)) then
+         ierr = -1
+         return
+      end if
       call core_jac(c%id, y, cj, a)
       call store_band(neq, c%ml, c%mu, a, pd)
    end subroutine new_jac
@@ -165,6 +177,10 @@ contains
       real(dp) :: a(neq, neq)
       integer :: i
       call c_f_pointer(data, c)
+      if (c%psetup_ierr /= 0) then
+         ierr = c%psetup_ierr
+         return
+      end if
       call core_jac(c%id, y, cj, a)
       if (.not. allocated(c%diag)) allocate (c%diag(neq))
       do i = 1, neq
@@ -209,6 +225,13 @@ module api_pair
 !! reason and `jroot`, and `t` and `y` within 100 times the tolerances when the status
 !! is `tstop`, `tout`, a root or the initial conditions (otherwise the point depends on
 !! the rounding).
+!!
+!! After a failure of the initial condition calculation, the legacy driver (called again
+!! with `info(1) = 1`) integrated from steps that were never set up, and returned a
+!! result without taking a step; the API computes the initial values again instead.
+!! There, the records of the legacy driver are skipped, and the API must either fail
+!! again in the same way, without steps, or succeed after taking steps (the new
+!! calculation starts from the partly corrected values).
 
    use, intrinsic :: iso_c_binding, only: c_loc
    use, intrinsic :: iso_fortran_env, only: int64
@@ -265,6 +288,10 @@ module api_pair
       type(daskr_solver) :: s
       integer :: neq = 0
       type(expected_t) :: e
+      integer :: ic_failure = 0
+         !! The status of a failure of the initial condition calculation, after which
+         !! the legacy driver continued from steps that were never set up (the API
+         !! computes the initial values again); `0` otherwise.
    end type pair_t
 
    integer :: nfail = 0
@@ -426,6 +453,17 @@ contains
 
       call read_expected(p, name)
       associate (e => p%e)
+         if (p%ic_failure /= 0) then
+            st = p%s%statistics()
+            if (.not. ((status%code == p%ic_failure .and. st%nst == 0) &
+                       .or. (status%ok() .and. st%nst > 0))) then
+               call fail(name//': neither a new failure of the IC nor steps')
+               print '(a,2i6)', '   status, nst:', status%code, st%nst
+            end if
+            return
+         end if
+         if (e%idid < 0 .and. e%idid /= DASKR_ILLEGAL_INPUT .and. e%h == 0 &
+             .and. e%counters(1) == 0) p%ic_failure = e%idid
          if (status%code /= e%idid) then
             call fail(name//': status differs from idid')
             return
@@ -476,6 +514,7 @@ contains
 
       call compare(p, name, status)
       if (p%e%idid == DASKR_ILLEGAL_INPUT .or. status%code /= p%e%idid) return
+      if (p%ic_failure /= 0) return
       if (p%c%nrt > 0) then
          if (any(roots /= p%e%jroot)) call fail(name//': jroot differs')
       end if
@@ -541,6 +580,7 @@ contains
          status = p%s%correct_initial(tout, y, ydot)
       end if
       call compare(p, name, status)
+      if (p%ic_failure /= 0) return
       if (status%code /= DASKR_ILLEGAL_INPUT .and. status%code == p%e%idid) then
          if (strict) then
             if (any(y /= p%e%y) .or. any(ydot /= p%e%ydot)) &
@@ -577,7 +617,8 @@ program test_api
       daskr_statistics, DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV, DASKR_IC_NONE, &
       DASKR_IC_ALGEBRAIC, DASKR_IC_Y, DASKR_ILLEGAL_INPUT, DASKR_INITIAL_CONDITIONS, &
       DASKR_TOO_MUCH_ACCURACY, DASKR_TOO_MANY_STEPS, DASKR_ROOT_FOUND, &
-      DASKR_TSTOP_REACHED, DASKR_STEP_TAKEN, DASKR_TOUT_REACHED
+      DASKR_TSTOP_REACHED, DASKR_STEP_TAKEN, DASKR_TOUT_REACHED, &
+      DASKR_INITIAL_CONDITIONS_FAILED, DASKR_CALLBACK_STOP
    use daskr_status_codes, only: illegal_atol, illegal_callback, illegal_epli, &
       illegal_h0, illegal_hmax, illegal_ic_after_step, illegal_ic_controls, &
       illegal_icnstr, &
@@ -596,6 +637,7 @@ program test_api
    call test_krylov()
    call test_roots_tstop_step()
    call test_initial_conditions()
+   call test_ic_failure()
    call test_options()
    call test_between_calls()
    call test_failures()
@@ -1154,6 +1196,39 @@ contains
       call run_solves(c, 'excl, all differential', [0.4_dp, 4.0_dp])
    end subroutine test_initial_conditions
 
+   subroutine test_ic_failure()
+   !! After a failure of the initial condition calculation, the next call computes the
+   !! initial values again (a first call), instead of integrating from steps that were
+   !! never set up.
+      type(daskr_solver) :: s
+      type(daskr_config) :: cfg
+      type(daskr_callbacks) :: cb
+      type(ctx_t), target :: ctx
+      real(dp) :: t, y(2), yd(2)
+      type(daskr_statistics) :: st
+
+      ctx%id = 5
+      cb%res => new_res
+      cb%data = c_loc(ctx)
+      cfg%rtol = [1.0e-6_dp]
+      cfg%atol = [1.0e-8_dp]
+      cfg%initial_conditions = DASKR_IC_ALGEBRAIC
+      cfg%algebraic = [.false., .true.]
+      call expect(s%initialize(cb, 2, cfg), 0, 0, 'ic failure: initialize')
+      call expect(s%start(0.0_dp, [1.0_dp, 1.0_dp], [-1.0_dp, 0.0_dp]), 0, 0, &
+                  'ic failure: start')
+      call expect(s%correct_initial(1.0_dp), DASKR_INITIAL_CONDITIONS_FAILED, 0, &
+                  'ic failure: correct_initial')
+      call expect(s%correct_initial(1.0_dp), DASKR_INITIAL_CONDITIONS_FAILED, 0, &
+                  'ic failure: correct_initial again')
+      call expect(s%solve(1.0_dp, t, y, yd), DASKR_INITIAL_CONDITIONS_FAILED, 0, &
+                  'ic failure: solve')
+      call expect(s%solve(1.0_dp, t, y, yd), DASKR_INITIAL_CONDITIONS_FAILED, 0, &
+                  'ic failure: solve again')
+      st = s%statistics()
+      if (st%nst /= 0) call fail('ic failure: steps taken')
+   end subroutine test_ic_failure
+
    subroutine run_ic_case(c, name, must_work)
    !! correct_initial, then solve; and solve alone (the first solve does the calculation).
       type(case_t), intent(in) :: c
@@ -1289,7 +1364,34 @@ contains
       call setup_pair(p, 'many steps krylov', st)
       st = solve_pair(p, 'many steps krylov 1', 100.0_dp)
       st = solve_pair(p, 'many steps krylov 2', 100.0_dp)
+      deallocate (p)
+
+      call psetup_stops()
    end subroutine test_failures
+
+   subroutine psetup_stops()
+   !! A negative `ierr` of `psetup` stops the integration.
+      type(daskr_solver) :: s
+      type(daskr_config) :: cfg
+      type(daskr_callbacks) :: cb
+      type(ctx_t), target :: ctx
+      real(dp) :: t, y(3), yd(3)
+
+      ctx%id = 1
+      ctx%psetup_ierr = -1
+      cb%res => new_res
+      cb%psetup => new_psetup
+      cb%psolve => new_psolve
+      cb%data = c_loc(ctx)
+      cfg%rtol = [1.0e-6_dp]
+      cfg%atol = [1.0e-8_dp]
+      cfg%linear_solver = DASKR_KRYLOV
+      call expect(s%initialize(cb, 3, cfg), 0, 0, 'psetup stops: initialize')
+      y = [1.0_dp, 0.0_dp, 0.0_dp]
+      yd = [-0.04_dp, 0.04_dp, 0.0_dp]
+      call expect(s%start(0.0_dp, y, yd), 0, 0, 'psetup stops: start')
+      call expect(s%solve(1.0_dp, t, y, yd), DASKR_CALLBACK_STOP, 0, 'psetup stops')
+   end subroutine psetup_stops
 
    ! ---------------------------------------------------------------------------------
    ! Two solvers, interleaved
