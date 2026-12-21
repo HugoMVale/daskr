@@ -41,3 +41,4 @@ builddir
 .vscode
 .venv
 benchmark/scripts/__pycache__/
+PLAN.md

@@ -4,9 +4,6 @@
 `G(t, y, ydot) = 0`, with variable-order BDF methods, direct or Krylov linear solvers, and
 root finding. It is a modernization of the FORTRAN 77 code DASKR.
 
-**The modernization is in progress.** The target design, the waves of work and their status
-are in [PLAN.md](PLAN.md). Read the section of your task there before changing anything.
-
 ## Environment
 
 Activate the environment before running any command; it provides `gfortran`, `flang`, `fpm`,
