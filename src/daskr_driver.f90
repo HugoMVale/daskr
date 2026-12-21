@@ -1270,6 +1270,8 @@ contains
       iwork(iwloc_nps) = 0
       iwork(iwloc_ncfl) = 0
       iwork(iwloc_nrtfn) = 0
+      ! No step taken yet (see `take_step`).
+      iwork(iwloc_k) = 0
       idid = 1
    end subroutine check_first_call
 
@@ -2234,8 +2236,17 @@ contains
       type(workspace_map), intent(in) :: map
       real(dp), intent(in) :: hmin
 
+      integer :: jstart
+
+      ! A continuation (`info(1) = 1`) before the first step, when the order is still
+      ! `k = 0`, starts the steps as on the first call. DASKR documents this continuation
+      ! after `idid = -2` on the first call, but there uses `k = 0` as order, and reads and
+      ! writes outside of the arrays of the step.
+      jstart = info(1)
+      if (jstart /= 0 .and. iwork(iwloc_k) < 1) jstart = 0
+
       call ddstp(tn, y, yprime, neq, problem, stats, solver, h, rwork(map%lwt), &
-                 rwork(map%lvt), info(1), idid, rwork(map%lphi), rwork(map%lsavr), &
+                 rwork(map%lvt), jstart, idid, rwork(map%lphi), rwork(map%lsavr), &
                  rwork(rwloc_delta), rwork(map%le), iwork, &
                  rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
                  rwork(rwloc_psi), rwork(rwloc_sigma), rwork(rwloc_cj), &
@@ -2243,6 +2254,7 @@ contains
                  rwork(rwloc_epli), rwork(rwloc_epcon), iwork(iwloc_phase), &
                  iwork(iwloc_jcalc), iwork(iwloc_k), iwork(iwloc_kold), iwork(iwloc_ns), &
                  map%nonneg)
+      info(1) = jstart
    end subroutine take_step
 
    !--------------------------------------------------------------------------------------

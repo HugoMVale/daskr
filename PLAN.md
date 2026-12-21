@@ -22,6 +22,15 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: change of behavior, found in task 3.4: a continuation (`info(1) = 1`) before
+  the first step, with the order still `k = 0`, now starts the steps as on the first call
+  (`jstart = 0` in `take_step`), and a first call sets `iwork(7) = 0`. DASKR documents this
+  continuation after `idid = -2` on the first call, but then integrates with `k = 0`, reading
+  `sigma(0)`, `phi(:, 0)`, ... outside of the arrays of the step (inside `rwork`, so without a
+  crash); with the separate arrays of `bdf_state` it would corrupt memory. Also reached after
+  `idid = 4` or a failure before the first step, if the caller continues against the
+  documentation. Test: `test_continue_before_step`. In the random programs, 5050 of 40 000 cases
+  change, all at or after a call with this condition; the reference cases do not change.
 - 2026-12-21: tasks 3.3a and 3.3b done, in one commit: one Newton iteration
   (`nonlinear_solve`, `newton_iterate`) and one initial condition calculation (`ddasin`, `dnsin`,
   `dlinsin`, `dfnrmin`), on `solver%setup`, `solve` and `precondition`; the direct/Krylov

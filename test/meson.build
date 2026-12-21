@@ -4,6 +4,7 @@ tests = [
   'sparskit',
   'interleaved',
   'illegal_input',
+  'continue_before_step',
   'direct_solver',
   'krylov_solver',
 ]
