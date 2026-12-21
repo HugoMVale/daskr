@@ -177,8 +177,8 @@ contains
 
    subroutine solver_state_init(self, neq, nrt, ncphi, with_vt)
    !! Allocates the arrays of the state for a problem of size `neq` with `nrt` root
-   !! functions and `ncphi` columns of `phi`, and sets all values to zero. The linear
-   !! solver is not initialized.
+   !! functions and `ncphi` columns of `phi`, and sets all values to zero, except `id`,
+   !! which is `1` (all variables differential). The linear solver is not initialized.
       class(solver_state), intent(out) :: self
          !! The state.
       integer, intent(in) :: neq
@@ -773,9 +773,17 @@ contains
       ! A continuation before the first step, when the order is still `k = 0`, starts the
       ! steps as on the first call. DASKR documents this continuation after `idid = -2`
       ! on the first call, but there uses `k = 0` as order, and reads and writes outside
-      ! of the arrays of the step.
+      ! of the arrays of the step. The first step expects `phi(:, 2) = h*ydot`; the
+      ! first call computed it with the step size that it stored, `state%h`, and this
+      ! call can have changed `h` (`hmax`, `tstop`): rescale it, as `ddstp` does when it
+      ! retries the first step.
       jstart = state%jstart
-      if (jstart /= 0 .and. state%bdf%k < 1) jstart = 0
+      if (jstart /= 0 .and. state%bdf%k < 1) then
+         jstart = 0
+         if (h /= state%h .and. state%h /= zero) then
+            state%bdf%phi(:, 2) = state%bdf%phi(:, 2)*(h/state%h)
+         end if
+      end if
 
       call ddstp(tn, y, ydot, state%neq, problem, state%stats, solver, h, state%wt, &
                  state%vt, jstart, idid, state%bdf, state%newton, hmin, state%uround, &
