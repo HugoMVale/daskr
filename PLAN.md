@@ -710,8 +710,10 @@ const char *daskr_status_string(int code);         /* short name of a code, stat
 
 - **Same codes as Fortran.** The enumeration `daskr_status_code` has the values of `DASKR_*`
   (the values of `idid`); `daskr_status_detail` gives the reason `illegal_*` of an illegal input,
-  as `enum daskr_illegal_reason`. C adds reasons from 50: a null handle, a null required pointer
-  (`rtol`, `y0`, ...), a call of the solver from one of its own callbacks.
+  as `enum daskr_illegal_reason`. C adds reasons from 50: a null handle (50), a null required
+  pointer (51: `rtol`, `y0`, ...), a call of the solver from one of its own callbacks (52), an
+  illegal option of the built-in preconditioner (53; the message names it). A null
+  `algebraic` where it is needed is reason 24, as in Fortran.
 - **Arrays.** Indices from 0, matrices column-major: dense `pd[i + j*ldpd]`, banded
   `pd[(i - j + ml + mu) + j*ldpd]` (LINPACK band storage, the first `ml` rows are work space).
   Booleans are `int` (0 or 1). Pointer members of the configuration are copied by
@@ -740,7 +742,7 @@ const char *daskr_status_string(int code);         /* short name of a code, stat
 | Task | Content | By | After |
 |------|---------|----|-------|
 | 5.0 | Tests for the open gaps of the review of wave 4 (see the log) | worker | |
-| 5.1a | `c/include/daskr/daskr.h`, documented; the `bind(C)` interfaces of the callbacks and the `bind(C)` types in `src/daskr_capi.f90` | orchestrator | |
+| 5.1a ✅ | `c/include/daskr/daskr.h`, documented; the `bind(C)` interfaces of the callbacks and the `bind(C)` types in `src/daskr_capi.f90` | orchestrator | |
 | 5.1b | `daskr_capi.f90` complete; meson (C, shared library); `test_capi.f90` (the C functions called from Fortran, compared bit by bit with `daskr_solver`); C tests of the life cycle and of the errors | worker | 5.1a |
 | 5.1c | C examples (Robertson dense with a root, heat with Krylov and the banded preconditioner, a problem with ILU), `c/README.md` | worker | 5.1b |
 | 5.2 | Export lists and their check; `c/test/test_threads.c` (several handles in several threads, results equal to one thread), under ThreadSanitizer (`-Db_sanitize=thread`) with gfortran | worker | 5.1b |
