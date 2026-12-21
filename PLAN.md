@@ -22,6 +22,9 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: task 4.4 done: `example_webilu`, the food web with the ILU preconditioner
+  (`dwebilu.f` of the original), with the new API. Its solution file is identical byte by
+  byte to that of the original program, and so are the numbers of its report.
 - 2026-12-21: task 4.3b done: examples `heat`, `heatilu`, `web` and the tests `krdem1`,
   `krdem2`, `interleaved`, `continue_before_step` use the new API; same numbers. Found by it
   and fixed: after `correct_initial`, the next `solve` computed the initial values again
