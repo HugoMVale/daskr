@@ -15,13 +15,29 @@ To resume the work, read [Status](#status), then the section of the current wave
 |  2   | Remove `goto` and messages                | done        |
 |  3   | State types instead of `rwork`/`iwork`    | done        |
 |  4   | Fortran API                               | done        |
-|  5   | C API                                     | in progress |
+|  5   | C API                                     | done        |
 |  6   | Removal of legacy code, docs, release     | to do       |
 
 ### Log
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: review of wave 5 (task 5.3). No bug in the C layer. Struct layouts equal in C,
+  gfortran and flang; valgrind (gfortran, flang), ASan/UBSan and TSan clean; shared builds
+  export exactly the 16 functions; gfortran 12 builds. Fixed: the docs of the ILU
+  half-bandwidths (no upper bound, as in `dilupre.f`) and of `ilu_permtol` (checked only
+  with ILUTP); the text of reason 24 (no `id` in the APIs); the dead `last_code`; `y`,
+  `ydot`, `roots` of `solve`/`step` are `intent(inout)` and unchanged on illegal input
+  (documented); the flang configuration of `check.sh` builds the examples. 197 mutations
+  of `daskr_capi.f90`: 164 killed, 7 equivalent, 1 only by valgrind, 25 gaps; all gaps
+  closed since (layout test `c_layout`, the arguments of the callbacks, `t0 /= 0`, `tstop`
+  of `correct_initial`, booleans other than 0/1, ...) and verified killed; the export lists
+  of macOS and Windows are checked as text (`export_lists`). Not tested here: the macOS
+  and Windows links. Accepted: the C getters store a status only on failure; the shared
+  library is the C ABI only (decision of the user), Fortran programs use the static one.
+  Also in the wave: explicit `pure`/`impure` everywhere (AGENTS.md), the examples renamed
+  `heat_ilu`, `web_ilu` and rewritten without the legacy structure (same output; the old
+  `example_web` gave other numbers at `-O3`), user docs without `info`/`iwork`/`rwork`.
 - 2026-12-21: review of wave 4 (task 4.6). No difference from the original found beyond
   the accepted ones. Fixed: a call after a failure of the initial condition calculation
   continued from steps that were never set up and returned `tout` reached without a step
@@ -748,7 +764,7 @@ const char *daskr_status_string(int code);         /* short name of a code, stat
 | 5.1b ✅ | `daskr_capi.f90` complete; meson (C, shared library); `test_capi.f90` (the C functions called from Fortran, compared bit by bit with `daskr_solver`); C tests of the life cycle and of the errors | worker | 5.1a |
 | 5.1c ✅ | C examples (Robertson dense with a root, heat with Krylov and the banded preconditioner, a problem with ILU), `c/README.md` | worker | 5.1b |
 | 5.2 ✅ | Export lists and their check; `c/test/test_threads.c` (several handles in several threads, results equal to one thread), under ThreadSanitizer (`-Db_sanitize=thread`) with gfortran | worker | 5.1b |
-| 5.3 | Independent review, mutation tests of the C layer, valgrind with both compilers | reviewer | 5.1c, 5.2 |
+| 5.3 ✅ | Independent review, mutation tests of the C layer, valgrind with both compilers | reviewer | 5.1c, 5.2 |
 
 Checks: as in wave 4, plus the C tests in `scripts/check.sh` (they run in the three
 configurations), the export check with `build_shared=true`, and the thread test under TSan.
