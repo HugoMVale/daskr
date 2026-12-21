@@ -8,10 +8,10 @@ module daskr_status_codes
 !! * The status of the Fortran API, [[daskr_status]], and its codes `DASKR_*`. The codes
 !!   have the values of `idid` of DASKR; for illegal input, `DASKR_ILLEGAL_INPUT`, the
 !!   component `detail` tells the reason, with the codes `illegal_*`.
-!! * Named constants for the values of `idid` that the legacy driver [[ddaskr]] returns,
-!!   and for the codes of illegal input, which are the message numbers of the original
-!!   DASKR (the numbers 16, 28 and 29 do not exist). After a return with
-!!   `idid = idid_illegal_input`, the code is in `iwork(31)`.
+!! * Named constants for the values of `idid` of DASKR, and for the codes of illegal
+!!   input: 1 to 31 are the message numbers of the original DASKR (the numbers 16, 28 and
+!!   29 do not exist; 1, 4 and 5 concern only its calling sequence), 40 and above are
+!!   those of the Fortran API.
 
    implicit none
    private

@@ -10,10 +10,9 @@ module daskr_ilupre
 !!
 !! When using [[daskr]] to solve a problem \(G(t,y,\dot{y}) = 0\), whose Jacobian
 !! \( J = \partial G/ \partial y + c_J \partial G/ \partial \dot{y} \), where \(c_J\) is a
-!! scalar, is a general sparse matrix, the type [[ilu_preconditioner]] (or, for the legacy
-!! driver, the routines [[pjac_ilupre]] and [[psol_ilupre]]) can be used to generate an
-!! approximation to \(J\) as the preconditioner and to solve the resulting sparse linear
-!! system, in conjunction with the Krylov method option.
+!! scalar, is a general sparse matrix, the type [[ilu_preconditioner]] can be used to
+!! generate an approximation to \(J\) as the preconditioner and to solve the resulting
+!! sparse linear system, in conjunction with the Krylov method option.
 !!
 !! Internally, the incomplete LU factorization is achieved via one of two routines — [[ilut]]
 !! or [[ilutp]] — from the SPARSKIT library. The routine [[ilut]] performs an ILU factorization
@@ -25,90 +24,33 @@ module daskr_ilupre
 !! via a drop tolerance based on element size. Decreasing `tolilut` will increase the amount
 !! of fill-in and make for a more accurate factorization. The routine [[ilutp]] is a variant
 !! of [[ilut]] that in addition performs pivoting based on a tolerance ratio `permtol`.
+!! The two parameters `tolilut` and `lfil` give the user a great deal of flexibility.
+!! One can use `tolilut = 0` to get a strategy based on keeping the largest elements in
+!! each row of \(L\) and \(U\). Taking `tolilut /= 0` but `lfil = neq` will give the
+!! usual threshold strategy (however, fill-in is then unpredictable).
 !!
 !! An important aspect of using incomplete factorization techniques is that of reordering
 !! the rows and columns in the Jacobian matrix \(J\) before performing the ILU. In this
-!! package, this is accomplished via the parameter `ireorder`, which when equal to 1 performs
+!! package, this is accomplished via the option `reorder`, which when true performs
 !! a reverse Cuthill-McKee (RCM) reordering before performing the ILU factorization. Based
 !! on the limited amount of testing done so far, RCM seems the best overall choice. It is
 !! possible to include a different reordering technique if desired.
 !!
 !! ## Usage
 !!
-!! With the Fortran API, a program holds an [[ilu_preconditioner]] (for example, in the
-!! data
-!! behind the `data` pointer of the callbacks) and:
+!! A program holds an [[ilu_preconditioner]] (for example, in the data behind the `data`
+!! pointer of the callbacks) and:
 !!
-!! * fills an [[ilu_options]] (the parameters of the tables below, with the names of the
-!!   components) and calls `init(neq, options, ierr)` once, before the integration;
+!! * fills an [[ilu_options]] and calls `init(neq, options, ierr)` once, before the
+!!   integration;
 !! * calls `setup(res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)` from its `psetup`
 !!   callback, passing the `res` and `data` of the problem and the arguments of `psetup`;
 !! * calls `solve(b, rwt, ierr)` from its `psolve` callback; `rwt` is the weight array
-!!   that
-!!   `psolve` receives (it is used only if `scale_columns` is set).
+!!   that `psolve` receives (it is used only if `scale_columns` is set).
 !!
-!! The object owns its work arrays (no `rwp`, `iwp`, `ipar`, `rpar`), so that several
-!! objects can be used at the same time, also in different threads. The number of calls of
-!! `res` made by `setup` is accumulated in the component `nre` (`ipar(30)` of the legacy
-!! procedures).
-!!
-!! The components of [[ilu_options]] correspond to the entries of `ipar` and `rpar` of
-!! the legacy procedures (see the tables below): `ml`, `mu`, `lenpfac`, `lenplufac`,
-!! `method` (`ipremeth`: `ILU_METHOD_ILUT` or `ILU_METHOD_ILUTP`), `lfil` (`lfililut`),
-!! `reorder` (`ireorder = 1`), `row_norm` (`isrnorm = 1`), `norm_type` (`normtype`),
-!! `scale_columns` (`jscalcol = 1`), `tolilut` and `permtol`.
-!!
-!! ## Usage of the legacy procedures
-!!
-!! To use the legacy procedures [[setup_ilupre]], [[pjac_ilupre]] and [[psol_ilupre]] in
-!! conjunction with [[ddaskr]], the following steps are needed:
-!
-!! * Dimension the array `ipar` to have length at least 30, and load the following parameters
-!!   into `ipar` as:
-!!
-!!    | Index  | Name         | Description                                                      |
-!!    |--------|--------------|------------------------------------------------------------------|
-!!    | 1      | `ml`         | The lower bandwidth used in calculating \(J\).                   |
-!!    | 2      | `mu`         | The upper bandwidth used in calculating \(J\).                   |
-!!    | 3      | `lenpfac`    | The average number of nonzeros in a row of \(J\). The maximum of nonzeros allowed in \(J\) is `nnzmx = lenpfac*neq`. `lenpfac >= 2`. |
-!!    | 4      | `lenplufac`  | The average amount of fill-in per row in the factored \(J\). The maximum number of nonzeros allowed in the factored \(J\) is `lenplumx = nnzmx + lenplufac*neq`. `lenplufac >=2`. |
-!!    | 5      | `ipremeth`   | Preconditioner type flag. `=1` means [[ilut]] and `=2` means [[ilutp]]. |
-!!    | 6      | `lfililut`   | Fill-in parameter for [[ilut]] and [[ilutp]]. The largest `lfililut` elements per row of the L and U factors are kept. Each row of L and U will have a maximum of `lfililut` elements in addition to their original number of nonzero elements. |
-!!    | 7      | `ireorder`   | Reordering flag. `=0` means no reordering of \(J\) rows/columns before incomplete factorization. `=1` means reverse Cuthill-McKee (RCM) reordering is performed. |
-!!    | 8      | `isrnorm`    | Row norm flag. `=1` means compute and use row norms as scalings in the preconditioner system \(P x = b\). `=0` means no row norm scaling. |
-!!    | 9      | `normtype`   | Type of row norm scaling for `isrnorm`. `=0` means max-norm. `=1` means 1-norm. `=2` means 2-norm. |
-!!    | 10     | —            | Reserved, must be 0. |
-!!    | 11     | `jscalcol`   | Flag for scaling \(J\) columns by the inverses of elements in the `ewt` array. `=0` means no scaling. `=1` means perform scaling. |
-!!    | 21:28  | —            | Used to hold pointer information.                                |
-!!    | 30     | `rescalls`   | On return from [[daskr]], holds the number of calls to the `res` routine used in preconditioner evaluations. |
-!!
-!! * Dimension the array `rpar` to have length at least 2, and load the parameters shown in the
-!!   table below into `rpar`.
-!!
-!!    | Index | Name      | Description                                                          |
-!!    |-------|-----------|----------------------------------------------------------------------|
-!!    | 1     | `tolilut` | Drop tolerance for use by [[ilut]] and [[ilutp]]. `tolilut >= 0`. Larger values cause less fill-in. Good values range from 0.001 to 0.01.                                   |
-!!    | 2     | `permtol` | Tolerance ratio used in determining column pivoting by ILUTP. `permtol >= 0`. Good values are from 0.1 to 0.01. Two columns are permuted only if `a(i,j)*permtol > a(i,i)`. |
-!!
-!! * The two parameters `tolilut` and `lfililut` give the user a great deal of flexibility.
-!!   One can use `tolilut = 0` to get a strategy based on keeping the largest elements in
-!!   each row of \(L\) and \(U\). Taking `tolilut /= 0` but `lfililut = neq` will give the
-!!   usual threshold strategy (however, fill-in is then unpredictable).
-!!
-!! * Set `info(12) = 1` to select the Krylov iterative method and `info(15) = 1` to indicate
-!!   that a `pjac` routine exists. Then in the call to [[daskr]], pass the procedure names
-!!   `pjac_ilupre` and `psol_ilupre` as the arguments `pjac` and `psol`, respectively.
-!!
-!! * The [[daskr]] work arrays `rwork` and `iwork` must include segments `rwp` and `iwp`
-!!   for use by [[pjac_ilupre]] and [[psol_ilupre]]. The lengths of these depend on the
-!!   problem size, half-bandwidths, and other parameters as shown in the table below. Load
-!!   these lengths in `iwork` as `iwork(27) = lrwp` and `iwork(28) = liwp` and include these
-!!   values in the declared size of `rwork` and `iwork`, respectively.
-!!
-!!    | Variable | Length                                                                              |
-!!    |----------|-------------------------------------------------------------------------------------|
-!!    | `lrwp`   | `2*lenpfac*neq + lenplufac*neq + isrnorm*neq + neq`                                 |
-!!    | `liwp`   | `3*neq + 1 + 3*lenpfac*neq + 2*lenplufac*neq + 2*ireorder*neq + 2*(ipremeth-1)*neq` |
+!! The object owns its work arrays, so that several objects can be used at the same time,
+!! also in different threads. The number of calls of `res` made by `setup` is accumulated
+!! in the component `nre`.
 !!
 !! ## Example
 !!
@@ -116,13 +58,12 @@ module daskr_ilupre
 
    use, intrinsic :: iso_c_binding, only: c_ptr
    use daskr_kinds, only: dp, zero, one
-   use daskr_problem, only: ddaskr_res_t, res_t
+   use daskr_problem, only: res_t
    implicit none
    private
 
    public :: ILU_METHOD_ILUT, ILU_METHOD_ILUTP
    public :: ilu_options, ilu_preconditioner
-   public :: setup_ilupre, pjac_ilupre, psol_ilupre
 
    integer, parameter :: ILU_METHOD_ILUT = 1
       !! Incomplete factorization by [[ilut]].
@@ -130,38 +71,37 @@ module daskr_ilupre
       !! Incomplete factorization by [[ilutp]] (with pivoting).
 
    type :: ilu_options
-   !! Options of [[ilu_preconditioner]]. The names in brackets are those of the entries
-   !! of `ipar` and `rpar` of the legacy procedures.
+   !! Options of [[ilu_preconditioner]].
       integer :: ml = 0
-         !! Lower bandwidth used in calculating \(J\) (`ipar(1)`), `> 0`.
+         !! Lower bandwidth used in calculating \(J\), `> 0`.
       integer :: mu = 0
-         !! Upper bandwidth used in calculating \(J\) (`ipar(2)`), `> 0`.
+         !! Upper bandwidth used in calculating \(J\), `> 0`.
       integer :: lenpfac = 0
-         !! Average number of nonzeros in a row of \(J\) (`ipar(3)`), `>= 2`; the maximum
-         !! number of nonzeros is `lenpfac*neq`.
+         !! Average number of nonzeros in a row of \(J\), `>= 2`; the maximum number of
+         !! nonzeros is `lenpfac*neq`.
       integer :: lenplufac = 0
-         !! Average amount of fill-in per row in the factored \(J\) (`ipar(4)`), `>= 2`;
-         !! the
-         !! maximum number of nonzeros in the factored \(J\) is
-         !! `lenpfac*neq + lenplufac*neq`.
+         !! Average amount of fill-in per row in the factored \(J\), `>= 2`; the maximum
+         !! number of nonzeros in the factored \(J\) is `lenpfac*neq + lenplufac*neq`.
       integer :: method = ILU_METHOD_ILUT
-         !! `ILU_METHOD_ILUT` or `ILU_METHOD_ILUTP` (`ipar(5)`).
+         !! `ILU_METHOD_ILUT` or `ILU_METHOD_ILUTP`.
       integer :: lfil = 0
-         !! Fill-in parameter of [[ilut]] and [[ilutp]] (`ipar(6)`, `lfililut`), `>= 0`.
+         !! Fill-in parameter of [[ilut]] and [[ilutp]], `>= 0`: the largest `lfil`
+         !! elements per row of the L and U factors are kept, in addition to the original
+         !! nonzero elements.
       logical :: reorder = .false.
-         !! Reverse Cuthill-McKee reordering of \(J\) before the factorization
-         !! (`ipar(7) = 1`).
+         !! Reverse Cuthill-McKee reordering of \(J\) before the factorization.
       logical :: row_norm = .false.
-         !! Row norms as scalings of the preconditioner system (`ipar(8) = 1`).
+         !! Row norms as scalings of the preconditioner system.
       integer :: norm_type = 0
-         !! Type of row norm scaling (`ipar(9)`): `0` max-norm, `1` 1-norm, `2` 2-norm.
+         !! Type of row norm scaling: `0` max-norm, `1` 1-norm, `2` 2-norm.
       logical :: scale_columns = .false.
-         !! Scaling of the columns of \(J\) by the inverses of the weights (`ipar(11) =
-         !! 1`).
+         !! Scaling of the columns of \(J\) by the inverses of the weights.
       real(dp) :: tolilut = 0
-         !! Drop tolerance of [[ilut]] and [[ilutp]] (`rpar(1)`), `>= 0`.
+         !! Drop tolerance of [[ilut]] and [[ilutp]], `>= 0`; good values range from 0.001
+         !! to 0.01.
       real(dp) :: permtol = 0
-         !! Tolerance ratio for the column pivoting of [[ilutp]] (`rpar(2)`), `>= 0`.
+         !! Tolerance ratio for the column pivoting of [[ilutp]], `>= 0`; good values are
+         !! from 0.1 to 0.01.
    end type ilu_options
 
    type :: ilu_preconditioner
@@ -169,15 +109,13 @@ module daskr_ilupre
    !! iteration matrix. It owns all its data.
    !!
    !! Error flags `ierr` of `setup`: `0` success; `> 0` recoverable failure (DASKR tries a
-   !! smaller step): row `ierr` of \(J\) is zero (with `row_norm`), or the absolute value
-   !! of
-   !! the flag of [[ilut]] or [[ilutp]] (a zero pivot, or `1`, `4`, `5` for the negative
-   !! flags `-1`, `-4`, `-5`, whose meaning is described there); `-1` more than
+   !! smaller step): row `ierr` of \(J\) is zero (with `row_norm`), or the absolute
+   !! value of the flag of [[ilut]] or [[ilutp]] (a zero pivot, or `1`, `4`, `5` for the
+   !! negative flags `-1`, `-4`, `-5`, whose meaning is described there); `-1` more than
    !! `lenpfac*neq` nonzeros in \(J\) (increase `lenpfac`); `-2`, `-3` more storage needed
    !! in the factorization (increase `lenplufac`, or decrease `lfil`); the nonzero `ierr`
    !! set by `res`, as it is; `-99` the object is not initialized or `neq` differs from
-   !! the
-   !! size given to `init`.
+   !! the size given to `init`.
       private
       integer :: neq = 0
       type(ilu_options) :: opts
@@ -190,8 +128,7 @@ module daskr_ilupre
       integer :: lperm = 0
       integer :: lqperm = 0
       real(dp), allocatable :: rwp(:)
-         !! Real storage: matrix, row norms, ILU factors, work (layout as in the legacy
-         !! procedures).
+         !! Real storage: matrix, row norms, ILU factors, work.
       integer, allocatable :: iwp(:)
          !! Integer storage: indices of the matrix and of the ILU factors, permutations.
       real(dp), allocatable :: yw(:)
@@ -206,433 +143,6 @@ module daskr_ilupre
    end type ilu_preconditioner
 
 contains
-
-   pure subroutine setup_ilupre(neq, lrwp, liwp, rpar, ipar, ierr, lrwp_min, liwp_min)
-   !! Setup routine for the incomplete LU preconditioner. This routine checks the user
-   !! input and calculates the minimum length needed for the preconditioner workspace
-   !! arrays.
-
-      integer, intent(in) :: neq
-         !! Problem size.
-      integer, intent(in) :: lrwp
-         !! Current length of `rwp`.
-      integer, intent(in) :: liwp
-         !! Current length of `iwp`.
-      real(dp), intent(in) :: rpar(*)
-         !! User real workspace.
-      integer, intent(in) :: ipar(*)
-         !! User integer workspace.
-      integer, intent(out) :: ierr
-         !! Error flag (0 means success, else failure):
-         !! `1 <= ierr <= 11` means there's an illegal value for `ipar(ierr)`
-         !! (`ipar(10)` must be 0);
-         !! `ierr = 21` means `rpar(1)` is illegal;
-         !! `ierr = 22` means `rpar(2)` is illegal;
-         !! `ierr = 30` means more `wp` length is needed;
-         !! `ierr = 31` means more `iwp` length is needed.
-      integer, intent(out) :: lrwp_min
-         !! Minimum `rwp` length needed.
-      integer, intent(out) :: liwp_min
-         !! Minimum `iwp` length needed.
-
-      integer :: lbw, ubw, lenplumx, ljac, ljaci, ljacj, lrownrms, lrwk1, liwk1, &
-                 lenpfac, lenplufac, lfililut, ipremeth, neqp1, nnzmx, lplu, lju, ljlu, &
-                 lperm, lqperm, llevels, lmask
-      integer :: isrnorm  ! =1 causes row normalization of JAC.
-      integer :: normtype ! =0,1,2 for max-norm, 1-norm, or 2-norm row scaling
-      integer :: ireorder ! =1 causes row and column reordering of JAC.
-      integer :: jscalcol ! =1 causes the columns of the Jacobian matrix to be scaled by EWT-inverse
-      real(dp)  :: tolilut, permtol
-
-      ! Load values from IPAR and RPAR. Check for illegal values.
-      lbw = ipar(1)        ! LBW must be > 0
-      if (lbw <= 0) then
-         ierr = 1
-         return
-      end if
-
-      ubw = ipar(2)        ! UBW must be > 0
-      if (ubw <= 0) then
-         ierr = 2
-         return
-      end if
-
-      lenpfac = ipar(3)    ! LENPFAC must be >= 2
-      if (lenpfac <= 1) then
-         ierr = 3
-         return
-      end if
-
-      lenplufac = ipar(4)  ! LENPLUFAC must be >= 2
-      if (lenplufac <= 1) then
-         ierr = 4
-         return
-      end if
-
-      ipremeth = ipar(5)   ! IPREMETH must be == 1 or 2 currently
-      if (ipremeth /= 1 .and. ipremeth /= 2) then
-         ierr = 5
-         return
-      end if
-
-      lfililut = ipar(6)   ! LFILILUT must be >= 0
-      if (lfililut < 0) then
-         ierr = 6
-         return
-      end if
-
-      ireorder = ipar(7)   ! IREORDER must be 0 or 1
-      if ((ireorder < 0) .or. (ireorder > 1)) then
-         ierr = 7
-         return
-      end if
-
-      isrnorm = ipar(8)    ! ISRNORM must be 0 or 1
-      if ((isrnorm < 0) .or. (isrnorm > 1)) then
-         ierr = 8
-         return
-      end if
-
-      normtype = ipar(9)   ! NORMTYPE must be 0, 1, or 2
-      if ((normtype < 0) .or. (normtype > 2)) then
-         ierr = 9
-         return
-      end if
-
-      if (ipar(10) /= 0) then  ! IPAR(10) is reserved, must be 0
-         ierr = 10
-         return
-      end if
-
-      jscalcol = ipar(11)    ! JSCALCOL must be 0 or 1
-      if ((jscalcol < 0) .or. (jscalcol > 1)) then
-         ierr = 11
-         return
-      end if
-
-      tolilut = rpar(1)    ! TOLILUT must be >= 0.0
-      if (tolilut < zero) then
-         ierr = 21
-         return
-      end if
-
-      if (ipremeth == 2) then
-         permtol = rpar(2)        ! PERMTOL must be >= 0.0
-         if (permtol < zero) then
-            ierr = 22
-            return
-         end if
-      end if
-
-      ! Calculate minimum work lengths for WP and IWP arrays.
-      neqp1 = neq + 1
-      nnzmx = lenpfac*neq
-      lenplumx = nnzmx + lenplufac*neq
-
-      ! Set up pointers into WP.
-      ljac = 1
-      lrownrms = nnzmx + ljac
-      if (isrnorm == 1) then
-         lplu = lrownrms + neq
-      else
-         lplu = lrownrms
-      end if
-
-      lrwk1 = lplu + lenplumx
-      lrwp_min = lrwk1 + neq - 1
-      if (lrwp < lrwp_min) then
-         ierr = 30  ! more WP length needed.
-         return
-      end if
-
-      ! Set up pointers into IWP
-      ljaci = 1
-      ljacj = ljaci + neqp1
-      lju = ljacj + nnzmx
-      ljlu = lju + max(lenplumx, neqp1)
-      if (ireorder /= 0) then
-         lperm = ljlu + lenplumx
-         lqperm = lperm + neq
-         liwk1 = lqperm + neq
-         llevels = ljlu + nnzmx          ! assumes that LENPLUFAC >= 2.
-         lmask = llevels + neq
-      else
-         lperm = 0
-         lqperm = 0
-         llevels = 0
-         lmask = 0
-         liwk1 = ljlu + lenplumx
-      end if
-
-      liwp_min = liwk1 + 2*neq - 1
-      if (ipremeth == 2) liwp_min = liwp_min + 2*neq
-      if (liwp < liwp_min) then
-         ierr = 31 ! more IWP length needed.
-         return
-      end if
-
-      ierr = 0
-
-   end subroutine setup_ilupre
-
-   subroutine pjac_ilupre( &
-      res, ierr_res, neq, t, y, ydot, rewt, savr, wk, h, cj, rwp, iwp, ierr_pjac, rpar, ipar)
-   !! This subroutine uses finite-differences to calculate the Jacobian matrix in sparse
-   !! format, and then performs an incomplete LU decomposition using either [[ilut]] or
-   !! [[ilutp]] from SPARSKIT.
-
-      use daskr_sparskit, only: amudia, roscal
-
-      procedure(ddaskr_res_t) :: res
-         !! User-defined residuals routine.
-      integer, intent(out) :: ierr_res
-         !! Error flag set by `res`.
-      integer, intent(in) :: neq
-         !! Problem size.
-      real(dp), intent(in) :: t
-         !! Current independent variable.
-      real(dp), intent(inout) :: y(neq)
-         !! Current dependent variables.
-      real(dp), intent(inout) :: ydot(neq)
-         !! Current derivatives of dependent variables.
-      real(dp), intent(in) :: rewt(neq)
-         !! Reciprocal error weights for scaling `y` and `ydot`.
-      real(dp), intent(inout) :: savr(neq)
-         !! Current residual evaluated at `(t, y, ydot)`.
-      real(dp), intent(inout) :: wk(neq)
-         !! Real work space available to this subroutine.
-      real(dp), intent(in) :: h
-         !! Current step size.
-      real(dp), intent(in) :: cj
-         !! Scalar used in forming the system Jacobian.
-      real(dp), intent(inout) :: rwp(*)
-         !! Matrix elements of ILU.
-      integer, intent(inout) :: iwp(*)
-         !! Array indices for elements of ILU.
-      integer, intent(inout) :: ierr_pjac
-         !! Error flag (0 means success, else failure):
-         !! `ierr_pjac = 1` means that the Jacobian has more than `lenpfac*neq` nonzeros
-         !! (increase `lenpfac`; `ierr_res = -2`); if `isrnorm = 1`, `ierr_pjac = j > 0`
-         !! means that row `j` of the Jacobian is zero; otherwise, it is the error flag of
-         !! [[ilut]] or [[ilutp]], whose values are described there (`ierr_pjac = -2` or
-         !! `-3` means that `lenplufac` must be increased, or `lfililut` decreased;
-         !! `ierr_res = -2`).
-      real(dp), intent(inout) :: rpar(*)
-         !! Real array used for communication between the calling program and user routines.
-      integer, intent(inout) :: ipar(*)
-         !! Integer array used for communication between the calling program and user routines.
-
-
-      character(len=8), parameter :: PMETH(4) = [character(len=8) :: 'ILUT', 'ILUTP', 'ILU0', 'MILU0']
-      real(dp) :: tolilut, permtol
-      integer :: lbw, ubw, lenplumx, ljac, ljaci, ljacj, lrownrms, lrwk1, &
-                 lenpfac, lenplufac, lfililut, ipremeth, nnzmx, lplu, &
-                 lju, ljlu, lperm, lqperm
-      integer :: isrnorm  ! =1 causes row normalization of JAC.
-      integer :: normtype ! =0,1,2 for max-norm, 1-norm, or 2-norm row scaling
-      integer :: ireorder ! =1 causes row and column reordering of JAC.
-      integer :: jscalcol ! =1 causes the columns of the Jacobian matrix to be scaled by REWT-inverse
-      integer :: nre      ! number of RES calls needed to evaluate Jacobian. NRE is returned in IPAR(30).
-      logical :: stop_res, done
-
-      ! Zero out NRE counter (number of RES calls needed to evaluate Jacobian)
-      nre = 0
-
-      ! Load values from IPAR and RPAR.
-      lbw = ipar(1)
-      ubw = ipar(2)
-      lenpfac = ipar(3)
-      lenplufac = ipar(4)
-      ipremeth = ipar(5)
-      lfililut = ipar(6)
-      ireorder = ipar(7)
-      isrnorm = ipar(8)
-      normtype = ipar(9)
-      jscalcol = ipar(11)
-      tolilut = rpar(1)
-      permtol = rpar(2)
-
-      ! Set pointers into the WP and IWP arrays.
-      nnzmx = lenpfac*neq
-      lenplumx = nnzmx + lenplufac*neq
-      call ilu_layout(neq, nnzmx, lenplumx, isrnorm, ljac, lrownrms, lplu, lrwk1, ljaci, &
-                      ljacj, lju, ljlu)
-
-      ! Calculate Jacobian matrix.
-      ierr_pjac = 0
-      call jcalc(neq, t, y, ydot, savr, lbw, ubw, wk, rewt, res, h, cj, nnzmx, &
-                 rwp(ljac), iwp(ljacj), iwp(ljaci), rwp(lplu), iwp(ljlu), iwp(lju), &
-                 ipar, rpar, ierr_res, nre, ierr_pjac)
-      if (ierr_res < 0) return
-      if (ierr_pjac /= 0) return
-
-      ! Save NRE value for user output.
-      ipar(30) = ipar(30) + nre
-
-      ! Scale, reorder and factorize.
-      call ilu_finish(neq, nnzmx, lenplumx, pmeth(ipremeth), lfililut, ireorder, &
-                      isrnorm, normtype, jscalcol, tolilut, permtol, rewt, wk, rwp, iwp, &
-                      ljac, ljacj, ljaci, lrownrms, lplu, lju, ljlu, lperm, lqperm, &
-                      ierr_pjac, stop_res, done)
-      if (stop_res) ierr_res = -2 ! Stop since more storage needed.
-      if (.not. done) return
-
-      ! Save pointers for use in DPSOLILU into IPAR array.
-      ipar(21) = lplu
-      ipar(22) = lju
-      ipar(23) = ljlu
-      ipar(24) = lrownrms
-      ipar(25) = lperm
-      ipar(26) = lqperm
-
-   end subroutine pjac_ilupre
-
-   subroutine psol_ilupre( &
-      neq, t, y, ydot, r0, wk, cj, wght, rwp, iwp, b, epslin, ierr, rpar, ipar)
-   !! This subroutine solves the linear system \(P x = b\) for the sparse preconditioner
-   !! \(P\), given a vector \(b\), using the incomplete LU decomposition produced by
-   !! [[pjac_ilupre]]. The solution is carried out by [[lusol]] from SPARSKIT.
-
-      use daskr_sparskit, only: lusol, dvperm
-
-      integer, intent(in) :: neq
-         !! Problem size.
-      real(dp), intent(in) :: t
-         !! Current independent variable (not used).
-      real(dp), intent(in) :: y(*)
-         !! Current dependent variables (not used).
-      real(dp), intent(in) :: ydot(*)
-         !! Current derivatives of dependent variables (not used).
-      real(dp), intent(in) :: r0(*)
-         !! Current residual evaluated at `(t, y, ydot)` (not used).
-      real(dp), intent(inout) :: wk(*)
-         !! Real work space available to this subroutine.
-      real(dp), intent(in) :: cj
-         !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: wght(*)
-         !! Error weights for computing norms.
-      real(dp), intent(inout) :: rwp(*)
-         !! Matrix elements of ILU.
-      integer, intent(inout) :: iwp(*)
-         !! Array indices for elements of ILU
-      real(dp), intent(inout) :: b(*)
-         !! Right-hand side vector on input; solution on output.
-      real(dp), intent(in) :: epslin
-         !! Tolerance for linear system (not used).
-      integer, intent(inout) :: ierr
-         !! Error flag (not used).
-      real(dp), intent(inout) :: rpar(*)
-         !! Real array used for communication between the calling program and user routines
-         !! (not used).
-      integer, intent(inout) :: ipar(*)
-         !! Integer array used for communication between the calling program and user routines.
-
-      ! Load pointers into RWP and IWP arrays, and the options, from IPAR.
-      call ilu_apply(neq, ipar(5), ipar(7), ipar(8), ipar(11), ipar(21), ipar(22), &
-                     ipar(23), ipar(24), ipar(25), ipar(26), rwp, iwp, b, wk, wght)
-
-      ierr = 0
-
-   end subroutine psol_ilupre
-
-   subroutine jcalc( &
-      neq, t, y, ydot, r0, ml, mu, r1, rewt, res, h, cj, nnzmx, jac, ja, ia, rcoo, jcoo, &
-      icoo, ipar, rpar, ierr_res, nre, ierr_pjac)
-   !! This subroutine calculates the Jacobian matrix by one-sided finite-differences. Lower
-   !! and upper bandwidths are used to select the elements to be computed. The Jacobian is
-   !! stored in compressed sparse row format.
-
-      use daskr_sparskit, only: coocsr
-
-      integer, intent(in) :: neq
-         !! Problem size.
-      real(dp), intent(in) :: t
-         !! Current independent variable.
-      real(dp), intent(inout) :: y(neq)
-         !! Current dependent variables.
-      real(dp), intent(inout) :: ydot(neq)
-         !! Current derivatives of dependent variables.
-      real(dp), intent(in) :: r0(neq)
-         !! Current residual evaluated at `(t, y, ydot)`.
-      integer, intent(in) :: ml
-         !! Lower bandwidth.
-      integer, intent(in) :: mu
-         !! Upper bandwidth.
-      real(dp), intent(inout) :: r1(neq)
-         !! Real work space available to this subroutine.
-      real(dp), intent(in) :: rewt(neq)
-         !! Reciprocal error weights for scaling `y` and `ydot`.
-      procedure(ddaskr_res_t) :: res
-         !! User-defined residuals routine.
-      real(dp), intent(in) ::  h
-         !! Current step size.
-      real(dp), intent(in) :: cj
-         !! Scalar used in forming the system Jacobian.
-      integer, intent(in) :: nnzmx
-         !! Maximum number of nonzeros in Jacobian.
-      real(dp), intent(out) :: jac(nnzmx)
-         !! Nonzero Jacobian elements.
-      integer, intent(out) :: ja(nnzmx)
-         !! Column indices of nonzero Jacobian elements.
-      integer, intent(out) :: ia(neq + 1)
-         !! Pointers to beginning of each row in `jac` and `ja`.
-      real(dp), intent(inout) :: rcoo(nnzmx)
-         !! Nonzero Jacobian elements.
-      integer, intent(out) :: jcoo(nnzmx)
-         !! Column indices of nonzero Jacobian elements.
-      integer, intent(out) :: icoo(nnzmx)
-         !! Row indices of nonzero Jacobian elements.
-      integer, intent(inout) :: ipar(*)
-         !! User integer workspace.
-      real(dp), intent(inout) :: rpar(*)
-         !! User real workspace.
-      integer, intent(out) :: ierr_res
-         !! Error flag for `res` routine; `-2` if `ierr_pjac = 1`.
-      integer, intent(inout) :: nre
-         !! Number of calls to `res`.
-      integer, intent(out) :: ierr_pjac
-         !! Error flag: 0 means success; 1 means that the Jacobian has more than `nnzmx`
-         !! nonzeros.
-
-
-      integer :: nnz, j, mba, mband
-      logical :: overflow
-
-      ! Set band parameters.
-      nnz = 1
-      mband = ml + mu + 1
-      mba = min(mband, neq)
-
-      ! Initial error flags.
-      ierr_pjac = 0
-      ierr_res = 0
-
-      ! Make MBA calls to RES to approximate the Jacobian.
-      ! Here, R0(1),...,R0(neq) contains the base RES value, and
-      ! R1(1),...,R1(NEQ) contains the perturbed values of RES.
-      do j = 1, mba
-
-         call ilu_perturb(j, neq, mband, h, cj, rewt, y, ydot, jac, jac(neq + 1))
-
-         call res(t, y, ydot, cj, r1, ierr_res, rpar, ipar)
-         if (ierr_res < 0) return
-
-         nre = nre + 1
-         call ilu_collect(j, neq, ml, mu, h, rewt, r1, r0, y, ydot, jac, jac(neq + 1), &
-                          nnzmx, rcoo, jcoo, icoo, nnz, overflow)
-         if (overflow) then
-            ierr_pjac = 1
-            ierr_res = -2
-            return
-         end if
-
-      end do
-      nnz = nnz - 1
-
-      ! Convert Jacobian from coordinate to compressed sparse row format.
-      call coocsr(neq, nnz, rcoo, icoo, jcoo, jac, ja, ia)
-
-   end subroutine jcalc
 
    subroutine jilu( &
       neq, nnzmx, jac, ja, ia, ju, plu, jlu, rwk1, iwk1, lenplumx, tolilut, lfililut, &
@@ -751,7 +261,7 @@ contains
    pure subroutine ilu_layout( &
       neq, nnzmx, lenplumx, isrnorm, ljac, lrownrms, lplu, lrwk1, ljaci, ljacj, lju, ljlu)
    !! Pointers into the real and integer storage that are used while the Jacobian is
-   !! computed. Shared by the legacy procedures and the type.
+   !! computed.
       integer, intent(in) :: neq
       integer, intent(in) :: nnzmx
       integer, intent(in) :: lenplumx
@@ -785,8 +295,7 @@ contains
 
    pure subroutine ilu_perturb(j, neq, mband, h, cj, rewt, y, ydot, ysave, ydsave)
    !! Saves and perturbs the components `j, j + mband, ...` of `y` and `ydot` (the saved
-   !! values are in the positions of the components). Shared by the legacy procedure and
-   !! the type.
+   !! values are in the positions of the components).
       integer, intent(in) :: j
       integer, intent(in) :: neq
       integer, intent(in) :: mband
@@ -819,7 +328,7 @@ contains
       nnz, overflow)
    !! Restores the components of `y` and `ydot` perturbed by [[ilu_perturb]] and appends
    !! the nonzero difference quotients to the coordinate format. `overflow` is `.true.` if
-   !! more than `nnzmx` nonzeros are found. Shared by the legacy procedure and the type.
+   !! more than `nnzmx` nonzeros are found.
       integer, intent(in) :: j
       integer, intent(in) :: neq
       integer, intent(in) :: ml
@@ -879,7 +388,7 @@ contains
       ljlu, lperm, lqperm, ierr, stop_res, done)
    !! From the Jacobian in compressed sparse row format (in `rwp` and `iwp`, at the
    !! pointers `ljac`, `ljacj`, `ljaci`): scaling of the columns and rows, reordering, and
-   !! incomplete LU factorization. Shared by the legacy procedure and the type. `ierr` is
+   !! incomplete LU factorization. `ierr` is
    !! the flag of the last step; `stop_res` is `.true.` if more storage is needed
    !! (`ierr = -2, -3`); `done` is `.false.` if the row scaling failed, in which case the
    !! output pointers `ljlu`, `lperm`, `lqperm` are not complete.
@@ -979,8 +488,7 @@ contains
    subroutine ilu_apply( &
       neq, ipremeth, ireorder, isrnorm, jscalcol, lplu, lju, ljlu, lrownrms, lperm, &
       lqperm, rwp, iwp, b, wk, wght)
-   !! Solution of the preconditioner system, in place. Shared by the legacy procedure and
-   !! the type.
+   !! Solution of the preconditioner system, in place.
       use daskr_sparskit, only: lusol, dvperm
 
       integer, intent(in) :: neq
@@ -1027,6 +535,61 @@ contains
 
    end subroutine ilu_apply
 
+   pure subroutine ilu_check(neq, o, ierr, lrwp, liwp)
+   !! Checks the options, and computes the lengths of the real and integer storage.
+      integer, intent(in) :: neq
+         !! Problem size.
+      type(ilu_options), intent(in) :: o
+         !! Options.
+      integer, intent(out) :: ierr
+         !! `0` success; else the error flag of `init`.
+      integer, intent(out) :: lrwp
+         !! Length of the real storage.
+      integer, intent(out) :: liwp
+         !! Length of the integer storage.
+
+      integer :: nnzmx, lenplumx, ljlu
+
+      lrwp = 0
+      liwp = 0
+      ierr = 0
+      if (o%ml <= 0) then
+         ierr = 1
+      else if (o%mu <= 0) then
+         ierr = 2
+      else if (o%lenpfac <= 1) then
+         ierr = 3
+      else if (o%lenplufac <= 1) then
+         ierr = 4
+      else if (o%method /= ILU_METHOD_ILUT .and. o%method /= ILU_METHOD_ILUTP) then
+         ierr = 5
+      else if (o%lfil < 0) then
+         ierr = 6
+      else if (o%norm_type < 0 .or. o%norm_type > 2) then
+         ierr = 9
+      else if (o%tolilut < zero) then
+         ierr = 21
+      else if (o%method == ILU_METHOD_ILUTP .and. o%permtol < zero) then
+         ierr = 22
+      end if
+      if (ierr /= 0) return
+
+      nnzmx = o%lenpfac*neq
+      lenplumx = nnzmx + o%lenplufac*neq
+      ! Matrix, row norms (if `row_norm`), factors, work
+      lrwp = nnzmx + lenplumx + neq
+      if (o%row_norm) lrwp = lrwp + neq
+      ! Indices of the matrix and of the factors, permutations and work of the reordering
+      ljlu = 1 + (neq + 1) + nnzmx + max(lenplumx, neq + 1)
+      if (o%reorder) then
+         liwp = ljlu + lenplumx + 2*neq
+      else
+         liwp = ljlu + lenplumx
+      end if
+      liwp = liwp + 2*neq - 1
+      if (o%method == ILU_METHOD_ILUTP) liwp = liwp + 2*neq
+   end subroutine ilu_check
+
    subroutine ilu_preconditioner_init(self, neq, options, ierr)
    !! Checks the options and allocates the storage. It can be called again to change them.
       class(ilu_preconditioner), intent(inout) :: self
@@ -1037,12 +600,10 @@ contains
       integer, intent(out) :: ierr
          !! `0` success; `1`, `2`, `3`, `4`, `5`, `6`, `9` illegal `ml`, `mu`, `lenpfac`,
          !! `lenplufac`, `method`, `lfil`, `norm_type`; `21` illegal `tolilut`; `22`
-         !! illegal
-         !! `permtol` (only for `ILUTP`); `40` illegal `neq` (`< 1`). The object is
-         !! unusable after an error.
+         !! illegal `permtol` (only for `ILUTP`); `40` illegal `neq` (`< 1`). The object
+         !! is unusable after an error.
 
-      integer :: ipar(30), lrwp, liwp
-      real(dp) :: rpar(2)
+      integer :: lrwp, liwp
 
       self%neq = 0
       if (neq < 1) then
@@ -1050,20 +611,7 @@ contains
          return
       end if
 
-      ipar = 0
-      ipar(1) = options%ml
-      ipar(2) = options%mu
-      ipar(3) = options%lenpfac
-      ipar(4) = options%lenplufac
-      ipar(5) = options%method
-      ipar(6) = options%lfil
-      if (options%reorder) ipar(7) = 1
-      if (options%row_norm) ipar(8) = 1
-      ipar(9) = options%norm_type
-      if (options%scale_columns) ipar(11) = 1
-      rpar(1) = options%tolilut
-      rpar(2) = options%permtol
-      call setup_ilupre(neq, huge(1), huge(1), rpar, ipar, ierr, lrwp, liwp)
+      call ilu_check(neq, options, ierr, lrwp, liwp)
       if (ierr /= 0) return
 
       self%neq = neq

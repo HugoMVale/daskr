@@ -4,9 +4,9 @@ module daskr_api
 !! A program fills a [[daskr_callbacks]] and a [[daskr_config]], then calls, in this
 !! order, `initialize` (checks the configuration, allocates), `start` (initial point),
 !! optionally `correct_initial`, and `solve` or `step` as often as needed. All of them
-!! return a [[daskr_status]]; the library never stops the program. The solver does the
-!! same as the legacy driver [[ddaskr]] for the same options, bit by bit: it uses the
-!! same [[solver_state]].
+!! return a [[daskr_status]]; the library never stops the program. The numbers are those
+!! of the original DASKR for the same options, bit by bit. The comments name the
+!! arguments of DASKR (`info`, `iwork`, `rwork`) that correspond to the options.
 
    use daskr_kinds, only: dp, zero
    use daskr_problem, only: callback_problem, daskr_callbacks
@@ -345,7 +345,7 @@ contains
    end subroutine check_config
 
    subroutine check_tolerances(neq, rtol, atol, ierr)
-   !! No negative element, and not all zero (as the legacy driver).
+   !! No negative element, and not all zero (as DASKR).
       integer, intent(in) :: neq
       real(dp), intent(in) :: rtol(:), atol(:)
       integer, intent(out) :: ierr
@@ -374,7 +374,7 @@ contains
 
    subroutine make_options(neq, callbacks, config, opt)
    !! Translates the (checked) `config` to the internal options. The values are those
-   !! that the legacy driver derives from `info`, `iwork` and `rwork`.
+   !! that DASKR derives from `info`, `iwork` and `rwork`.
       integer, intent(in) :: neq
       type(daskr_callbacks), intent(in) :: callbacks
       type(daskr_config), intent(in) :: config
@@ -441,7 +441,7 @@ contains
          opt%nrmax = config%krylov_max_restarts
          opt%epli = config%krylov_tolerance
       else
-         ! As the legacy driver: the Krylov parameters are zero
+         ! As DASKR: the Krylov parameters are zero
          opt%epli = zero
          opt%analytic_jacobian = associated(callbacks%jac)
          if (config%linear_solver == DASKR_BANDED) then
@@ -667,7 +667,7 @@ contains
                status = illegal(illegal_tout_equal_t)
                return
             end if
-            ! Counters and flags, as the legacy driver does
+            ! Counters and flags, as DASKR does on a first call
             s%stats = daskr_statistics()
             s%bdf%k = 0
             s%jstart = 0
@@ -718,11 +718,11 @@ contains
    end function daskr_solver_set_max_step
 
    function daskr_solver_set_max_order(self, max_order) result(status)
-   !! Changes the maximum order between calls, as `iwork(3)` of the legacy driver. It
+   !! Changes the maximum order between calls, as `iwork(3)` of DASKR. It
    !! cannot exceed the value of `initialize`, which sized the arrays (for the direct
    !! methods, 3 is always possible), and it cannot be lower than the order of the next
    !! step: DASKR does not lower the order, and then reads and writes outside of the
-   !! arrays of the step (the legacy driver does it; this procedure refuses).
+   !! arrays of the step (DASKR does it; this procedure refuses).
       class(daskr_solver), intent(inout) :: self
       integer, intent(in) :: max_order
          !! Maximum order, `1:5`.

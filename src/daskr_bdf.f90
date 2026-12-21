@@ -124,8 +124,8 @@ contains
       real(dp), intent(in) :: uround
          !! Unit roundoff.
       real(dp), intent(in) :: epli ! @note: not the same as 'epslin'!
-         !! Convergence test constant for the iterative solution of linear systems. See
-         !! [[ddaskr]] for details.
+         !! Convergence test constant for the iterative solution of linear systems
+         !! ([[daskr_config]]: `krylov_tolerance`).
       real(dp), intent(in) :: epscon
          !! Tolerance for convergence of the Newton iteration.
       integer, intent(in) :: nonneg

@@ -5,13 +5,11 @@ module preconditioners_m
    use, intrinsic :: iso_c_binding, only: c_ptr, c_loc, c_f_pointer
    use daskr, only: dp, banded_preconditioner, ilu_options, ilu_preconditioner, &
                     rbd_preconditioner, rbg_preconditioner, ILU_METHOD_ILUT, &
-                    ILU_METHOD_ILUTP, pjac_banpre, psol_banpre, setup_ilupre, &
-                    pjac_ilupre, psol_ilupre, setup_rbdpre, pjac_rbdpre, psol_rbdpre, &
-                    setup_rbgpre, pjac_rbgpre, psol_rbgpre
+                    ILU_METHOD_ILUTP
    implicit none
    private
 
-   public :: nfail, check, residual_core, res_new, res_old, make_state, rates, &
+   public :: nfail, check, residual_core, res_new, make_state, rates, &
              reaction_vector, rhs_vector, problem_t
 
    integer :: nfail = 0
@@ -70,20 +68,6 @@ contains
       if (p%fail /= 0) ierr = p%fail
    end subroutine res_new
 
-   subroutine res_old(t, y, ydot, cj, delta, ires, rpar, ipar)
-   !! Legacy interface: `ipar(31) = neq`, `ipar(32) = mx`, `rpar(3) = kappa`.
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
-      real(dp), intent(in) :: cj
-      real(dp), intent(out) :: delta(*)
-      integer, intent(inout) :: ires
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
-      call residual_core(ipar(31), ipar(32), rpar(3), t, y(1:ipar(31)), &
-                         ydot(1:ipar(31)), delta(1:ipar(31)))
-   end subroutine res_old
-
    subroutine make_state(neq, y, ydot, rewt)
       integer, intent(in) :: neq
       real(dp), intent(out) :: y(neq), ydot(neq), rewt(neq)
@@ -141,16 +125,24 @@ program test_preconditioners
 !! The types banded_preconditioner, ilu_preconditioner, rbd_preconditioner and
 !! rbg_preconditioner against the legacy procedures (same inputs; setup and solve results
 !! equal bit by bit), the error flags, and two objects of the same type used alternately.
+!!
+!! The results of the legacy procedures (`pjac_banpre`, `psol_banpre`, ...) are in
+!! `test/preconditioners_expected.txt`, in the order of the calls: the procedures wrote
+!! them before they were removed: `DASKR_PRE_RECORD=file` with the test of commit
+!! 31546c9. The current code cannot write it, so these cases must not change. The test
+!! runs from the root of the repository. The solutions are compared bit by bit with
+!! `DASKR_STRICT=1` (debug, reference BLAS, like the recording), otherwise to a relative
+!! 1e-8.
 
    use, intrinsic :: iso_c_binding, only: c_loc
    use, intrinsic :: iso_fortran_env, only: int64
    use preconditioners_m
    use daskr, only: dp, banded_preconditioner, ilu_options, ilu_preconditioner, &
                     rbd_preconditioner, rbg_preconditioner, ILU_METHOD_ILUT, &
-                    ILU_METHOD_ILUTP, pjac_banpre, psol_banpre, setup_ilupre, &
-                    pjac_ilupre, psol_ilupre, setup_rbdpre, pjac_rbdpre, psol_rbdpre, &
-                    setup_rbgpre, pjac_rbgpre, psol_rbgpre
+                    ILU_METHOD_ILUTP
    implicit none
+
+   character(len=*), parameter :: expected_file = 'test/preconditioners_expected.txt'
 
    call test_banded()
    call test_ilu()
@@ -167,33 +159,6 @@ program test_preconditioners
    print '(a)', 'test_preconditioners: all passed'
 
 contains
-
-   subroutine banded_legacy_run(neq, ml, mu, x, ierr, sol)
-   !! Solutions of the legacy preconditioner for all the right-hand sides.
-      integer, intent(in) :: neq, ml, mu
-      real(dp), intent(in) :: x(:, :)
-      integer, intent(out) :: ierr
-      real(dp), intent(out) :: sol(:, :)
-      real(dp) :: y(neq), ydot(neq), rewt(neq), savr(neq), wk(neq), b(neq)
-      real(dp), allocatable :: rwp(:), rpar(:)
-      integer, allocatable :: iwp(:)
-      integer :: ipar(40), ires, k
-      allocate (rwp((2*ml + mu + 1)*neq + 2*(neq/(ml + mu + 1) + 1)), iwp(neq))
-      allocate (rpar(3))
-      rpar = [0.0_dp, 0.0_dp, 0.7_dp]
-      ipar = 0
-      ipar(1) = ml; ipar(2) = mu; ipar(31) = neq; ipar(32) = neq
-      call make_state(neq, y, ydot, rewt)
-      call res_old(0.3_dp, y, ydot, 5.0_dp, savr, ires, rpar, ipar)
-      call pjac_banpre(res_old, ires, neq, 0.3_dp, y, ydot, rewt, savr, wk, 0.01_dp, &
-                       5.0_dp, rwp, iwp, ierr, rpar, ipar)
-      do k = 1, size(x, 2)
-         b = x(:, k)
-         call psol_banpre(neq, 0.3_dp, y, ydot, savr, wk, 5.0_dp, rewt, rwp, iwp, b, &
-                          1e-3_dp, ires, rpar, ipar)
-         sol(:, k) = b
-      end do
-   end subroutine banded_legacy_run
 
    subroutine banded_new(neq, ml, mu, x, ierr, sol, pre, fail)
       integer, intent(in) :: neq, ml, mu
@@ -242,12 +207,12 @@ contains
       call banded_legacy(neq, 1, 1, x, ie1, s1)
       call banded_new(neq, 1, 1, x, ie2, s2, pre)
       call check(ie1 == 0 .and. ie2 == 0, 'banded: ierr')
-      call check(all(s1 == s2), 'banded: solutions differ from the legacy ones')
+      call check(same(s1, s2), 'banded: solutions differ from the legacy ones')
       call check(any(s2 /= x), 'banded: the solution is trivial')
       ! wider band than needed, and band covering the matrix
       call banded_legacy(neq, 3, 2, x, ie1, s1)
       call banded_new(neq, 3, 2, x, ie2, s2, pre)
-      call check(all(s1 == s2) .and. ie1 == ie2, 'banded: ml=3, mu=2')
+      call check(same(s1, s2) .and. ie1 == ie2, 'banded: ml=3, mu=2')
       ! errors of init
       call pre%init(neq, neq, 0, ierr)
       call check(ierr == 2, 'banded: init ml')
@@ -265,43 +230,6 @@ contains
       call banded_new(neq, 1, 1, x, ie2, s2, pre, fail=-2)
       call check(ie2 == -2, 'banded: res ierr < 0')
    end subroutine test_banded
-
-   subroutine ilu_legacy_run(neq, mx, o, x, ierr, sol, nre)
-      integer, intent(in) :: neq, mx
-      type(ilu_options), intent(in) :: o
-      real(dp), intent(in) :: x(:, :)
-      integer, intent(out) :: ierr, nre
-      real(dp), intent(out) :: sol(:, :)
-      real(dp) :: y(neq), ydot(neq), rewt(neq), savr(neq), wk(neq), b(neq), rpar(3)
-      real(dp), allocatable :: rwp(:)
-      integer, allocatable :: iwp(:)
-      integer :: ipar(40), ires, k, lrwp, liwp
-      ipar = 0
-      ipar(1) = o%ml; ipar(2) = o%mu; ipar(3) = o%lenpfac; ipar(4) = o%lenplufac
-      ipar(5) = o%method; ipar(6) = o%lfil
-      if (o%reorder) ipar(7) = 1
-      if (o%row_norm) ipar(8) = 1
-      ipar(9) = o%norm_type
-      if (o%scale_columns) ipar(11) = 1
-      ipar(31) = neq; ipar(32) = mx
-      rpar = [o%tolilut, o%permtol, 0.7_dp]
-      call setup_ilupre(neq, huge(1), huge(1), rpar, ipar, ierr, lrwp, liwp)
-      allocate (rwp(lrwp), iwp(liwp))
-      rwp = 0; iwp = 0
-      call make_state(neq, y, ydot, rewt)
-      call res_old(0.3_dp, y, ydot, 5.0_dp, savr, ires, rpar, ipar)
-      call pjac_ilupre(res_old, ires, neq, 0.3_dp, y, ydot, rewt, savr, wk, 0.01_dp, &
-                       5.0_dp, rwp, iwp, ierr, rpar, ipar)
-      nre = ipar(30)
-      sol = 0
-      if (ierr /= 0 .or. ires < 0) return
-      do k = 1, size(x, 2)
-         b = x(:, k)
-         call psol_ilupre(neq, 0.3_dp, y, ydot, savr, wk, 5.0_dp, rewt, rwp, iwp, b, &
-                          1e-3_dp, ires, rpar, ipar)
-         sol(:, k) = b
-      end do
-   end subroutine ilu_legacy_run
 
    subroutine ilu_new(neq, mx, o, x, ierr, sol, pre, nre)
       integer, intent(in) :: neq, mx
@@ -343,7 +271,7 @@ contains
       call ilu_legacy(neq, mx, o, x, ie1, s1, n1)
       call ilu_new(neq, mx, o, x, ie2, s2, pre, n2)
       call check(ie1 == 0 .and. ie2 == 0, 'ilu: ierr')
-      call check(all(s1 == s2), 'ilu: solutions differ from the legacy ones')
+      call check(same(s1, s2), 'ilu: solutions differ from the legacy ones')
       call check(any(s2 /= x), 'ilu: the solution is trivial')
       call check(n1 == n2 .and. n1 > 0, 'ilu: number of calls of res')
 
@@ -353,7 +281,7 @@ contains
       call ilu_legacy(neq, mx, o, x, ie1, s1, n1)
       call ilu_new(neq, mx, o, x, ie2, s2, pre, n2)
       call check(ie1 == 0 .and. ie2 == 0, 'ilu (ilutp, reorder, scalings): ierr')
-      call check(all(s1 == s2), 'ilu (ilutp, reorder, scalings): solutions differ')
+      call check(same(s1, s2), 'ilu (ilutp, reorder, scalings): solutions differ')
       call check(n1 == n2, 'ilu (ilutp, reorder, scalings): calls of res')
 
       o = ilu_options(ml=mx, mu=mx, lenpfac=5, lenplufac=10, method=ILU_METHOD_ILUT, &
@@ -361,7 +289,7 @@ contains
                       tolilut=1e-2_dp)
       call ilu_legacy(neq, mx, o, x, ie1, s1, n1)
       call ilu_new(neq, mx, o, x, ie2, s2, pre, n2)
-      call check(all(s1 == s2), 'ilu (ilut, reorder, row norm): solutions differ')
+      call check(same(s1, s2), 'ilu (ilut, reorder, row norm): solutions differ')
 
       ! errors
       o%lenpfac = 1
@@ -381,50 +309,12 @@ contains
       call check(ie1 /= 0 .and. ie2 == -1, 'ilu: storage of J exceeded')
    end subroutine test_ilu
 
-   subroutine rb_legacy_run(grouped, mx, my, ns, nsd, nxg, nyg, x, ierr, sol)
-      logical, intent(in) :: grouped
-      integer, intent(in) :: mx, my, ns, nsd, nxg, nyg
-      real(dp), intent(in) :: x(:, :)
-      integer, intent(out) :: ierr
-      real(dp), intent(out) :: sol(:, :)
-      integer :: neq, k, iwork(60)
-      real(dp), allocatable :: u(:), r0(:), rewt(:), r1(:), bd(:), b(:), ydot(:)
-      integer, allocatable :: ipbd(:)
-      neq = ns*mx*my
-      allocate (u(neq), r0(neq), rewt(neq), r1(ns), ydot(neq), b(neq))
-      iwork = 0
-      if (grouped) then
-         call setup_rbgpre(mx, my, ns, nsd, nxg, nyg, 0, iwork)
-      else
-         call setup_rbdpre(mx, my, ns, nsd, 0, iwork)
-      end if
-      allocate (bd(iwork(27)), ipbd(iwork(28)))
-      call make_state(neq, u, ydot, rewt)
-      call reaction_vector(mx, my, ns, 0.3_dp, u, r0)
-      if (grouped) then
-         call pjac_rbgpre(0.3_dp, u, r0, rates, r1, rewt, 5.0_dp, bd, ipbd, ierr)
-      else
-         call pjac_rbdpre(0.3_dp, u, r0, rates, r1, rewt, 5.0_dp, bd, ipbd, ierr)
-      end if
-      do k = 1, size(x, 2)
-         b = x(:, k)
-         if (grouped) then
-            call psol_rbgpre(b, bd, ipbd)
-         else
-            call psol_rbdpre(b, bd, ipbd)
-         end if
-         sol(:, k) = b
-      end do
-   end subroutine rb_legacy_run
-
    subroutine banded_legacy(neq, ml, mu, x, ierr, sol)
       integer, intent(in) :: neq, ml, mu
       real(dp), intent(in) :: x(:, :)
       integer, intent(out) :: ierr
       real(dp), intent(out) :: sol(:, :)
       integer :: nre
-      call banded_legacy_run(neq, ml, mu, x, ierr, sol)
-      nre = 0
       call legacy_result('banded', ierr, nre, sol)
    end subroutine banded_legacy
 
@@ -434,7 +324,6 @@ contains
       real(dp), intent(in) :: x(:, :)
       integer, intent(out) :: ierr, nre
       real(dp), intent(out) :: sol(:, :)
-      call ilu_legacy_run(neq, mx, o, x, ierr, sol, nre)
       call legacy_result('ilu', ierr, nre, sol)
    end subroutine ilu_legacy
 
@@ -445,29 +334,52 @@ contains
       integer, intent(out) :: ierr
       real(dp), intent(out) :: sol(:, :)
       integer :: nre
-      call rb_legacy_run(grouped, mx, my, ns, nsd, nxg, nyg, x, ierr, sol)
-      nre = 0
       call legacy_result(merge('rbg', 'rbd', grouped), ierr, nre, sol)
    end subroutine rb_legacy
 
+   logical function same(a, b)
+   !! `a` equals `b` bit by bit, with `DASKR_STRICT=1`; otherwise to a relative 1e-8.
+      real(dp), intent(in) :: a(:, :), b(:, :)
+      character(len=8) :: env
+      call get_environment_variable('DASKR_STRICT', env)
+      if (trim(env) == '1') then
+         same = all(a == b)
+      else
+         same = maxval(abs(a - b)) <= 1e-8_dp*maxval(abs(b))
+      end if
+   end function same
+
    subroutine legacy_result(tag, ierr, nre, sol)
-   !! Writes the result, if `DASKR_PRE_RECORD` names a file.
+   !! The next result of the legacy procedures in `expected_file`; its tag and size must
+   !! match.
       character(len=*), intent(in) :: tag
-      integer, intent(in) :: ierr, nre
-      real(dp), intent(in) :: sol(:, :)
-      character(len=256) :: fname
-      integer :: flen
+      integer, intent(out) :: ierr, nre
+      real(dp), intent(out) :: sol(:, :)
+      character(len=8) :: tag_read
+      integer :: n1, n2, ios
+      integer(int64) :: r(size(sol))
       integer, save :: unit = 0
       logical, save :: opened = .false.
-      call get_environment_variable('DASKR_PRE_RECORD', fname, flen)
-      if (flen == 0) return
-      if (.not. opened) open (newunit=unit, file=fname(1:flen), status='replace', &
-                              action='write')
-      opened = .true.
-      write (unit, '(a,1x,*(i0,1x))') tag, ierr, nre, size(sol, 1), size(sol, 2)
-      write (unit, '(*(z16.16,1x))') transfer(sol, 0_int64, size(sol))
-      flush (unit)
+      if (.not. opened) then
+         open (newunit=unit, file=expected_file, status='old', action='read', iostat=ios)
+         if (ios /= 0) then
+            print '(a)', 'test_preconditioners: cannot open '//expected_file// &
+               ' (run from the root of the repository)'
+            error stop 1
+         end if
+         opened = .true.
+      end if
+      read (unit, *, iostat=ios) tag_read, ierr, nre, n1, n2
+      if (ios /= 0 .or. tag_read /= tag .or. n1 /= size(sol, 1) &
+          .or. n2 /= size(sol, 2)) then
+         print '(a)', 'test_preconditioners: the record of '//expected_file// &
+            ' is not "'//tag//'": the cases changed'
+         error stop 1
+      end if
+      read (unit, '(*(z16,1x))') r
+      sol = reshape(transfer(r, 0.0_dp, size(sol)), shape(sol))
    end subroutine legacy_result
+
 
    subroutine rbd_new(mx, my, ns, nsd, x, ierr, sol, pre)
       integer, intent(in) :: mx, my, ns, nsd
@@ -522,7 +434,7 @@ contains
       call rb_legacy(.false., mx, my, ns, nsd, 1, 1, x, ie1, s1)
       call rbd_new(mx, my, ns, nsd, x, ie2, s2, pre)
       call check(ie1 == 0 .and. ie2 == 0, 'rbd: ierr')
-      call check(all(s1 == s2), 'rbd: solutions differ from the legacy ones')
+      call check(same(s1, s2), 'rbd: solutions differ from the legacy ones')
       call check(any(s2 /= x), 'rbd: the solution is trivial')
       call pre%init(0, my, ns, nsd, ierr)
       call check(ierr == 1, 'rbd: init mx')
@@ -542,13 +454,13 @@ contains
       call rb_legacy(.true., mx, my, ns, nsd, 2, 2, x, ie1, s1)
       call rbg_new(mx, my, ns, nsd, 2, 2, x, ie2, s2, pre)
       call check(ie1 == 0 .and. ie2 == 0, 'rbg: ierr')
-      call check(all(s1 == s2), 'rbg: solutions differ from the legacy ones')
+      call check(same(s1, s2), 'rbg: solutions differ from the legacy ones')
       call check(any(s2 /= x), 'rbg: the solution is trivial')
       ! groups of unequal size
       call fill_rhs(60, x5)
       call rb_legacy(.true., 5, 4, ns, nsd, 2, 3, x5, ie1, s5)
       call rbg_new(5, 4, ns, nsd, 2, 3, x5, ie2, t5, pre)
-      call check(all(s5 == t5) .and. ie1 == 0 .and. ie2 == 0, 'rbg: 5x4 mesh, 2x3 groups')
+      call check(same(s5, t5) .and. ie1 == 0 .and. ie2 == 0, 'rbg: 5x4 mesh, 2x3 groups')
       call pre%init(mx, my, ns, nsd, 5, 1, ierr)
       call check(ierr == 5, 'rbg: init nxg')
       call pre%init(mx, my, ns, nsd, 1, 0, ierr)

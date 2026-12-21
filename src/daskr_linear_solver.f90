@@ -11,13 +11,21 @@ module daskr_linear_solver
    use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
-   use daskr_workspace, only: iwloc_liwp, iwloc_ml, iwloc_mtype, iwloc_mu, iwloc_npd
    implicit none
    private
 
    public :: linear_solver, setup_t, solve_t, precondition_t
    public :: direct_solver
    public :: dmatd, dslvd
+
+   ! Positions in `iwm` of the procedures `dmatd` and `dslvd`, which keep the layout of
+   ! the integer work array of DASKR. They and the procedures serve only as references of
+   ! the tests, and go in task 6.1.
+   integer, parameter, public :: iwloc_ml = 1
+   integer, parameter, public :: iwloc_mu = 2
+   integer, parameter, public :: iwloc_mtype = 4
+   integer, parameter, public :: iwloc_npd = 22
+   integer, parameter, public :: iwloc_liwp = 30
 
    type, abstract :: linear_solver
       !! Linear solver of the Newton iterations, for the systems with the iteration
@@ -43,8 +51,7 @@ module daskr_linear_solver
 
    type, extends(linear_solver) :: direct_solver
       !! Direct linear solver: dense or banded iteration matrix, factorized with LINPACK.
-      !! The components are public because the legacy driver copies them from and to
-      !! `rwork` and `iwork`.
+      !! The components are public: the tests read them.
       integer :: mtype = 0
          !! Type of the matrix: `1`: dense, user-supplied Jacobian; `2`: dense,
          !! finite differences; `4`: banded, user-supplied Jacobian; `5`: banded,

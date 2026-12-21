@@ -10,12 +10,9 @@ module daskr_problem
 !!   [[psetup_t]], [[psolve_t]] and [[roots_t]], and the type [[daskr_callbacks]] that
 !!   holds them. They receive `neq` and the user data as a `type(c_ptr)`, and report
 !!   errors with `ierr`.
-!! * The interfaces of the legacy driver [[ddaskr]] (`ddaskr_res_t`, ...), with the
-!!   calling sequences of the original DASKR: `rpar` and `ipar` are the user parameter
-!!   arrays, which the solver passes on without touching them. They disappear with the
-!!   legacy driver.
 !! * [[dae_problem]], the abstract type through which the solver calls the procedures of
-!!   either API, and `callback_problem`, its extension for the Fortran API.
+!!   the problem, with the error flags of DASKR, and `callback_problem`, its extension
+!!   for the callbacks.
 
    use, intrinsic :: iso_c_binding, only: c_null_ptr, c_ptr
    use daskr_kinds, only: dp
@@ -23,7 +20,6 @@ module daskr_problem
    private
 
    public :: res_t, jac_t, psetup_t, psolve_t, roots_t, daskr_callbacks
-   public :: ddaskr_res_t, ddaskr_jac_t, ddaskr_jack_t, ddaskr_psol_t, ddaskr_rt_t
    public :: dae_problem, callback_problem
    public :: dae_residual_t, dae_jacobian_t, dae_psetup_t, dae_psolve_t, dae_roots_t
 
@@ -174,151 +170,10 @@ module daskr_problem
          !! User data, passed to all the procedures.
    end type daskr_callbacks
 
-   abstract interface
-
-      subroutine ddaskr_res_t(t, y, ydot, cj, delta, ires, rpar, ipar)
-      !! Residual function \(G(t, y, \dot{y})\) of the system.
-         import :: dp
-         real(dp), intent(in) :: t
-            !! Independent variable.
-         real(dp), intent(in) :: y(*)
-            !! Solution vector.
-         real(dp), intent(in) :: ydot(*)
-            !! Derivative of the solution vector.
-         real(dp), intent(in) :: cj
-            !! Scalar in the iteration matrix.
-         real(dp), intent(out) :: delta(*)
-            !! Residual `G(t, y, ydot)`.
-         integer, intent(inout) :: ires
-            !! Error flag: `0` on input; `-1` if `y` is illegal; `-2` to stop.
-         real(dp), intent(inout) :: rpar(*)
-            !! User real parameters.
-         integer, intent(inout) :: ipar(*)
-            !! User integer parameters.
-      end subroutine ddaskr_res_t
-
-      subroutine ddaskr_jac_t(t, y, ydot, pd, cj, rpar, ipar)
-      !! Jacobian \(\partial G/\partial y + c_j \partial G/\partial \dot{y}\) of the
-      !! system, for the direct methods (dense or banded).
-         import :: dp
-         real(dp), intent(in) :: t
-            !! Independent variable.
-         real(dp), intent(in) :: y(*)
-            !! Solution vector.
-         real(dp), intent(in) :: ydot(*)
-            !! Derivative of the solution vector.
-         real(dp), intent(inout) :: pd(*)
-            !! Iteration matrix, in dense or banded storage.
-         real(dp), intent(in) :: cj
-            !! Scalar in the iteration matrix.
-         real(dp), intent(inout) :: rpar(*)
-            !! User real parameters.
-         integer, intent(inout) :: ipar(*)
-            !! User integer parameters.
-      end subroutine ddaskr_jac_t
-
-      subroutine ddaskr_jack_t(res, ires, neq, t, y, ydot, rewt, savr, wk, h, cj, rwp, &
-                               iwp, ierr, rpar, ipar)
-      !! Preconditioner setup, for the Krylov methods.
-         import :: dp, ddaskr_res_t
-         procedure(ddaskr_res_t) :: res
-            !! Residual function.
-         integer, intent(inout) :: ires
-            !! Error flag of `res`.
-         integer, intent(in) :: neq
-            !! Problem size.
-         real(dp), intent(in) :: t
-            !! Independent variable.
-         real(dp), intent(inout) :: y(*)
-            !! Solution vector.
-         real(dp), intent(inout) :: ydot(*)
-            !! Derivative of the solution vector.
-         real(dp), intent(in) :: rewt(*)
-            !! Reciprocal error weights.
-         real(dp), intent(inout) :: savr(*)
-            !! Current residual `G(t, y, ydot)`.
-         real(dp), intent(inout) :: wk(*) !(neq)
-            !! Work array of length `neq`.
-         real(dp), intent(in) :: h
-            !! Current step size.
-         real(dp), intent(in) :: cj
-            !! Scalar in the iteration matrix.
-         real(dp), intent(inout) :: rwp(*)
-            !! Real workspace of the preconditioner.
-         integer, intent(inout) :: iwp(*)
-            !! Integer workspace of the preconditioner.
-         integer, intent(inout) :: ierr
-            !! Error flag: `0` on success.
-         real(dp), intent(inout) :: rpar(*)
-            !! User real parameters.
-         integer, intent(inout) :: ipar(*)
-            !! User integer parameters.
-      end subroutine ddaskr_jack_t
-
-      subroutine ddaskr_psol_t(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, &
-                               ierr, rpar, ipar)
-      !! Solution of the preconditioned linear system, for the Krylov methods.
-         import :: dp
-         integer, intent(in) :: neq
-            !! Problem size.
-         real(dp), intent(in) :: t
-            !! Independent variable.
-         real(dp), intent(in) :: y(*)
-            !! Solution vector.
-         real(dp), intent(in) :: ydot(*)
-            !! Derivative of the solution vector.
-         real(dp), intent(in) :: savr(*)
-            !! Current residual `G(t, y, ydot)`.
-         real(dp), intent(inout) :: wk(*)
-            !! Work array of length `neq`.
-         real(dp), intent(in) :: cj
-            !! Scalar in the iteration matrix.
-         real(dp), intent(in) :: wght(*)
-            !! Error weights.
-         real(dp), intent(inout) :: rwp(*)
-            !! Real workspace of the preconditioner.
-         integer, intent(inout) :: iwp(*)
-            !! Integer workspace of the preconditioner.
-         real(dp), intent(inout) :: b(*)
-            !! Right-hand side on input, solution on output.
-         real(dp), intent(in) :: epslin
-            !! Tolerance for an iterative solution of the preconditioner system.
-         integer, intent(inout) :: ierr
-            !! Error flag: `0` on success.
-         real(dp), intent(inout) :: rpar(*)
-            !! User real parameters.
-         integer, intent(inout) :: ipar(*)
-            !! User integer parameters.
-      end subroutine ddaskr_psol_t
-
-      subroutine ddaskr_rt_t(neq, t, y, ydot, nrt, rval, rpar, ipar)
-      !! Vector of root functions \(R(t, y, \dot{y})\), whose zeros are located during the
-      !! integration.
-         import :: dp
-         integer, intent(in) :: neq
-            !! Problem size.
-         real(dp), intent(in) :: t
-            !! Independent variable.
-         real(dp), intent(in) :: y(*)
-            !! Solution vector.
-         real(dp), intent(in) :: ydot(*)
-            !! Derivative of the solution vector.
-         integer, intent(in) :: nrt
-            !! Number of root functions.
-         real(dp), intent(out) :: rval(*)
-            !! Values of the root functions, `rval(1:nrt)`.
-         real(dp), intent(inout) :: rpar(*)
-            !! User real parameters.
-         integer, intent(inout) :: ipar(*)
-            !! User integer parameters.
-      end subroutine ddaskr_rt_t
-
-   end interface
-
    type, abstract :: dae_problem
-   !! What the solver needs from the user's problem, whatever the form of the callbacks:
-   !! the legacy driver and the Fortran API extend this type. All arrays have the length
-   !! `neq`, except where stated otherwise.
+   !! What the solver needs from the user's problem, whatever the form of the callbacks
+   !! (`callback_problem` for the Fortran API; the tests have others). All arrays have
+   !! the length `neq`, except where stated otherwise.
       integer :: neq = 0
          !! Problem size.
       integer :: nrt = 0
@@ -351,7 +206,8 @@ module daskr_problem
    abstract interface
 
       subroutine dae_residual_t(self, t, y, ydot, cj, delta, ires)
-      !! Residual \(G(t, y, \dot{y})\), as `res` of [[ddaskr_res_t]].
+      !! Residual \(G(t, y, \dot{y})\). `ires` is `0` on entry; `-1` if `y` is illegal
+      !! (the solver tries a smaller step), `-2` to stop the integration.
          import :: dae_problem, dp
          class(dae_problem), intent(inout) :: self
          real(dp), intent(in) :: t
@@ -363,9 +219,8 @@ module daskr_problem
       end subroutine dae_residual_t
 
       subroutine dae_jacobian_t(self, t, y, ydot, cj, npd, pd, ires)
-      !! Iteration matrix of the direct methods, as `jac` of [[ddaskr_jac_t]]; `npd` is
-      !! the length of `pd`. `ires` is `0` on entry; as for the residual, `-1` if `y` is
-      !! illegal and `-2` to stop (the legacy driver leaves it at `0`).
+      !! Iteration matrix of the direct methods, in the storage of [[jac_t]]; `npd` is
+      !! the length of `pd`. `ires` as for the residual.
          import :: dae_problem, dp
          class(dae_problem), intent(inout) :: self
          real(dp), intent(in) :: t
@@ -378,8 +233,9 @@ module daskr_problem
       end subroutine dae_jacobian_t
 
       subroutine dae_psetup_t(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
-      !! Preconditioner setup of the Krylov method, as `jac` of [[ddaskr_jack_t]]. The data
-      !! of the preconditioner belong to the problem.
+      !! Preconditioner setup of the Krylov method. The data of the preconditioner belong
+      !! to the problem. `ires` as for the residual; `ierr` is `0` on entry, nonzero if
+      !! the setup failed (the solver tries a smaller step).
          import :: dae_problem, dp
          class(dae_problem), intent(inout) :: self
          real(dp), intent(in) :: t
@@ -395,7 +251,8 @@ module daskr_problem
       end subroutine dae_psetup_t
 
       subroutine dae_psolve_t(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
-      !! Preconditioner solve of the Krylov method, as `psol` of [[ddaskr_psol_t]].
+      !! Preconditioner solve of the Krylov method: `b` becomes \(P^{-1} b\). `ierr` is
+      !! `0` on entry; positive for a recoverable failure, negative to stop.
          import :: dae_problem, dp
          class(dae_problem), intent(inout) :: self
          real(dp), intent(in) :: t
@@ -411,7 +268,7 @@ module daskr_problem
       end subroutine dae_psolve_t
 
       subroutine dae_roots_t(self, t, y, ydot, rval)
-      !! Root functions, as `rt` of [[ddaskr_rt_t]]; `rval` has the length `nrt`.
+      !! Root functions; `rval` has the length `nrt`.
          import :: dae_problem, dp
          class(dae_problem), intent(inout) :: self
          real(dp), intent(in) :: t

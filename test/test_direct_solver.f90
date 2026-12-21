@@ -144,7 +144,7 @@ program test_direct_solver
    use daskr_kinds, only: dp, zero
    use direct_solver_problem, only: test_problem, normal, singular, failing
    use daskr_stats, only: daskr_statistics
-   use daskr_workspace, only: iwloc_liwp, iwloc_ml, iwloc_mtype, iwloc_mu, iwloc_npd
+   use daskr_linear_solver, only: iwloc_liwp, iwloc_ml, iwloc_mtype, iwloc_mu, iwloc_npd
    use daskr_linear_solver, only: direct_solver, dmatd, dslvd
    implicit none
 

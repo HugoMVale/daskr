@@ -5,7 +5,7 @@ module krylov_solver_m
    use daskr_krylov, only: dslvk, krylov_solver
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
-   use daskr_workspace, only: iwloc_kmp, iwloc_maxl, iwloc_miter, iwloc_nrmax
+   use daskr_krylov, only: iwloc_kmp, iwloc_maxl, iwloc_miter, iwloc_nrmax
    use daskr_blas_interfaces, only: dscal
    implicit none
    private

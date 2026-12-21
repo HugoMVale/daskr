@@ -5,8 +5,9 @@
 module daskr_state
 !! The state and the options of an integration, and the logic of the solver that works on
 !! them: preparation of the first call and of the continuations, the loop of the steps,
-!! the tests of the roots and of the stop conditions. The legacy driver [[ddaskr]]
-!! translates its arguments to a [[solver_state]] and back.
+!! the tests of the roots and of the stop conditions. [[daskr_solver]] holds a
+!! [[solver_state]]. The comments name the arguments of DASKR (`info`, `iwork`,
+!! `rwork`) that correspond to the options and the state.
 
    use daskr_kinds, only: dp, zero, one
    use daskr_problem, only: dae_problem
@@ -31,8 +32,8 @@ module daskr_state
    public :: phi_columns, krylov_defaults, ic_defaults, default_stptol
 
    type :: solver_options
-   !! Options of an integration. The legacy driver translates them from `info` and from
-   !! the input elements of `rwork` and `iwork`.
+   !! Options of an integration; [[daskr_solver]] makes them from [[daskr_config]] and
+   !! from the arguments of each call.
       integer :: tolerance_kind = 0
          !! `info(2)`: `0` scalar tolerances, `1` vectors. Kept as the integer, because
          !! DASKR tests it in two ways: the weights use vectors if it is not `0`, the test
@@ -120,7 +121,7 @@ module daskr_state
       real(dp) :: epli = 0.05_dp
          !! Convergence test constant of the Krylov iteration (`rwork(10)`).
       integer :: max_steps = 500
-         !! Maximum number of steps in one call. The legacy driver keeps the value 500.
+         !! Maximum number of steps in one call (500 in DASKR).
    end type solver_options
 
    type :: solver_state
@@ -663,7 +664,7 @@ contains
                   state%config%icnflg, state%config%icnstr)
 
       ! DASKR keeps the results of a direct method in the columns 3 and 4 of `phi`, which
-      ! are not used before the first step. The legacy driver returns them in `rwork`.
+      ! are not used before the first step.
       if (.not. state%config%krylov) then
          state%bdf%phi(:, 3) = state%yic
          state%bdf%phi(:, 4) = state%ypic

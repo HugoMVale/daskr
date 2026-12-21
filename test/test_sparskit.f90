@@ -111,34 +111,30 @@ end module sparskit_test_m
 module sparskit_ilupre_m
 !! Linear problem `G = ydot - A y`, to test [[daskr_ilupre]].
 
+   use, intrinsic :: iso_c_binding, only: c_ptr, c_f_pointer
    use daskr_kinds, only: dp
    implicit none
    private
 
-   public :: res
+   public :: linear_t, res
+
+   type :: linear_t
+      real(dp), allocatable :: a(:, :)
+         !! The matrix `A`.
+   end type linear_t
 
 contains
 
-   subroutine res(t, y, ydot, cj, delta, ierr, rpar, ipar)
-   !! Residuals. The matrix `A` (`n` by `n`, by columns) is in `rpar(3:)`, and `n` in
-   !! `ipar(33)`.
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
-      real(dp), intent(in) :: cj
-      real(dp), intent(out) :: delta(*)
+   subroutine res(neq, t, y, ydot, cj, delta, ierr, data)
+   !! Residuals; `data` points to a [[linear_t]].
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
+      real(dp), intent(out) :: delta(neq)
       integer, intent(inout) :: ierr
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
-      integer :: n, i, j
-      n = ipar(33)
-      do i = 1, n
-         delta(i) = ydot(i)
-         do j = 1, n
-            delta(i) = delta(i) - rpar(2 + (j - 1)*n + i)*y(j)
-         end do
-      end do
-      ierr = 0
+      type(c_ptr), value :: data
+      type(linear_t), pointer :: p
+      call c_f_pointer(data, p)
+      delta = ydot - matmul(p%a, y)
    end subroutine res
 
 end module sparskit_ilupre_m
@@ -148,9 +144,10 @@ program test_sparskit
 
    use daskr_kinds, only: dp, zero, one
    use daskr_sparskit
-   use daskr_ilupre, only: setup_ilupre, pjac_ilupre, psol_ilupre
+   use, intrinsic :: iso_c_binding, only: c_loc
+   use daskr_ilupre, only: ilu_options, ilu_preconditioner
    use sparskit_test_m
-   use sparskit_ilupre_m, only: res
+   use sparskit_ilupre_m, only: linear_t, res
    implicit none
 
    call test_ilut()
@@ -599,20 +596,20 @@ contains
    subroutine test_ilupre()
    !! The preconditioner solves exactly a linear system with a banded Jacobian, with and
    !! without reordering, with both factorizations and all scaling options.
-      integer, parameter :: n = 12, ml = 2, mu = 2, lenpfac = 5, lenplufac = 5
-      integer, parameter :: lrwp = 2*lenpfac*n + lenplufac*n + n + 2*(n + 1)
-      integer, parameter :: liwp = 4*(n + 1) + 3*lenpfac*n + 2*lenplufac*n + 4*n
-      real(dp) :: rpar(2 + n*n), rwp(lrwp), y(n), ydot(n), rewt(n), savr(n), wk(n)
-      real(dp) :: wght(n)
-      real(dp) :: b(n), xt(n), jmat(n, n), t, h, cj, err, r0(n)
-      integer :: ipar(40), iwp(liwp), ierr, ierr_res, ierr_pjac, i, j, p(n), q(n)
-      integer :: ireorder, ipremeth, isrnorm, jscalcol, lperm, lqperm, lrwp_min, liwp_min
+      integer, parameter :: n = 12, ml = 2, mu = 2
+      type(linear_t), target :: lin
+      type(ilu_preconditioner) :: pre
+      type(ilu_options) :: o
+      real(dp) :: y(n), ydot(n), rewt(n), wght(n), b(n), xt(n), jmat(n, n), t, h, cj, &
+                  err, r0(n)
+      integer :: ierr, ierr_res, i, j, ireorder, ipremeth, isrnorm, jscalcol
 
       ! A: banded, nonsymmetric.
-      rpar = 0.0_dp
+      allocate (lin%a(n, n))
+      lin%a = 0.0_dp
       do j = 1, n
          do i = max(1, j - mu), min(n, j + ml)
-            rpar(2 + (j - 1)*n + i) = -0.5_dp/(1 + abs(i - j)) + 0.1_dp*mod(2*i + j, 5)
+            lin%a(i, j) = -0.5_dp/(1 + abs(i - j)) + 0.1_dp*mod(2*i + j, 5)
          end do
       end do
       cj = 10.0_dp
@@ -622,60 +619,31 @@ contains
       rewt = [(1.0_dp + 0.5_dp*mod(i, 3), i=1, n)]
       wght = rewt/sqrt(real(n, dp))
       ! Exact Jacobian: cj I - A.
+      jmat = -lin%a
       do j = 1, n
-         do i = 1, n
-            jmat(i, j) = -rpar(2 + (j - 1)*n + i)
-         end do
          jmat(j, j) = jmat(j, j) + cj
       end do
-      b = matmul(jmat, xt)
 
       do ireorder = 0, 1
          do ipremeth = 1, 2
             do isrnorm = 0, 1
                do jscalcol = 0, 1
-                  ipar = 0
-                  ipar(1) = ml
-                  ipar(2) = mu
-                  ipar(3) = lenpfac
-                  ipar(4) = lenplufac
-                  ipar(5) = ipremeth
-                  ipar(6) = n
-                  ipar(7) = ireorder
-                  ipar(8) = isrnorm
-                  ipar(9) = 2
-                  ipar(10) = 0
-                  ipar(11) = jscalcol
-                  ipar(33) = n
-                  rpar(1) = 0.0_dp
-                  rpar(2) = 0.01_dp
-                  call setup_ilupre(n, lrwp, liwp, rpar, ipar, ierr, lrwp_min, liwp_min)
-                  call check(ierr == 0, 'ilupre: setup')
+                  o = ilu_options(ml=ml, mu=mu, lenpfac=5, lenplufac=5, method=ipremeth, &
+                                  lfil=n, reorder=ireorder == 1, row_norm=isrnorm == 1, &
+                                  norm_type=2, scale_columns=jscalcol == 1, &
+                                  tolilut=0.0_dp, permtol=0.01_dp)
+                  call pre%init(n, o, ierr)
+                  call check(ierr == 0, 'ilupre: init')
 
                   y = [(0.3_dp*i, i=1, n)]
                   ydot = [(1.0_dp/i, i=1, n)]
-                  call res(t, y, ydot, cj, r0, ierr_res, rpar, ipar)
-                  savr = r0
-                  call pjac_ilupre(res, ierr_res, n, t, y, ydot, rewt, savr, wk, h, cj, &
-                                   rwp, iwp, ierr_pjac, rpar, ipar)
-                  call check(ierr_pjac == 0 .and. ierr_res == 0, 'ilupre: pjac')
+                  ierr_res = 0
+                  call res(n, t, y, ydot, cj, r0, ierr_res, c_loc(lin))
+                  call pre%setup(res, c_loc(lin), n, t, y, ydot, r0, rewt, h, cj, ierr)
+                  call check(ierr == 0 .and. ierr_res == 0, 'ilupre: setup')
 
-                  if (ireorder == 1) then
-                     lperm = ipar(25)
-                     lqperm = ipar(26)
-                     p = iwp(lperm:lperm + n - 1)
-                     q = iwp(lqperm:lqperm + n - 1)
-                     call check(all([(count(p == i) == 1, i=1, n)]), &
-                                'ilupre: perm is a permutation')
-                     call check(all([(p(q(i)) == i, i=1, n)]), &
-                                'ilupre: qperm is the inverse of perm')
-                     call check(any(p /= [(i, i=1, n)]), &
-                                'ilupre: the matrix was reordered')
-                  end if
-
-                  wk = 0.0_dp
-                  call psol_ilupre(n, t, y, ydot, r0, wk, cj, wght, rwp, iwp, b, 0.0_dp, &
-                                   ierr, rpar, ipar)
+                  b = matmul(jmat, xt)
+                  call pre%solve(b, wght, ierr)
                   err = maxval(abs(b - xt))/maxval(abs(xt))
                   call check(ierr == 0 .and. err < 1e-5_dp, 'ilupre: exact solve')
                   if (err >= 1e-5_dp) then
@@ -683,7 +651,6 @@ contains
                         '   ireorder, ipremeth, isrnorm, jscalcol, err:', &
                         ireorder, ipremeth, isrnorm, jscalcol, err
                   end if
-                  b = matmul(jmat, xt)
                end do
             end do
          end do

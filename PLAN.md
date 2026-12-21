@@ -22,6 +22,23 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: task 4.5 done: removed `ddaskr` (`daskr_driver`), `daskr_workspace`,
+  `daskr_legacy` (`legacy_problem`), the interfaces `ddaskr_*_t`, the legacy procedures of
+  the preconditioners and the module variables of `rbdpre`/`rbgpre`, and
+  `test_illegal_input` (its reasons that the API can produce are in `test_api`, with new
+  checks for 13, 15 and 31). `ilu_preconditioner%init` checks the options itself
+  (`ilu_check`, same codes and lengths as `setup_ilupre`). `test_api` and
+  `test_preconditioners` compare with the results that the legacy code wrote just before
+  (commit 31546c9, `test/api_expected.txt`, `test/preconditioners_expected.txt`): bit by
+  bit with `DASKR_STRICT=1`, otherwise within tolerances (the gfortran release build
+  differs in the last bits); the files cannot be written by the current code, so those
+  cases must not change. The ILU check of `test_sparskit` uses the type (it no longer sees
+  the permutation arrays). The API fuzz (40 000 random cases) gives identical results
+  before and after. Left for 6.1: `dmatd`, `dslvd`, `dslvk` and their positions
+  `iwloc_*` (only the unit tests use them); `intermediate_at_start` and `tstop_at_start`
+  of `solver_options`, which now always equal `intermediate_output` and `use_tstop`; the
+  public components of `direct_solver`; the shared layout of `rwp`/`iwp` inside
+  `ilu_preconditioner` (not split).
 - 2026-12-21: API against the legacy driver with the fuzz harness (40000 random call
   sequences, 34894 run; outside the repository): `correct_initial` gets an optional `tstop`,
   which DASKR checks and uses to bound the step of the IC calculation (`info(4) = 1` with
@@ -233,8 +250,8 @@ Newest first. One entry per finished task, with what the next session needs to k
 | `setup_rbgpre` | A second call fails, because the module arrays are already allocated. | fixed |
 | `psol_ilupre`, `jreord` (`src/daskr_ilupre.f90`) | Arguments that are written are declared `intent(in)`: `wk`; `jac`, `ja`, `ia`. | fixed |
 | `dgbfa`, `dgbsl` (`src/linpack.f90`) | Subscript out of bounds (zero-length access) if `ml = 0`; visible only with bounds checking. | fixed |
-| `daskr_rbdpre`, `daskr_rbgpre` | Module variables hold the mesh: one configuration at a time, not thread-safe. | fixed in the types (4.2); the legacy procedures go in 4.5 |
-| `ddaskr` (and the original) | A maximum order (`iwork(3)`) lowered on a continuation below the current order `k`: `k` can grow beyond the columns of `phi` (out of bounds). The new API refuses such a value. | legacy, goes in 4.5 |
+| `daskr_rbdpre`, `daskr_rbgpre` | Module variables hold the mesh: one configuration at a time, not thread-safe. | fixed in the types (4.2); the legacy procedures removed (4.5) |
+| `ddaskr` (and the original) | A maximum order (`iwork(3)`) lowered on a continuation below the current order `k`: `k` can grow beyond the columns of `phi` (out of bounds). The new API refuses such a value. | removed with the legacy driver (4.5) |
 | `daskr`, `droots` | `save` variables carry state between calls: two interleaved integrations corrupt each other. | fixed |
 | `example_web` | Output paths are relative to the root of the repository; it fails elsewhere. | fixed |
 
@@ -605,7 +622,7 @@ to `iwork`/`rwork`) are not compared in 4.3a; the test says so.
 
 ### Wave 6 — Finish
 
-- **6.1** Remove unused code.
+- **6.1** Remove unused code (see the log of 4.5).
 - **6.2** Replace LINPACK by LAPACK, if the maintainer wants it: blocked factorizations, but more
   vendored code, and results that are no longer identical to the original.
 - **6.3** README, C guide, FORD documentation without warnings, CI like that of hompack, changelog.

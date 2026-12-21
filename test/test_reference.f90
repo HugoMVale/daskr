@@ -200,9 +200,9 @@ program test_reference
 !! and the preconditioner procedures to the preconditioner types. Not compared: the
 !! lengths of the work arrays (`iwork(17:18)`), the controls of the initial condition
 !! calculation (`iwork(32:35)`, `rwork(14:15)`), which the API does not have. Skipped
-!! (with a message), because they test input of the legacy driver that the API cannot
-!! express: the cases `size_*_m1r`, `size_*_m1i` (`lrw` or `liw` one less than the
-!! documented minimum: there are no work arrays), see `skip_reason`.
+!! (with a message), because they test input of the calling sequence of DASKR that the
+!! API cannot express: the cases `size_*_m1r`, `size_*_m1i` (`lrw` or `liw` one less
+!! than the documented minimum: there are no work arrays), see `skip_reason`.
 !!
 !! Two levels of comparison:
 !!

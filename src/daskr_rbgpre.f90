@@ -7,8 +7,7 @@ module daskr_rbgpre
 !!
 !! This module is provided to assist in the generation and solution of preconditioner
 !! matrices for problems arising from reaction-transport systems. More specifically, the
-!! type [[rbg_preconditioner]] (and, for the legacy driver, the routines [[pjac_rbgpre]]
-!! and [[psol_rbgpre]]) are intended as *auxiliary* tools for the user-supplied
+!! type [[rbg_preconditioner]] is intended as an *auxiliary* tool for the user-supplied
 !! preconditioner callbacks called by [[daskr]] when the Krylov method is selected.
 !!
 !! These routines are meant for a DAE system obtained from a system of reaction-transport
@@ -53,51 +52,22 @@ module daskr_rbgpre
 !!
 !! ## Usage
 !!
-!! With the Fortran API, a program holds a [[rbg_preconditioner]] (for example, in the
-!! data
-!! behind the `data` pointer of the callbacks) and:
+!! A program holds a [[rbg_preconditioner]] (for example, in the data behind the `data`
+!! pointer of the callbacks) and:
 !!
 !! * calls `init(mx, my, ns, nsd, nxg, nyg, ierr)` once, to set the mesh and the grouping;
-!!   the object owns all its arrays and no module variable is used, so that several
-!!   objects
-!!   (with different meshes) can coexist, also in different threads;
+!!   the object owns all its arrays, so that several objects (with different meshes) can
+!!   coexist, also in different threads;
 !! * calls `setup(rblock, t, u, r0, rwt, cj, ierr)` from its `psetup` callback. The
-!!   argument
-!!   `r0` is the current value of the reaction vector \(R\), for example saved by the
-!!   user's `res`; alternatively, the program can compute it with `rblock` in `psetup`;
+!!   argument `r0` is the current value of the reaction vector \(R\), for example saved
+!!   by the user's `res`; alternatively, the program can compute it with `rblock` in
+!!   `psetup`;
 !! * calls `solve(b, ierr)` from its `psolve` callback, for the solution of systems
 !!   \(A_R x = b\), and does any other linear system solving required by the
 !!   preconditioner.
 !!
 !! The ID array of the algebraic components is not set by the type; the first `nsd`
 !! variables at each mesh point are the differential ones.
-!!
-!! ## Usage of the legacy procedures
-!!
-!! @warning
-!! The legacy procedures use module variables to share the mesh and block-group parameters
-!! among routines and are, thus, **thread unsafe**. They disappear with the legacy driver.
-!!
-!! To use [[setup_rbgpre]], [[pjac_rbgpre]] and [[psol_rbgpre]] in conjunction with
-!! [[ddaskr]], the following steps are needed:
-!!
-!! * Set `info(12) = 1` to select the Krylov iterative method and `info(15) = 1` to indicate
-!!   that a `pjac` routine exists.
-!!
-!! * Call [[setup_rbgpre]] to set mesh-related and block-grouping inputs.
-!!
-!! * Include a `pjac` routine, as prescribed by the [[ddaskr]] instructions, which calls
-!!   [[pjac_rbgpre]], and does any other Jacobian-related preprocessing needed for
-!!   preconditioning. The latter routine takes as argument `r0` the current value of the
-!!   reaction vector \(R\). This can be done, for example, by taking `r0` to be `rpar`,
-!!   and loading `rpar` with the vector \(R\) in the last call to the `res` routine; in
-!!   that case, the calling program must declare `rpar` to have length at least `neq`.
-!!   Alternatively, insert a call to `rblock` within the loop over mesh points inside
-!!   [[pjac_rbgpre]].
-!!
-!! * Include a `psol` routine, as prescribed by the [[ddaskr]] instructions, which calls
-!!   [[psol_rbgpre]] for the solution of systems \(A_R x = b\), and does any other linear
-!!   system solving required by the preconditioner.
 !!
 !! ## Example
 !!
@@ -120,12 +90,7 @@ module daskr_rbgpre
    implicit none
    private
 
-   ! Module variables of the legacy procedures >>Thread Unsafe<<
-   integer :: mp, mpd, mpsq, meshx, meshy, mxmp, ngx, ngy, ngrp
-   integer, allocatable :: jgx(:), jgy(:), jigx(:), jigy(:), jxr(:), jyr(:)
-
    public :: rbg_preconditioner
-   public :: setup_rbgpre, pjac_rbgpre, psol_rbgpre
 
    type :: rbg_preconditioner
    !! Block-diagonal reaction-based preconditioner with block-grouping, for a 2D
@@ -169,78 +134,6 @@ module daskr_rbgpre
    end type rbg_preconditioner
 
 contains
-
-   subroutine setup_rbgpre(mx, my, ns, nsd, nxg, nyg, lid, iwork)
-   !! This routine sets the mesh and block-grouping parameters needed to use the routines
-   !! [[pjac_rbgpre]] and [[psol_rbgpre]], assuming a 2D rectangular problem with uniform
-   !! rectangular block-grouping. Additionally, it loads the lengths `lrwp` and `liwp` in
-   !! array `iwork`.
-
-      integer, intent(in) :: mx
-         !! Number of mesh points in x-direction.
-      integer, intent(in) :: my
-         !! Number of mesh points in y-direction.
-      integer, intent(in) :: ns
-         !! Number of PDE variables, the size of each block in the block-diagonal
-         !! preconditioner matrix \(P_R\).
-      integer, intent(in) :: nsd
-         !! Number of differential PDE variables. In the DAE system, the first `nsd`
-         !! variables at each spatial point have time derivatives, and the remaining
-         !! `(ns - nsd)` do not.
-      integer, intent(in) :: nxg
-         !! Number of groups in x-direction.
-      integer, intent(in) :: nyg
-         !! Number of groups in y-direction.
-      integer, intent(in) :: lid
-         !! Flag indicating whether to load the ID array in `iwork`. If `lid > 0`, set the
-         !! ID array in `iwork`, indicating which components are differential and which are
-         !! algebraic. This value is required if either `info(11) = 1` or `info(16) = 1`,
-         !! in which case set `lid = 40` or `lid = 40 + neq`, depending on the value of
-         !! the constraint option `info(10)`. Otherwise, set `lid = 0`.
-      integer, intent(inout) :: iwork(*)
-         !! Integer work array.
-
-      integer :: i, i0, jx, jy, maxm
-
-      ! Load the modules variables.
-      mp = ns
-      mpd = nsd
-      mpsq = ns*ns
-      meshx = mx
-      meshy = my
-      mxmp = meshx*mp
-      ngx = nxg
-      ngy = nyg
-      ngrp = ngx*ngy
-
-      maxm = max(meshx, meshy)
-      if (allocated(jgx)) deallocate (jgx, jgy, jigx, jigy, jxr, jyr)
-      allocate (jgx(maxm + 1), jgy(maxm + 1), jigx(maxm), jigy(maxm), jxr(maxm), jyr(maxm))
-
-      ! Call set_grouping for each mesh direction to load grouping arrays.
-      call set_grouping(meshx, ngx, jgx, jigx, jxr)
-      call set_grouping(meshy, ngy, jgy, jigy, jyr)
-
-      ! Set the sizes of the preconditioning storage space segments in RWORK and IWORK.
-      iwork(27) = mpsq*ngrp
-      iwork(28) = mp*ngrp
-
-      ! If LID > 0, set the ID array in IWORK.
-      if (lid == 0) return
-      i0 = lid
-      do jy = 1, my
-         do jx = 1, mx
-            do i = 1, mpd
-               iwork(i0 + i) = 1
-            end do
-            do i = mpd + 1, mp
-               iwork(i0 + i) = -1
-            end do
-            i0 = i0 + mp
-         end do
-      end do
-
-   end subroutine setup_rbgpre
 
    pure subroutine set_grouping(m, ng, jg, jig, jr)
    !! This routine sets arrays `jg`, `jig`, and `jr` describing a uniform,  or nearly
@@ -289,63 +182,6 @@ contains
       jr(ng) = int(half*(1 + ngm1*mper + m))
 
    end subroutine set_grouping
-
-   subroutine pjac_rbgpre(t, u, r0, rblock, r1, rewt, cj, bd, ipbd, ierr)
-   !! This routine generates and preprocesses a block-diagonal preconditioner matrix, based
-   !! on the part of the Jacobian corresponding to the reaction terms \(R\) of the problem,
-   !! using block-grouping. It generates a matrix of the form \(c_J I_d - \partial R/ \partial u\).
-   !! It calls [[dgefa]] from LINPACK to do the LU decomposition of each diagonal block.
-   !! The computation of the diagonal blocks uses the mesh information in the module
-   !! variables. One block per group is computed. The Jacobian elements are generated by
-   !! difference quotients. This routine calls a user routine `rblock` to compute the block
-   !! `(jx,jy)` of \(R\).
-
-      real(dp), intent(in) :: t
-         !! Current independent variable.
-      real(dp), intent(inout) :: u(*)
-         !! Current dependent variables.
-      real(dp), intent(in) :: r0(*)
-         !! Current value of the vector \(R(t,u)\).
-      procedure(rblock_t) :: rblock
-         !! User routine that computes a single block of \(R\).
-      real(dp), intent(inout) :: r1(*)
-         !! Real work space available to this subroutine.
-      real(dp), intent(in) :: rewt(*)
-         !! Reciprocal error weights.
-      real(dp), intent(in) :: cj
-         !! Scalar used in forming the system Jacobian.
-      real(dp), intent(out) :: bd(*)
-         !! LU factors of the diagonal blocks.
-      integer, intent(out) :: ipbd(*)
-         !! Pivots for the LU factorizations.
-      integer, intent(inout) :: ierr
-         !! Error flag.
-         !! `0`: no error occurred;
-         !! `k > 0`: a zero pivot was found at the `k`-th stage in one of the LU
-         !! factorizations.
-
-      call rbg_factor(t, meshx, meshy, mp, mpd, ngx, ngy, jxr, jyr, u, r0, rblock, r1, &
-                      rewt, cj, bd, ipbd, ierr)
-
-   end subroutine pjac_rbgpre
-
-   pure subroutine psol_rbgpre(b, bd, ipbd)
-   !! This routine solves a linear system \(A_R x = b\), using the LU factors of the
-   !! diagonal blocks computed in [[pjac_rbgpre]] and mesh parameters passed as module
-   !! variables. The solution is carried out by [[dgesl]] from LINPACK.
-
-      real(dp), intent(inout) :: b(*)
-         !! Right-hand side vector on entry and solution vector on return.
-      real(dp), intent(in) :: bd(*)
-         !! LU factors of the diagonal blocks. `bd` corresponds to the segment `rwp` of
-         !! `rwork`.
-      integer, intent(in) :: ipbd(*)
-         !! Pivots for the LU factorizations. `ipbd` corresponds to the segment `iwp` of
-         !! `iwork`.
-
-      call rbg_solve(meshx, meshy, mp, ngx, jigx, jigy, b, bd, ipbd)
-
-   end subroutine psol_rbgpre
 
    subroutine rbg_factor( &
       t, mx, my, mp, mpd, ngx, ngy, jxr, jyr, u, r0, rblock, r1, rewt, cj, bd, ipbd, ierr)

@@ -3,7 +3,6 @@ tests = [
   'krdem2',
   'sparskit',
   'interleaved',
-  'illegal_input',
   'continue_before_step',
   'direct_solver',
   'krylov_solver',
@@ -17,10 +16,14 @@ foreach t : tests
     sources: files('test_@0@.f90'.format(t.underscorify())),
     link_with: daskr_lib,
   )
+  # From the root of the repository: `test_api` reads `test/api_expected.txt`
   if use_valgrind
-    test(t, valgrind, args: valgrind_args + [exe], suite: 'unit', timeout: 120)
+    test(
+      t, valgrind, args: valgrind_args + [exe], suite: 'unit', timeout: 120,
+      workdir: meson.project_source_root(),
+    )
   else
-    test(t, exe, suite: 'unit')
+    test(t, exe, suite: 'unit', workdir: meson.project_source_root())
   endif
 endforeach
 

@@ -10,12 +10,19 @@ module daskr_krylov
    use daskr_linear_solver, only: linear_solver
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
-   use daskr_workspace, only: iwloc_kmp, iwloc_maxl, iwloc_miter, iwloc_nrmax
    implicit none
    private
 
    public :: krylov_solver
    public :: dslvk, dspigm, datv, dorth, dheqr, dhels
+
+   ! Positions in `iwm` of the procedure `dslvk`, which keeps the layout of the integer
+   ! work array of DASKR. They and the procedure serve only as references of the tests,
+   ! and go in task 6.1.
+   integer, parameter, public :: iwloc_miter = 23
+   integer, parameter, public :: iwloc_maxl = 24
+   integer, parameter, public :: iwloc_kmp = 25
+   integer, parameter, public :: iwloc_nrmax = 26
 
    type, extends(linear_solver) :: krylov_solver
       !! Preconditioned GMRES with restarts, as linear solver of the Newton iterations.
