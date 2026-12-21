@@ -626,7 +626,11 @@ program test_api
       DASKR_IC_ALGEBRAIC, DASKR_IC_Y, DASKR_ILLEGAL_INPUT, DASKR_INITIAL_CONDITIONS, &
       DASKR_TOO_MUCH_ACCURACY, DASKR_TOO_MANY_STEPS, DASKR_ROOT_FOUND, &
       DASKR_TSTOP_REACHED, DASKR_STEP_TAKEN, DASKR_TOUT_REACHED, &
-      DASKR_INITIAL_CONDITIONS_FAILED, DASKR_CALLBACK_STOP
+      DASKR_INITIAL_CONDITIONS_FAILED, DASKR_CALLBACK_STOP, DASKR_SUCCESS, &
+      DASKR_ZERO_WEIGHT, DASKR_PRECONDITIONER_FAILED, DASKR_ERROR_TEST_FAILED, &
+      DASKR_CONVERGENCE_FAILED, DASKR_SINGULAR_MATRIX, &
+      DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
+      DASKR_PSOLVE_FAILED, DASKR_KRYLOV_FAILED, DASKR_MESSAGE_LEN
    use daskr_status_codes, only: illegal_atol, illegal_callback, illegal_epli, &
       illegal_h0, illegal_hmax, illegal_ic_after_step, illegal_ic_controls, &
       illegal_icnstr, &
@@ -640,6 +644,8 @@ program test_api
    use api_pair
    implicit none
 
+   real(dp), parameter :: ydot_ref(3) = [-0.04_dp, 0.04_dp, 0.0_dp]
+
    call test_checks()
    call test_direct()
    call test_krylov()
@@ -650,6 +656,10 @@ program test_api
    call test_between_calls()
    call test_failures()
    call test_interleaved()
+   call test_config_boundaries()
+   call test_max_order_and_ic_sizes()
+   call test_start_resets()
+   call test_status_messages()
 
    if (nfail > 0) then
       print '(a,i0,a)', 'test_api: ', nfail, ' failures'
@@ -1400,6 +1410,628 @@ contains
       call expect(s%start(0.0_dp, y, yd), 0, 0, 'psetup stops: start')
       call expect(s%solve(1.0_dp, t, y, yd), DASKR_CALLBACK_STOP, 0, 'psetup stops')
    end subroutine psetup_stops
+
+   ! ---------------------------------------------------------------------------------
+   ! Boundaries of the checks of `initialize`, and other standalone checks
+   ! ---------------------------------------------------------------------------------
+
+   subroutine try_cfg(neq, c, cb, reason, name)
+   !! `initialize` with `c`: success if `reason = 0`, else this illegal input.
+      integer, intent(in) :: neq
+      type(daskr_config), intent(in) :: c
+      type(daskr_callbacks), intent(in) :: cb
+      integer, intent(in) :: reason
+      character(len=*), intent(in) :: name
+      type(daskr_solver) :: s
+
+      if (reason == 0) then
+         call expect(s%initialize(cb, neq, c), 0, 0, name)
+      else
+         call ill(s%initialize(cb, neq, c), reason, name)
+      end if
+   end subroutine try_cfg
+
+   subroutine test_config_boundaries()
+   !! Every check of `check_config` and `check_tolerances` at both sides of its limit.
+      type(daskr_config) :: g, c
+      type(daskr_callbacks) :: cb
+      type(ctx_t), target :: ctx
+      type(daskr_solver) :: s
+      type(daskr_status) :: st
+      real(dp) :: t, y(3), yd(3)
+
+      ctx%id = 1
+      cb%res => new_res
+      cb%data = c_loc(ctx)
+      g%rtol = [1.0e-6_dp]
+      g%atol = [1.0e-8_dp]
+      call try_cfg(3, g, cb, 0, 'cfg: good')
+
+      ! Sizes
+      c = g
+      deallocate (c%atol)
+      call try_cfg(3, c, cb, illegal_size, 'cfg: atol not allocated')
+      c = g
+      deallocate (c%rtol)
+      call try_cfg(3, c, cb, illegal_size, 'cfg: rtol not allocated')
+      deallocate (c%atol)
+      call try_cfg(3, c, cb, illegal_size, 'cfg: none allocated')
+      c = g
+      c%rtol = [1.0e-6_dp, 1.0e-6_dp, 1.0e-6_dp, 1.0e-6_dp]
+      call try_cfg(3, c, cb, illegal_size, 'cfg: rtol larger than neq')
+      c%rtol = [1.0e-6_dp, 1.0e-6_dp]
+      call try_cfg(3, c, cb, illegal_size, 'cfg: rtol smaller than neq')
+      c%rtol = [1.0e-6_dp, 1.0e-6_dp, 1.0e-6_dp]
+      call try_cfg(3, c, cb, 0, 'cfg: rtol of size neq')
+      c = g
+      c%atol = [1.0e-8_dp, 1.0e-8_dp, 1.0e-8_dp, 1.0e-8_dp]
+      call try_cfg(3, c, cb, illegal_size, 'cfg: atol larger than neq')
+      c%atol = [1.0e-8_dp, 1.0e-8_dp]
+      call try_cfg(3, c, cb, illegal_size, 'cfg: atol smaller than neq')
+      c%atol = [1.0e-8_dp, 1.0e-8_dp, 1.0e-8_dp]
+      call try_cfg(3, c, cb, 0, 'cfg: atol of size neq')
+      c = g
+      c%constraints = [1, 1, 1, 1]
+      call try_cfg(3, c, cb, illegal_size, 'cfg: constraints larger than neq')
+      c%constraints = [1, 1]
+      call try_cfg(3, c, cb, illegal_size, 'cfg: constraints smaller than neq')
+      c%constraints = [1, 0, -1]
+      call try_cfg(3, c, cb, 0, 'cfg: constraints of size neq')
+      c = g
+      c%algebraic = [.true., .false., .true., .false.]
+      call try_cfg(3, c, cb, illegal_size, 'cfg: algebraic larger than neq')
+      c%algebraic = [.true., .false.]
+      call try_cfg(3, c, cb, illegal_size, 'cfg: algebraic smaller than neq')
+      c%algebraic = [.false., .false., .true.]
+      call try_cfg(3, c, cb, 0, 'cfg: algebraic of size neq')
+      ! a wrong size of one of them is enough, whatever the other is
+      c%constraints = [1, 1, 1, 1]
+      call try_cfg(3, c, cb, illegal_size, 'cfg: constraints wrong, algebraic right')
+      c%constraints = [1, 1, 1]
+      c%algebraic = [.true.]
+      call try_cfg(3, c, cb, illegal_size, 'cfg: constraints right, algebraic wrong')
+
+      ! Options out of range
+      c = g
+      c%linear_solver = -1
+      call try_cfg(3, c, cb, illegal_option, 'cfg: linear_solver -1')
+      c%linear_solver = 3
+      call try_cfg(3, c, cb, illegal_option, 'cfg: linear_solver 3')
+      c%linear_solver = DASKR_BANDED
+      call try_cfg(3, c, cb, 0, 'cfg: linear_solver banded')
+      c%linear_solver = DASKR_KRYLOV
+      call try_cfg(3, c, cb, 0, 'cfg: linear_solver krylov')
+      c = g
+      c%initial_conditions = -1
+      call try_cfg(3, c, cb, illegal_option, 'cfg: initial_conditions -1')
+      c%initial_conditions = 3
+      call try_cfg(3, c, cb, illegal_option, 'cfg: initial_conditions 3')
+      c%initial_conditions = DASKR_IC_Y
+      call try_cfg(3, c, cb, 0, 'cfg: initial_conditions y')
+      c = g
+      c%max_steps = -1
+      call try_cfg(3, c, cb, illegal_option, 'cfg: max_steps -1')
+      c%max_steps = 0
+      call try_cfg(3, c, cb, illegal_option, 'cfg: max_steps 0')
+      c%max_steps = 1
+      call try_cfg(3, c, cb, 0, 'cfg: max_steps 1')
+      c = g
+      c%max_order = -1
+      call try_cfg(3, c, cb, illegal_maxord, 'cfg: max_order -1')
+      c%max_order = 0
+      call try_cfg(3, c, cb, illegal_maxord, 'cfg: max_order 0')
+      c%max_order = 1
+      call try_cfg(3, c, cb, 0, 'cfg: max_order 1')
+      c%max_order = 5
+      call try_cfg(3, c, cb, 0, 'cfg: max_order 5')
+      c%max_order = 6
+      call try_cfg(3, c, cb, illegal_maxord, 'cfg: max_order 6')
+
+      ! Krylov: maxl (default min(5, neq)), kmp, nrmax, epli
+      c = g
+      c%linear_solver = DASKR_KRYLOV
+      c%krylov_orthogonalization = 3
+      call try_cfg(3, c, cb, 0, 'cfg: kmp = default maxl = neq')
+      c%krylov_orthogonalization = 4
+      call try_cfg(3, c, cb, illegal_kmp, 'cfg: kmp > default maxl = neq')
+      c%krylov_orthogonalization = 1
+      call try_cfg(3, c, cb, 0, 'cfg: kmp 1')
+      c%krylov_orthogonalization = 0
+      call try_cfg(3, c, cb, 0, 'cfg: kmp 0 (default)')
+      c%krylov_orthogonalization = -1
+      call try_cfg(3, c, cb, illegal_kmp, 'cfg: kmp -1')
+      c%krylov_orthogonalization = 5
+      call try_cfg(10, c, cb, 0, 'cfg: kmp = default maxl = 5, neq = 10')
+      c%krylov_orthogonalization = 6
+      call try_cfg(10, c, cb, illegal_kmp, 'cfg: kmp > default maxl = 5, neq = 10')
+      c%krylov_max_dimension = 10
+      c%krylov_orthogonalization = 10
+      call try_cfg(10, c, cb, 0, 'cfg: maxl = kmp = neq')
+      c%krylov_max_dimension = 11
+      call try_cfg(10, c, cb, illegal_maxl, 'cfg: maxl > neq')
+      c%krylov_max_dimension = 1
+      c%krylov_orthogonalization = 1
+      call try_cfg(10, c, cb, 0, 'cfg: maxl = kmp = 1')
+      c%krylov_max_dimension = -1
+      call try_cfg(10, c, cb, illegal_maxl, 'cfg: maxl -1')
+      c%krylov_max_dimension = 4
+      c%krylov_orthogonalization = 5
+      call try_cfg(10, c, cb, illegal_kmp, 'cfg: kmp = maxl + 1')
+      c%krylov_orthogonalization = 4
+      call try_cfg(10, c, cb, 0, 'cfg: kmp = maxl')
+      c = g
+      c%linear_solver = DASKR_KRYLOV
+      c%krylov_max_restarts = 0
+      call try_cfg(3, c, cb, 0, 'cfg: nrmax 0')
+      c%krylov_max_restarts = -1
+      call try_cfg(3, c, cb, illegal_nrmax, 'cfg: nrmax -1')
+      c%krylov_max_restarts = 5
+      c%krylov_tolerance = 1.0e-9_dp
+      call try_cfg(3, c, cb, 0, 'cfg: epli tiny')
+      c%krylov_tolerance = 0.999_dp
+      call try_cfg(3, c, cb, 0, 'cfg: epli 0.999')
+      c%krylov_tolerance = -0.1_dp
+      call try_cfg(3, c, cb, illegal_epli, 'cfg: epli < 0')
+      c%krylov_tolerance = 1.5_dp
+      call try_cfg(3, c, cb, illegal_epli, 'cfg: epli > 1')
+      ! the Krylov controls are not checked for the other methods
+      c = g
+      c%krylov_max_dimension = -1
+      c%krylov_orthogonalization = -1
+      c%krylov_max_restarts = -1
+      c%krylov_tolerance = 5.0_dp
+      call try_cfg(3, c, cb, 0, 'cfg: Krylov controls of a direct method')
+      c%linear_solver = DASKR_BANDED
+      call try_cfg(3, c, cb, 0, 'cfg: Krylov controls of a banded method')
+
+      ! Controls of the initial condition calculation (only with `initial_conditions`)
+      c = g
+      c%initial_conditions = DASKR_IC_Y
+      call try_cfg(3, c, cb, 0, 'cfg: ic controls default')
+      c%initial_max_h = -1
+      call try_cfg(3, c, cb, illegal_ic_controls, 'cfg: initial_max_h -1')
+      c%initial_max_h = 0
+      call try_cfg(3, c, cb, 0, 'cfg: initial_max_h 0')
+      c%initial_max_h = 1
+      call try_cfg(3, c, cb, 0, 'cfg: initial_max_h 1')
+      c%initial_max_h = 0
+      c%initial_max_jacobians = -1
+      call try_cfg(3, c, cb, illegal_ic_controls, 'cfg: initial_max_jacobians -1')
+      c%initial_max_jacobians = 1
+      call try_cfg(3, c, cb, 0, 'cfg: initial_max_jacobians 1')
+      c%initial_max_jacobians = 0
+      c%initial_max_iterations = -1
+      call try_cfg(3, c, cb, illegal_ic_controls, 'cfg: initial_max_iterations -1')
+      c%initial_max_iterations = 1
+      call try_cfg(3, c, cb, 0, 'cfg: initial_max_iterations 1')
+      c%initial_max_iterations = 0
+      c%initial_newton_factor = -1.0e-3_dp
+      call try_cfg(3, c, cb, illegal_ic_controls, 'cfg: initial_newton_factor < 0')
+      c%initial_newton_factor = 1.0e-3_dp
+      call try_cfg(3, c, cb, 0, 'cfg: initial_newton_factor > 0')
+      c%initial_newton_factor = 0
+      c%initial_step_tolerance = -1.0e-3_dp
+      call try_cfg(3, c, cb, illegal_ic_controls, 'cfg: initial_step_tolerance < 0')
+      c%initial_step_tolerance = 1.0e-3_dp
+      call try_cfg(3, c, cb, 0, 'cfg: initial_step_tolerance > 0')
+      ! with the algebraic components, and with a Krylov method
+      c = g
+      c%initial_conditions = DASKR_IC_ALGEBRAIC
+      c%algebraic = [.false., .false., .true.]
+      c%initial_max_h = -1
+      call try_cfg(3, c, cb, illegal_ic_controls, 'cfg: initial_max_h -1 (algebraic)')
+      c%linear_solver = DASKR_KRYLOV
+      call try_cfg(3, c, cb, illegal_ic_controls, 'cfg: initial_max_h -1 (krylov)')
+      ! checked before `algebraic`
+      deallocate (c%algebraic)
+      call try_cfg(3, c, cb, illegal_ic_controls, 'cfg: ic controls before id')
+      c%initial_max_h = 0
+      c%linear_solver = DASKR_DENSE
+      call try_cfg(3, c, cb, illegal_id, 'cfg: algebraic needed for ic')
+      c%initial_conditions = DASKR_IC_Y
+      call try_cfg(3, c, cb, 0, 'cfg: algebraic not needed for ic y')
+      c%exclude_algebraic = .true.
+      call try_cfg(3, c, cb, illegal_id, 'cfg: algebraic needed to exclude')
+      c%algebraic = [.true., .true., .true.]
+      call try_cfg(3, c, cb, 0, 'cfg: algebraic given to exclude')
+      ! without `initial_conditions` the controls are not checked
+      c = g
+      c%initial_max_h = -1
+      c%initial_max_jacobians = -1
+      c%initial_max_iterations = -1
+      c%initial_newton_factor = -1.0_dp
+      c%initial_step_tolerance = -1.0_dp
+      call try_cfg(3, c, cb, 0, 'cfg: ic controls without ic')
+
+      ! Band
+      c = g
+      c%linear_solver = DASKR_BANDED
+      call try_cfg(3, c, cb, 0, 'cfg: ml = mu = 0')
+      c%ml = 2
+      c%mu = 2
+      call try_cfg(3, c, cb, 0, 'cfg: ml = mu = neq - 1')
+      c%ml = 3
+      c%mu = 0
+      call try_cfg(3, c, cb, illegal_ml, 'cfg: ml = neq')
+      c%ml = -1
+      call try_cfg(3, c, cb, illegal_ml, 'cfg: ml = -1')
+      c%ml = 0
+      c%mu = 3
+      call try_cfg(3, c, cb, illegal_mu, 'cfg: mu = neq')
+      c%mu = -1
+      call try_cfg(3, c, cb, illegal_mu, 'cfg: mu = -1')
+      c%ml = -1
+      call try_cfg(3, c, cb, illegal_ml, 'cfg: ml and mu illegal')
+      c%linear_solver = DASKR_DENSE
+      c%ml = 7
+      c%mu = -4
+      call try_cfg(3, c, cb, 0, 'cfg: the band of a dense method')
+      c%linear_solver = DASKR_KRYLOV
+      call try_cfg(3, c, cb, 0, 'cfg: the band of a Krylov method')
+
+      ! Constraints, hmax
+      c = g
+      c%constraints = [0, 0, -3]
+      call try_cfg(3, c, cb, illegal_icnstr, 'cfg: constraint -3')
+      c%constraints = [3, 0, 0]
+      call try_cfg(3, c, cb, illegal_icnstr, 'cfg: constraint 3')
+      c%constraints = [-2, 2, 0]
+      call try_cfg(3, c, cb, 0, 'cfg: constraints -2, 2')
+      c = g
+      c%hmax = -1.0e-300_dp
+      call try_cfg(3, c, cb, illegal_hmax, 'cfg: hmax < 0')
+      c%hmax = 0
+      call try_cfg(3, c, cb, 0, 'cfg: hmax 0')
+      c%hmax = 1.0e-300_dp
+      call try_cfg(3, c, cb, 0, 'cfg: hmax > 0')
+
+      ! Tolerances
+      c = g
+      c%rtol = [0.0_dp]
+      call try_cfg(3, c, cb, 0, 'cfg: rtol 0, atol > 0')
+      c = g
+      c%atol = [0.0_dp]
+      call try_cfg(3, c, cb, 0, 'cfg: rtol > 0, atol 0')
+      c%rtol = [0.0_dp]
+      call try_cfg(3, c, cb, illegal_tol_zero, 'cfg: both 0')
+      c%rtol = [0.0_dp, 0.0_dp, 0.0_dp]
+      c%atol = [0.0_dp, 0.0_dp, 0.0_dp]
+      call try_cfg(3, c, cb, illegal_tol_zero, 'cfg: both 0, vectors')
+      c%atol = [1.0e-8_dp, 0.0_dp, 0.0_dp]
+      call try_cfg(3, c, cb, 0, 'cfg: one atol > 0 (first)')
+      c%atol = [0.0_dp, 0.0_dp, 1.0e-8_dp]
+      call try_cfg(3, c, cb, 0, 'cfg: one atol > 0 (last)')
+      c%atol = [0.0_dp]
+      c%rtol = [0.0_dp, 0.0_dp, 1.0e-6_dp]
+      call try_cfg(3, c, cb, 0, 'cfg: one rtol > 0 (last)')
+      c%rtol = [1.0e-6_dp, -1.0e-6_dp, 1.0e-6_dp]
+      call try_cfg(3, c, cb, illegal_rtol, 'cfg: rtol < 0 (middle)')
+      c%rtol = [1.0e-6_dp, 1.0e-6_dp, -1.0e-30_dp]
+      call try_cfg(3, c, cb, illegal_rtol, 'cfg: rtol < 0 (last)')
+      c%rtol = [-1.0_dp, 1.0_dp, 1.0_dp]
+      call try_cfg(3, c, cb, illegal_rtol, 'cfg: rtol < 0 (first), atol 0')
+      c = g
+      c%atol = [1.0e-8_dp, 1.0e-8_dp, -1.0e-30_dp]
+      call try_cfg(3, c, cb, illegal_atol, 'cfg: atol < 0 (last)')
+      c%atol = [-1.0e-8_dp, 1.0e-8_dp, 1.0e-8_dp]
+      call try_cfg(3, c, cb, illegal_atol, 'cfg: atol < 0 (first)')
+      c%rtol = [-1.0_dp]
+      call try_cfg(3, c, cb, illegal_rtol, 'cfg: rtol and atol < 0')
+      c%rtol = [0.0_dp]
+      c%atol = [-1.0_dp]
+      call try_cfg(3, c, cb, illegal_atol, 'cfg: rtol 0, atol < 0')
+
+      ! h0: the sign must agree with the direction `tout - t`
+      c = g
+      c%h0 = -1.0e-3_dp
+      call expect(s%initialize(cb, 3, c), 0, 0, 'h0 < 0: initialize')
+      y = [1.0_dp, 0.0_dp, 0.0_dp]
+      yd = [-0.04_dp, 0.04_dp, 0.0_dp]
+      call expect(s%start(0.0_dp, y, yd), 0, 0, 'h0 < 0: start')
+      call ill(s%solve(1.0_dp, t, y, yd), illegal_tout_behind_t, 'h0 < 0, tout > t')
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], yd), 0, 0, 'h0 < 0: start 2')
+      st = s%solve(-1.0e-2_dp, t, y, yd)
+      if (st%code == DASKR_ILLEGAL_INPUT .or. st%code < 0) then
+         call fail('h0 < 0, tout < t: not a success')
+         print '(a,2i5)', '   got', st%code, st%detail
+      end if
+      c%h0 = 1.0e-3_dp
+      call expect(s%initialize(cb, 3, c), 0, 0, 'h0 > 0: initialize')
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], yd), 0, 0, 'h0 > 0: start')
+      call ill(s%solve(-1.0_dp, t, y, yd), illegal_tout_behind_t, 'h0 > 0, tout < t')
+      call need_ok(s%solve(1.0_dp, t, y, yd), 'h0 > 0, tout > t')
+   end subroutine test_config_boundaries
+
+   subroutine test_max_order_and_ic_sizes()
+   !! `set_max_order` before the first step; sizes of the arguments of `correct_initial`.
+      type(daskr_solver) :: s
+      type(daskr_config) :: cfg
+      type(daskr_callbacks) :: cb
+      type(ctx_t), target :: ctx
+      real(dp) :: t, y(3), yd(3)
+      real(dp) :: y3(3), yd3(3), y2s(2), y4(4), yd2s(2), yd4(4)
+      type(daskr_statistics) :: stats
+
+      ctx%id = 1
+      cb%res => new_res
+      cb%data = c_loc(ctx)
+      cfg%rtol = [1.0e-6_dp]
+      cfg%atol = [1.0e-8_dp]
+      y = [1.0_dp, 0.0_dp, 0.0_dp]
+      yd = [-0.04_dp, 0.04_dp, 0.0_dp]
+      call expect(s%initialize(cb, 3, cfg), 0, 0, 'max order: initialize')
+      call expect(s%start(0.0_dp, y, yd), 0, 0, 'max order: start')
+      ! before the first step the order is 0: only the range matters
+      call ill(s%set_max_order(0), illegal_maxord, 'set_max_order 0 before a step')
+      call ill(s%set_max_order(-1), illegal_maxord, 'set_max_order -1 before a step')
+      call ill(s%set_max_order(6), illegal_maxord, 'set_max_order 6 before a step')
+      call expect(s%set_max_order(1), 0, 0, 'set_max_order 1 before a step')
+      call expect(s%set_max_order(5), 0, 0, 'set_max_order 5 before a step')
+      ! the maximum order is used
+      call expect(s%set_max_order(1), 0, 0, 'set_max_order 1')
+      call need_ok(s%solve(1.0e-2_dp, t, y, yd), 'solve with max order 1')
+      stats = s%statistics()
+      if (stats%order_last /= 1) call fail('max order 1: order of the steps')
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
+                  0, 0, 'start again')
+      call expect(s%set_max_order(5), 0, 0, 'set_max_order 5 after start')
+      call need_ok(s%solve(100.0_dp, t, y, yd), 'solve with max order 5')
+      stats = s%statistics()
+      if (stats%order_next < 2) call fail('max order 5: order not raised')
+      ! it cannot be lower than the order of the next step
+      call ill(s%set_max_order(stats%order_next - 1), illegal_maxord, &
+               'set_max_order below the order of the next step')
+      call expect(s%set_max_order(stats%order_next), 0, 0, &
+                  'set_max_order = order of the next step')
+
+      ! Krylov: the columns of `phi` are `max_order + 1`
+      cfg%linear_solver = DASKR_KRYLOV
+      cfg%max_order = 2
+      cfg%initial_conditions = DASKR_IC_NONE
+      call expect(s%initialize(cb, 3, cfg), 0, 0, 'max order krylov: initialize')
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
+                  0, 0, 'max order krylov: start')
+      call expect(s%set_max_order(2), 0, 0, 'set_max_order = initialize (krylov)')
+      call ill(s%set_max_order(3), illegal_maxord, 'set_max_order > initialize (krylov)')
+      call expect(s%set_max_order(1), 0, 0, 'set_max_order < initialize (krylov)')
+
+      ! correct_initial: sizes of y and ydot
+      cfg%linear_solver = DASKR_DENSE
+      cfg%max_order = 5
+      cfg%initial_conditions = DASKR_IC_Y
+      call expect(s%initialize(cb, 3, cfg), 0, 0, 'ic sizes: initialize')
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
+                  0, 0, 'ic sizes: start')
+      call ill(s%correct_initial(1.0_dp, y=y2s), illegal_size, 'ic: y small')
+      call ill(s%correct_initial(1.0_dp, y=y4), &
+               illegal_size, 'ic: y large')
+      call ill(s%correct_initial(1.0_dp, ydot=yd2s), illegal_size, &
+               'ic: ydot small')
+      call ill(s%correct_initial(1.0_dp, ydot=yd4), &
+               illegal_size, 'ic: ydot large')
+      call ill(s%correct_initial(1.0_dp, y=y3, ydot=yd2s), illegal_size, &
+               'ic: y right, ydot small')
+      call ill(s%correct_initial(1.0_dp, y=y2s, ydot=yd3), illegal_size, &
+               'ic: y small, ydot right')
+      ! nothing was computed: a call with the right sizes is a first call
+      call expect(s%correct_initial(1.0_dp, y=y3, ydot=yd3), &
+                  DASKR_INITIAL_CONDITIONS, 0, 'ic: right sizes')
+      call expect(s%correct_initial(1.0_dp, y=y3), DASKR_INITIAL_CONDITIONS, 0, &
+                  'ic: only y')
+      call expect(s%correct_initial(1.0_dp, ydot=yd3), DASKR_INITIAL_CONDITIONS, 0, &
+                  'ic: only ydot')
+   end subroutine test_max_order_and_ic_sizes
+
+   subroutine test_start_resets()
+   !! `start` resets `jroot` and the memory of a calculation of the initial values; a
+   !! second `correct_initial` computes the initial values again.
+      type(daskr_solver) :: s, f
+      type(daskr_config) :: cfg
+      type(daskr_callbacks) :: cb
+      type(ctx_t), target :: ctx
+      real(dp) :: t, y(3), yd(3), t2, y2(3), yd2(3), t2d, y2d(2), yd2d(2)
+      integer :: roots(1)
+      type(daskr_statistics) :: a, b
+      integer :: nre_first
+
+      ctx%id = 1
+      cb%res => new_res
+      cb%roots => new_roots
+      cb%data = c_loc(ctx)
+      cfg%rtol = [1.0e-6_dp]
+      cfg%atol = [1.0e-9_dp]
+
+      ! jroot: a root of y(1) - 0.98 at about t = 0.5
+      call expect(s%initialize(cb, 3, cfg, nroots=1), 0, 0, 'jroot: initialize')
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
+                  0, 0, 'jroot: start')
+      roots = -7
+      call expect(s%solve(2.0_dp, t, y, yd, roots=roots), DASKR_ROOT_FOUND, 0, &
+                  'jroot: root')
+      if (roots(1) == 0) call fail('jroot: root not flagged')
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
+                  0, 0, 'jroot: start again')
+      roots = -7
+      call expect(s%solve(0.1_dp, t, y, yd, roots=roots), DASKR_TOUT_REACHED, 0, &
+                  'jroot: tout before the root')
+      if (roots(1) /= 0) call fail('jroot: not reset by start')
+      ! A call that fails before the root check returns the `jroot` of the object: the
+      ! root of a previous integration must not appear (problems 4 and 5 have 2 equations)
+      ctx%id = 4
+      cfg%initial_conditions = DASKR_IC_ALGEBRAIC
+      cfg%algebraic = [.false., .true.]
+      call expect(s%initialize(cb, 2, cfg, nroots=1), 0, 0, 'jroot ic: initialize')
+      call expect(s%start(0.0_dp, [1.0_dp, 2.0_dp], [1.0_dp, 0.0_dp]), 0, 0, &
+                  'jroot ic: start')
+      call expect(s%solve(3.0_dp, t2d, y2d, yd2d, roots=roots), DASKR_ROOT_FOUND, 0, &
+                  'jroot ic: root')
+      if (roots(1) == 0) call fail('jroot ic: root not flagged')
+      ctx%id = 5
+      call expect(s%start(0.0_dp, [1.0_dp, 1.0_dp], [-1.0_dp, 0.0_dp]), 0, 0, &
+                  'jroot ic: start 2')
+      roots = -7
+      call expect(s%solve(1.0_dp, t2d, y2d, yd2d, roots=roots), &
+                  DASKR_INITIAL_CONDITIONS_FAILED, 0, 'jroot ic: failure')
+      if (roots(1) /= 0) call fail('jroot ic: root of the previous integration')
+      ctx%id = 1
+      cfg%initial_conditions = DASKR_IC_NONE
+      deallocate (cfg%algebraic)
+
+      ! ic_done: the first call after `start` computes the initial values again
+      cfg%initial_conditions = DASKR_IC_ALGEBRAIC
+      cfg%algebraic = [.false., .false., .true.]
+      call expect(s%initialize(cb, 3, cfg), 0, 0, 'ic_done: initialize')
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
+                  0, 0, 'ic_done: start')
+      call expect(s%correct_initial(1.0_dp), DASKR_INITIAL_CONDITIONS, 0, &
+                  'ic_done: correct_initial')
+      ! inconsistent: y(3) is wrong
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.5_dp], ydot_ref), &
+                  0, 0, 'ic_done: start inconsistent')
+      call need_ok(s%solve(1.0_dp, t, y, yd), 'ic_done: solve')
+      a = s%statistics()
+      ! the same, with a solver that never computed anything before
+      call expect(f%initialize(cb, 3, cfg), 0, 0, 'ic_done: initialize fresh')
+      call expect(f%start(0.0_dp, [1.0_dp, 0.0_dp, 0.5_dp], ydot_ref), &
+                  0, 0, 'ic_done: start fresh')
+      call need_ok(f%solve(1.0_dp, t2, y2, yd2), 'ic_done: solve fresh')
+      b = f%statistics()
+      if (t /= t2 .or. any(y /= y2) .or. any(yd /= yd2)) &
+         call fail('ic_done: result differs from a fresh solver')
+      if (a%nst /= b%nst .or. a%nre /= b%nre .or. a%nni /= b%nni) &
+         call fail('ic_done: counters differ from a fresh solver')
+      if (abs(sum(y) - 1.0_dp) > 1.0e-6_dp) call fail('ic_done: y(3) not corrected')
+
+      ! A second correct_initial computes them again
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.5_dp], ydot_ref), &
+                  0, 0, 'twice: start')
+      call expect(s%correct_initial(1.0_dp, y=y, ydot=yd), DASKR_INITIAL_CONDITIONS, 0, &
+                  'twice: first')
+      a = s%statistics()
+      nre_first = a%nre
+      if (nre_first < 2 .or. a%nst /= 0) call fail('twice: counters of the first')
+      if (abs(sum(y) - 1.0_dp) > 1.0e-6_dp) call fail('twice: y(3) not corrected')
+      call expect(s%correct_initial(1.0_dp, y=y2, ydot=yd2), &
+                  DASKR_INITIAL_CONDITIONS, 0, 'twice: second')
+      b = s%statistics()
+      if (b%nre < 1 .or. b%nst /= 0) call fail('twice: second did not compute')
+      if (any(abs(y2 - y) > 1.0e-6_dp)) call fail('twice: second changed y')
+      ! and the next solve does not compute them a third time
+      call need_ok(s%solve(1.0_dp, t, y, yd), 'twice: solve')
+   end subroutine test_start_resets
+
+   subroutine test_status_messages()
+   !! Texts and values of the codes of `daskr_status`.
+      type(daskr_status) :: st
+      integer, parameter :: codes(19) = [0, 1, 2, 3, 4, 5, -1, -2, -3, -5, -6, -7, -8, &
+                                         -9, -10, -11, -12, -13, -14]
+      character(len=DASKR_MESSAGE_LEN) :: msgs(size(codes) + 1)
+      integer :: i, j
+
+      call text_is(daskr_status(DASKR_SUCCESS, 0), 'success', 'message: success')
+      call text_is(daskr_status(DASKR_STEP_TAKEN, 0), 'a step was taken', 'message: step')
+      call text_is(daskr_status(DASKR_TSTOP_REACHED, 0), 'tstop was reached', &
+                   'message: tstop')
+      call text_is(daskr_status(DASKR_TOUT_REACHED, 0), 'tout was reached', &
+                   'message: tout')
+      call text_is(daskr_status(DASKR_ROOT_FOUND, 0), 'a root was found', 'message: root')
+      call text_is(daskr_status(DASKR_PSOLVE_FAILED, 0), 'psolve returned ierr < 0', &
+                   'message: psolve')
+      call text_is(daskr_status(DASKR_ILLEGAL_INPUT, illegal_hmax), &
+                   'illegal input: hmax < 0', 'message: hmax')
+      call text_is(daskr_status(DASKR_ILLEGAL_INPUT, illegal_neq), &
+                   'illegal input: neq <= 0', 'message: neq')
+      call text_is(daskr_status(DASKR_ILLEGAL_INPUT, illegal_ic_after_step), &
+                   'illegal input: the initial conditions can only be corrected '// &
+                   'before the first step', 'message: ic after step')
+      call text_is(daskr_status(DASKR_ILLEGAL_INPUT, 99), &
+                   'illegal input: unknown reason', 'message: unknown reason')
+      call text_is(daskr_status(99, 0), 'unknown status code', 'message: unknown code')
+      ! every code has a text of its own
+      do i = 1, size(codes)
+         st = daskr_status(codes(i), 0)
+         msgs(i) = st%message()
+         if (index(msgs(i), 'unknown') > 0 .or. len_trim(msgs(i)) == 0) &
+            call fail('message: no text for a code')
+         do j = 1, i - 1
+            if (msgs(i) == msgs(j)) call fail('message: equal texts of two codes')
+         end do
+      end do
+      st = daskr_status(DASKR_ILLEGAL_INPUT, 1)
+      msgs(size(codes) + 1) = st%message()
+      do j = 1, size(codes)
+         if (msgs(size(codes) + 1) == msgs(j)) call fail('message: illegal as another')
+      end do
+      ! the values of DASKR (`idid`, and the numbers of the messages of `iwork(31)`)
+      call same_value(DASKR_STEP_TAKEN, 1, 'DASKR_STEP_TAKEN')
+      call same_value(DASKR_TSTOP_REACHED, 2, 'DASKR_TSTOP_REACHED')
+      call same_value(DASKR_TOUT_REACHED, 3, 'DASKR_TOUT_REACHED')
+      call same_value(DASKR_INITIAL_CONDITIONS, 4, 'DASKR_INITIAL_CONDITIONS')
+      call same_value(DASKR_ROOT_FOUND, 5, 'DASKR_ROOT_FOUND')
+      call same_value(DASKR_TOO_MANY_STEPS, -1, 'DASKR_TOO_MANY_STEPS')
+      call same_value(DASKR_TOO_MUCH_ACCURACY, -2, 'DASKR_TOO_MUCH_ACCURACY')
+      call same_value(DASKR_ZERO_WEIGHT, -3, 'DASKR_ZERO_WEIGHT')
+      call same_value(DASKR_PRECONDITIONER_FAILED, -5, 'DASKR_PRECONDITIONER_FAILED')
+      call same_value(DASKR_ERROR_TEST_FAILED, -6, 'DASKR_ERROR_TEST_FAILED')
+      call same_value(DASKR_CONVERGENCE_FAILED, -7, 'DASKR_CONVERGENCE_FAILED')
+      call same_value(DASKR_SINGULAR_MATRIX, -8, 'DASKR_SINGULAR_MATRIX')
+      call same_value(DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, -9, 'DASKR_CONV_ERR')
+      call same_value(DASKR_CALLBACK_RECOVERABLE, -10, 'DASKR_CALLBACK_RECOVERABLE')
+      call same_value(DASKR_CALLBACK_STOP, -11, 'DASKR_CALLBACK_STOP')
+      call same_value(DASKR_INITIAL_CONDITIONS_FAILED, -12, 'DASKR_IC_FAILED')
+      call same_value(DASKR_PSOLVE_FAILED, -13, 'DASKR_PSOLVE_FAILED')
+      call same_value(DASKR_KRYLOV_FAILED, -14, 'DASKR_KRYLOV_FAILED')
+      call same_value(DASKR_ILLEGAL_INPUT, -33, 'DASKR_ILLEGAL_INPUT')
+      call same_value(illegal_epli, 23, 'illegal_epli')
+      call same_value(illegal_nrmax, 22, 'illegal_nrmax')
+      call same_value(illegal_kmp, 21, 'illegal_kmp')
+      call same_value(illegal_maxl, 20, 'illegal_maxl')
+      call same_value(illegal_id, 24, 'illegal_id')
+      call same_value(illegal_ic_controls, 25, 'illegal_ic_controls')
+      call same_value(illegal_icnstr, 26, 'illegal_icnstr')
+      call same_value(illegal_y_constraints, 27, 'illegal_y_constraints')
+      call same_value(illegal_nrt, 30, 'illegal_nrt')
+      call same_value(illegal_roots_too_close, 31, 'illegal_roots_too_close')
+      call same_value(illegal_hmax, 10, 'illegal_hmax')
+      call same_value(illegal_h0, 12, 'illegal_h0')
+      call same_value(illegal_ic_after_step, 45, 'illegal_ic_after_step')
+      call same_value(illegal_not_initialized, 40, 'illegal_not_initialized')
+      call same_value(illegal_not_started, 41, 'illegal_not_started')
+      call same_value(illegal_callback, 42, 'illegal_callback')
+      call same_value(illegal_size, 43, 'illegal_size')
+      call same_value(illegal_option, 44, 'illegal_option')
+
+      ! ok(): success if the code is not negative
+      call check_ok(daskr_status(DASKR_SUCCESS, 0), .true., 'ok: success')
+      call check_ok(daskr_status(DASKR_TOUT_REACHED, 0), .true., 'ok: tout')
+      call check_ok(daskr_status(DASKR_TOO_MANY_STEPS, 0), .false., 'ok: -1')
+      call check_ok(daskr_status(DASKR_ILLEGAL_INPUT, 2), .false., 'ok: illegal')
+   end subroutine test_status_messages
+
+   subroutine text_is(status, expected, name)
+      type(daskr_status), intent(in) :: status
+      character(len=*), intent(in) :: expected, name
+      if (trim(status%message()) /= expected) then
+         call fail(name//': text')
+         print '(2a)', '   got: ', trim(status%message())
+      end if
+   end subroutine text_is
+
+   subroutine same_value(actual, expected, name)
+      integer, intent(in) :: actual, expected
+      character(len=*), intent(in) :: name
+      if (actual /= expected) then
+         call fail(name//': value')
+         print '(a,2i5)', '   got, expected', actual, expected
+      end if
+   end subroutine same_value
+
+   subroutine check_ok(status, expected, name)
+      type(daskr_status), intent(in) :: status
+      logical, intent(in) :: expected
+      character(len=*), intent(in) :: name
+      if (status%ok() .neqv. expected) call fail(name)
+   end subroutine check_ok
 
    ! ---------------------------------------------------------------------------------
    ! Two solvers, interleaved
