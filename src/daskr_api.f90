@@ -5,8 +5,7 @@ module daskr_api
 !! order, `initialize` (checks the configuration, allocates), `start` (initial point),
 !! optionally `correct_initial`, and `solve` or `step` as often as needed. All of them
 !! return a [[daskr_status]]; the library never stops the program. The numbers are those
-!! of the original DASKR for the same options, bit by bit. The comments name the
-!! arguments of DASKR (`info`, `iwork`, `rwork`) that correspond to the options.
+!! of the original DASKR for the same options, bit by bit.
 
    use daskr_kinds, only: dp, zero
    use daskr_problem, only: callback_problem, daskr_callbacks
@@ -39,47 +38,47 @@ module daskr_api
    integer, parameter :: DASKR_IC_NONE = 0
       !! The initial values are consistent.
    integer, parameter :: DASKR_IC_ALGEBRAIC = 1
-      !! Compute the algebraic components of `y` and the differential ones of `ydot`
-      !! (`info(11) = 1`); needs `algebraic`.
+      !! Compute the algebraic components of `y` and the differential ones of `ydot`;
+      !! needs `algebraic`.
    integer, parameter :: DASKR_IC_Y = 2
-      !! Compute `y` from `ydot` (`info(11) = 2`).
+      !! Compute `y` from `ydot`.
 
    type :: daskr_config
    !! Options of the solver. The numerical controls have `0` as default value ("let the
-   !! solver choose"), so that a configuration with the defaults behaves as DASKR with
-   !! `info(13) = info(17) = 0`. Only `rtol` and `atol` are required.
+   !! solver choose"). Only `rtol` and `atol` are required.
       real(dp), allocatable :: rtol(:)
          !! Relative tolerance: one value or `neq` values.
       real(dp), allocatable :: atol(:)
          !! Absolute tolerance: one value or `neq` values. If both have one value, the
-         !! tolerances are scalar (`info(2) = 0`); else a one-value array is expanded.
+         !! tolerances are scalar; else a one-value array is expanded.
       integer :: linear_solver = DASKR_DENSE
-         !! `DASKR_DENSE`, `DASKR_BANDED` or `DASKR_KRYLOV` (`info(6)`, `info(12)`).
+         !! `DASKR_DENSE`, `DASKR_BANDED` or `DASKR_KRYLOV`.
       integer :: ml = 0
          !! Lower half-bandwidth, `0 <= ml < neq`, if `linear_solver = DASKR_BANDED`.
       integer :: mu = 0
          !! Upper half-bandwidth, `0 <= mu < neq`, if `linear_solver = DASKR_BANDED`.
       real(dp) :: hmax = 0
-         !! Maximum absolute step size; `0`: none (`info(7)`). Negative is illegal.
+         !! Maximum absolute step size; `0`: none. Negative is illegal.
       real(dp) :: h0 = 0
-         !! Initial step size; `0`: automatic (`info(8)`).
+         !! Initial step size, with the sign of the direction of integration; `0`:
+         !! automatic.
       integer :: max_order = 5
-         !! Maximum order of the method, `1:5` (`iwork(3)`).
+         !! Maximum order of the method, `1:5`.
       integer :: max_steps = 500
          !! Maximum number of steps in one call of `solve` or `step`.
       logical :: nonnegative = .false.
-         !! The solution must be non-negative (`info(10) = 2, 3`).
+         !! All components of the solution must be non-negative.
       integer, allocatable :: constraints(:)
-         !! If allocated, `neq` values `-2:2` (`iwork(41:)`): the sign constraint of each
-         !! component (`info(10) = 1, 3`).
+         !! If allocated, `neq` sign constraints, one per component: `0` none, `1`
+         !! `y >= 0`, `2` `y > 0`, `-1` `y <= 0`, `-2` `y < 0`.
       integer :: initial_conditions = DASKR_IC_NONE
-         !! `DASKR_IC_NONE`, `DASKR_IC_ALGEBRAIC` or `DASKR_IC_Y` (`info(11)`).
+         !! `DASKR_IC_NONE`, `DASKR_IC_ALGEBRAIC` or `DASKR_IC_Y`.
       logical, allocatable :: algebraic(:)
          !! `neq` values: `.true.` for an algebraic component (`id = -1`), `.false.`
          !! for a differential one (`id = 1`). Required if `initial_conditions` is
          !! `DASKR_IC_ALGEBRAIC` or `exclude_algebraic`.
       logical :: exclude_algebraic = .false.
-         !! Exclude the algebraic components from the error test (`info(16)`).
+         !! Exclude the algebraic components from the error test.
       integer :: initial_max_iterations = 0
          !! Initial conditions: maximum Newton iterations per Jacobian (`mxnit`); `0`:
          !! 5, or 15 for the Krylov method.
@@ -505,8 +504,8 @@ contains
    !! Computes the consistent initial values (a first call that returns after the
    !! calculation). Needs `initial_conditions /= DASKR_IC_NONE`, and no step taken.
    !! Returns `DASKR_INITIAL_CONDITIONS` on success; the next `solve` or `step` is a
-   !! first call again, without the calculation of the initial values, as DASKR does
-   !! with `info(11) = 0` after `idid = 4`. Calling it again computes them again.
+   !! first call again, without the calculation of the initial values. Calling it again
+   !! computes them again.
       class(daskr_solver), intent(inout) :: self
       real(dp), intent(in) :: tout
          !! Point towards which the integration will go: gives the direction.
@@ -516,7 +515,7 @@ contains
          !! The computed `ydot`, `neq` elements.
       real(dp), intent(in), optional :: tstop
          !! Point that the integration must not pass, as in `solve`: it bounds the first
-         !! step size, which the calculation uses (`info(4) = 1` of DASKR).
+         !! step size, which the calculation uses.
       type(daskr_status) :: status
 
       real(dp) :: tstop_
@@ -728,11 +727,11 @@ contains
    end function daskr_solver_set_max_step
 
    impure function daskr_solver_set_max_order(self, max_order) result(status)
-   !! Changes the maximum order between calls, as `iwork(3)` of DASKR. It
-   !! cannot exceed the value of `initialize`, which sized the arrays (for the direct
-   !! methods, 3 is always possible), and it cannot be lower than the order of the next
-   !! step: DASKR does not lower the order, and then reads and writes outside of the
-   !! arrays of the step (DASKR does it; this procedure refuses).
+   !! Changes the maximum order between calls. It cannot exceed the value of
+   !! `initialize`, which sized the arrays (for the direct methods, 3 is always
+   !! possible), and it cannot be lower than the order of the next step, because the
+   !! method does not lower the order by itself (the original DASKR then reads and writes
+   !! outside of its arrays; this procedure refuses).
       class(daskr_solver), intent(inout) :: self
       integer, intent(in) :: max_order
          !! Maximum order, `1:5`.

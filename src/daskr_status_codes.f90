@@ -4,10 +4,11 @@ module daskr_status_codes
 !! * The status of the Fortran API, [[daskr_status]], and its codes `DASKR_*`. The codes
 !!   have the values of `idid` of DASKR; for illegal input, `DASKR_ILLEGAL_INPUT`, the
 !!   component `detail` tells the reason, with the codes `illegal_*`.
-!! * Named constants for the values of `idid` of DASKR, and for the codes of illegal
+!! * Named constants for the values of `idid` of DASKR, and for the reasons of illegal
 !!   input: 1 to 31 are the message numbers of the original DASKR (the numbers 16, 28 and
-!!   29 do not exist; 1, 4 and 5 concern only its calling sequence), 40 and above are
-!!   those of the Fortran API.
+!!   29 do not exist; 1, 4, 5 and 12 concern only its calling sequence and do not occur
+!!   here), 40 and above are those of the Fortran API, 50 and above those of the C
+!!   API.
 
    implicit none
    private
@@ -50,19 +51,19 @@ module daskr_status_codes
    integer, parameter, public :: idid_krylov_failed = -14
       !! the Krylov solver could not converge
    integer, parameter, public :: idid_illegal_input = -33
-      !! illegal input, or other unrecoverable trouble; the code is in `iwork(31)`
+      !! illegal input; the reason is one of the codes `illegal_*`
 
    ! Codes of illegal input
    integer, parameter, public :: illegal_info = 1
-      !! an element of `info` is out of range, or `info(1)` is not 0, 1 or -1
+      !! not used: an element of `info` of DASKR is out of range
    integer, parameter, public :: illegal_neq = 2
       !! `neq <= 0`
    integer, parameter, public :: illegal_maxord = 3
-      !! `iwork(3)` (maximum order) is not in `1:5`
+      !! `max_order` is not in `1:5`
    integer, parameter, public :: illegal_lrw = 4
-      !! `lrw` is smaller than the length of `rwork` that is needed
+      !! not used: the real work array of DASKR is too short
    integer, parameter, public :: illegal_liw = 5
-      !! `liw` is smaller than the length of `iwork` that is needed
+      !! not used: the integer work array of DASKR is too short
    integer, parameter, public :: illegal_rtol = 6
       !! some element of `rtol` is negative
    integer, parameter, public :: illegal_atol = 7
@@ -70,45 +71,45 @@ module daskr_status_codes
    integer, parameter, public :: illegal_tol_zero = 8
       !! all elements of `rtol` and `atol` are zero
    integer, parameter, public :: illegal_tstop_behind_tout = 9
-      !! `info(4) = 1` and `tstop` is behind `tout`
+      !! `tstop` is behind `tout`
    integer, parameter, public :: illegal_hmax = 10
-      !! A negative maximum step size (DASKR: `info(7) = 1` and `rwork(2) <= 0`)
+      !! `hmax < 0`
    integer, parameter, public :: illegal_tout_behind_t = 11
       !! `tout` is behind `t` (in the direction of integration), or `h0` has the wrong
       !! sign
    integer, parameter, public :: illegal_h0 = 12
-      !! `info(8) = 1` and `rwork(3) = 0`
+      !! not used: an initial step size of 0 in DASKR (here, `h0 = 0` means automatic)
    integer, parameter, public :: illegal_weight = 13
       !! some error weight is not positive at the start of the problem
    integer, parameter, public :: illegal_tout_too_close = 14
       !! `tout` is too close to `t` to start the integration
    integer, parameter, public :: illegal_tstop_behind_t = 15
-      !! `info(4) = 1` and `tstop` is behind `t`
+      !! `tstop` is behind `t`
    integer, parameter, public :: illegal_ml = 17
-      !! lower half-bandwidth `iwork(1)` is negative or not smaller than `neq`
+      !! `ml` is negative or not smaller than `neq` (`DASKR_BANDED`)
    integer, parameter, public :: illegal_mu = 18
-      !! upper half-bandwidth `iwork(2)` is negative or not smaller than `neq`
+      !! `mu` is negative or not smaller than `neq` (`DASKR_BANDED`)
    integer, parameter, public :: illegal_tout_equal_t = 19
-      !! `tout = t`
+      !! `tout = t` at the start of the integration
    integer, parameter, public :: illegal_maxl = 20
-      !! `iwork(24)` (`maxl`) is not in `1:neq`
+      !! `krylov_max_dimension` is not in `1:neq`
    integer, parameter, public :: illegal_kmp = 21
-      !! `iwork(25)` (`kmp`) is not in `1:maxl`
+      !! `krylov_orthogonalization` is not in `1:krylov_max_dimension`
    integer, parameter, public :: illegal_nrmax = 22
-      !! `iwork(26)` (`nrmax`) is negative
+      !! `krylov_max_restarts` is negative
    integer, parameter, public :: illegal_epli = 23
-      !! `rwork(10)` (`epli`) is not in the open interval `(0, 1)`
+      !! `krylov_tolerance` is not in the open interval `(0, 1)`
    integer, parameter, public :: illegal_id = 24
-      !! the algebraic components are needed (`DASKR_IC_ALGEBRAIC` or `exclude_algebraic`),
-      !! but not given (DASKR: an element of `id` is neither +1 nor -1)
+      !! `algebraic` is needed (`DASKR_IC_ALGEBRAIC` or `exclude_algebraic`), but not
+      !! given
    integer, parameter, public :: illegal_ic_controls = 25
-      !! an input for `info(17) = 1` is illegal (`iwork(32:35)`, `rwork(14:15)`)
+      !! a control of the initial condition calculation (`initial_*`) is negative
    integer, parameter, public :: illegal_icnstr = 26
-      !! an element of the constraint array `iwork(41:)` is not in `-2:2`
+      !! an element of `constraints` is not in `-2:2`
    integer, parameter, public :: illegal_y_constraints = 27
-      !! the initial `y` violates the constraints of `iwork(41:)`
+      !! the initial `y` violates `constraints`
    integer, parameter, public :: illegal_nrt = 30
-      !! `nrt < 0`
+      !! the number of root functions is negative
    integer, parameter, public :: illegal_roots_too_close = 31
       !! the root functions have zeros at two very close values of `t`
 
@@ -258,10 +259,8 @@ contains
          text = 'neq <= 0'
       case (illegal_maxord)
          text = 'the maximum order is not in 1:5'
-      case (illegal_lrw)
-         text = 'rwork is too short'
-      case (illegal_liw)
-         text = 'iwork is too short'
+      case (illegal_lrw, illegal_liw)
+         text = 'a work array is too short'
       case (illegal_rtol)
          text = 'an element of rtol is negative'
       case (illegal_atol)
@@ -291,7 +290,7 @@ contains
       case (illegal_maxl)
          text = 'the maximum dimension of the Krylov subspace is not in 1:neq'
       case (illegal_kmp)
-         text = 'the number of orthogonalized vectors is not in 1:maxl'
+         text = 'the number of orthogonalized vectors is not in 1:krylov_max_dimension'
       case (illegal_nrmax)
          text = 'the maximum number of Krylov restarts is negative'
       case (illegal_epli)
