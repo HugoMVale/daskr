@@ -31,7 +31,7 @@ It is a modernization of DASKR [^4], rewritten as Fortran 2018 to be easier to u
 maintain:
 
 * A Fortran API, a solver object with a configuration type, in a single public module.
-* A [C API](./c/README.md), the base for bindings to other languages.
+* A [C API](./c/README.md), and [Python bindings](https://github.com/HugoMVale/daskr-python) in a companion repository.
 * Thread safety: independent solvers can be used concurrently.
 * Preconditioners for the Krylov method that are ready to use: banded, incomplete LU
   (SPARSKIT) and, in Fortran, reaction-based.
