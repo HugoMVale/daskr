@@ -10,10 +10,11 @@ module daskr_banpre
 !!
 !! When using [[daskr]] to solve a problem \(G(t,y,\dot{y}) = 0\), whose Jacobian
 !! \( J = \partial G/ \partial y + c_J \partial G/ \partial \dot{y} \), where \(c_J\) is a
-!! scalar, is either banded or approximately equal to a banded matrix, the routines
-!! [[pjac_banpre]] and [[psol_banpre]] can be used to generate a banded approximation to
-!! \(J\) as the preconditioner and to solve the resulting banded linear system, in conjunction
-!! with the Krylov method option.
+!! scalar, is either banded or approximately equal to a banded matrix, the type
+!! [[banded_preconditioner]] can be used to generate a banded approximation to
+!! \(J\) as the preconditioner and to solve the resulting banded linear system, in
+!! conjunction with the Krylov method option. (The legacy procedures [[pjac_banpre]] and
+!! [[psol_banpre]], for the legacy driver, do the same.)
 !!
 !! Other than the user-supplied residual routine `res` defining \(G(t,y,\dot{y})\), the only
 !! other inputs required by these routines are the half-bandwidth parameters \(\mathrm{ml}\)
@@ -28,7 +29,23 @@ module daskr_banpre
 !!
 !! ## Usage
 !!
-!! To use these routines in conjunction with [[daskr]], the following steps are needed:
+!! With the Fortran API, a program holds a [[banded_preconditioner]] (for example, in the
+!! data
+!! behind the `data` pointer of the callbacks) and:
+!!
+!! * calls `init(neq, ml, mu, ierr)` once, before the integration;
+!! * calls `setup(res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)` from its `psetup`
+!!   callback, passing the `res` and `data` of the problem and the arguments of `psetup`;
+!! * calls `solve(b, ierr)` from its `psolve` callback.
+!!
+!! The object owns its work arrays (no `rwp`, `iwp`), so that several objects can be used
+!! at
+!! the same time, also in different threads.
+!!
+!! ## Usage of the legacy procedures
+!!
+!! To use the legacy procedures [[pjac_banpre]] and [[psol_banpre]] in conjunction with
+!! [[ddaskr]], the following steps are needed:
 !!
 !! * Dimension the array `ipar` to have length at least 2, and load the half-bandwidths into
 !!   `ipar` as `ipar(1) = ml` and `ipar(2) = mu`. Array `ipar` is used to communicate these
@@ -55,12 +72,42 @@ module daskr_banpre
 !!
 !! The program [[example_heat]] demonstrates the use of this preconditioner.
 
+   use, intrinsic :: iso_c_binding, only: c_ptr
    use daskr_kinds, only: dp, one
-   use daskr_problem, only: ddaskr_res_t
+   use daskr_problem, only: ddaskr_res_t, res_t
    implicit none
    private
 
+   public :: banded_preconditioner
    public :: pjac_banpre, psol_banpre
+
+   type :: banded_preconditioner
+   !! Banded approximation of the iteration matrix, by finite differences, and its LU
+   !! factors. It owns all its data.
+   !!
+   !! Error flags `ierr` of `setup` and `solve`: `0` success; `> 0` the matrix is singular
+   !! (recoverable: DASKR tries a smaller step); the nonzero `ierr` set by `res` (positive
+   !! recoverable, negative stop), as it is, without further calls of `res`; `-99` the
+   !! object is not initialized or `neq` differs from the size given to `init`.
+      private
+      integer :: neq = 0
+      integer :: ml = 0
+      integer :: mu = 0
+      real(dp), allocatable :: p(:)
+         !! Band storage of LINPACK of the matrix, then of its LU factors.
+      real(dp), allocatable :: ysave(:)
+      real(dp), allocatable :: ydsave(:)
+      real(dp), allocatable :: yw(:)
+         !! Copy of `y`, which is perturbed.
+      real(dp), allocatable :: ydw(:)
+         !! Copy of `ydot`, which is perturbed.
+      real(dp), allocatable :: wk(:)
+      integer, allocatable :: ipvt(:)
+   contains
+      procedure :: init => banded_preconditioner_init
+      procedure :: setup => banded_preconditioner_setup
+      procedure :: solve => banded_preconditioner_solve
+   end type banded_preconditioner
 
 contains
 
@@ -111,9 +158,7 @@ contains
         !! Integer array used for communication between the calling program and external
         !! user routines. `ipar(1)` and `ipar(2)` must contain `ml` and `mu`, respectively.
 
-      real(dp) :: del, delinv, sqrt_uround
-      integer :: i, i1, i2, ii, ipsave, isave, j, k, lenp, mba, mband, meb1, meband, ml, &
-                 msave, mu, n
+      integer :: ipsave, isave, j, lenp, mba, mband, meband, ml, msave, mu
 
       ! Set band parameters.
       ml = ipar(1)
@@ -121,11 +166,6 @@ contains
       mband = ml + mu + 1
       mba = min(mband, neq)
       meband = mband + ml
-      meb1 = meband - 1
-
-      ! Set the machine unit roundoff UROUND and SQRT(UROUND), used to set increments in
-      ! the difference quotient procedure.
-      sqrt_uround = sqrt(epsilon(one))
 
       ! Set pointers into WP. LENP is the length of the segment for P.
       ! Following that are two segments of size (NEQ/MBAND), with offsets
@@ -142,38 +182,12 @@ contains
       ! Generate the banded approximate iteration matrix P using difference quotients on
       ! the results of calls to RES.
       do j = 1, mba
-
-         do n = j, neq, mband
-            k = (n - j)/mband + 1
-            rwp(isave + k) = y(n)
-            rwp(ipsave + k) = ydot(n)
-            del = sqrt_uround*max(abs(y(n)), abs(h*ydot(n)), abs(1/rewt(n)))
-            del = sign(del, h*ydot(n))
-            del = (y(n) + del) - y(n)
-            y(n) = y(n) + del
-            ydot(n) = ydot(n) + cj*del
-         end do
-
+         call ban_perturb(j, neq, mband, h, cj, rewt, y, ydot, rwp(isave + 1), &
+                          rwp(ipsave + 1))
          call res(t, y, ydot, cj, wk, ierr_res, rpar, ipar)
-
          if (ierr_res < 0) return
-
-         do n = j, neq, mband
-            k = (n - j)/mband + 1
-            y(n) = rwp(isave + k)
-            ydot(n) = rwp(ipsave + k)
-            del = sqrt_uround*max(abs(y(n)), abs(h*ydot(n)), abs(1/rewt(n)))
-            del = sign(del, h*ydot(n))
-            del = (y(n) + del) - y(n)
-            delinv = 1/del
-            i1 = max(1, n - mu)
-            i2 = min(neq, n + ml)
-            ii = n*meb1 - ml
-            do i = i1, i2
-               rwp(ii + i) = (wk(i) - savr(i))*delinv
-            end do
-         end do
-
+         call ban_difference(j, neq, ml, mu, h, rewt, wk, savr, y, ydot, &
+                             rwp(isave + 1), rwp(ipsave + 1), rwp)
       end do
 
       ! Do LU decomposition of the band matrix P.
@@ -232,5 +246,200 @@ contains
       call dgbsl(rwp, meband, neq, ml, mu, iwp, b, 0)
 
    end subroutine psol_banpre
+
+   pure subroutine ban_perturb(j, neq, mband, h, cj, rewt, y, ydot, ysave, ydsave)
+   !! Saves and perturbs the components `j, j + mband, ...` of `y` and `ydot`. Kernel
+   !! shared
+   !! by the legacy procedure and the type.
+      integer, intent(in) :: j
+      integer, intent(in) :: neq
+      integer, intent(in) :: mband
+      real(dp), intent(in) :: h
+      real(dp), intent(in) :: cj
+      real(dp), intent(in) :: rewt(*)
+      real(dp), intent(inout) :: y(*)
+      real(dp), intent(inout) :: ydot(*)
+      real(dp), intent(out) :: ysave(*)
+      real(dp), intent(out) :: ydsave(*)
+
+      real(dp) :: del, sqrt_uround
+      integer :: k, n
+
+      sqrt_uround = sqrt(epsilon(one))
+      do n = j, neq, mband
+         k = (n - j)/mband + 1
+         ysave(k) = y(n)
+         ydsave(k) = ydot(n)
+         del = sqrt_uround*max(abs(y(n)), abs(h*ydot(n)), abs(1/rewt(n)))
+         del = sign(del, h*ydot(n))
+         del = (y(n) + del) - y(n)
+         y(n) = y(n) + del
+         ydot(n) = ydot(n) + cj*del
+      end do
+
+   end subroutine ban_perturb
+
+   pure subroutine ban_difference( &
+      j, neq, ml, mu, h, rewt, delta, savr, y, ydot, ysave, ydsave, p)
+   !! Restores the components of `y` and `ydot` perturbed by [[ban_perturb]], and stores
+   !! in
+   !! `p` the difference quotients of the residual `delta` of the perturbed state. Kernel
+   !! shared by the legacy procedure and the type.
+      integer, intent(in) :: j
+      integer, intent(in) :: neq
+      integer, intent(in) :: ml
+      integer, intent(in) :: mu
+      real(dp), intent(in) :: h
+      real(dp), intent(in) :: rewt(*)
+      real(dp), intent(in) :: delta(*)
+      real(dp), intent(in) :: savr(*)
+      real(dp), intent(inout) :: y(*)
+      real(dp), intent(inout) :: ydot(*)
+      real(dp), intent(in) :: ysave(*)
+      real(dp), intent(in) :: ydsave(*)
+      real(dp), intent(inout) :: p(*)
+
+      real(dp) :: del, delinv, sqrt_uround
+      integer :: i, i1, i2, ii, k, mband, meb1, n
+
+      mband = ml + mu + 1
+      meb1 = mband + ml - 1
+      sqrt_uround = sqrt(epsilon(one))
+      do n = j, neq, mband
+         k = (n - j)/mband + 1
+         y(n) = ysave(k)
+         ydot(n) = ydsave(k)
+         del = sqrt_uround*max(abs(y(n)), abs(h*ydot(n)), abs(1/rewt(n)))
+         del = sign(del, h*ydot(n))
+         del = (y(n) + del) - y(n)
+         delinv = 1/del
+         i1 = max(1, n - mu)
+         i2 = min(neq, n + ml)
+         ii = n*meb1 - ml
+         do i = i1, i2
+            p(ii + i) = (delta(i) - savr(i))*delinv
+         end do
+      end do
+
+   end subroutine ban_difference
+
+   subroutine banded_preconditioner_init(self, neq, ml, mu, ierr)
+   !! Sets the dimensions and allocates the arrays of the preconditioner. It can be called
+   !! again to change them.
+      class(banded_preconditioner), intent(inout) :: self
+      integer, intent(in) :: neq
+         !! Problem size.
+      integer, intent(in) :: ml
+         !! Lower half-bandwidth, `0 <= ml <= neq - 1`.
+      integer, intent(in) :: mu
+         !! Upper half-bandwidth, `0 <= mu <= neq - 1`.
+      integer, intent(out) :: ierr
+         !! `0` success; `1` illegal `neq` (`< 1`); `2` illegal `ml`; `3` illegal `mu`.
+         !! The object is unusable after an error.
+
+      self%neq = 0
+      if (neq < 1) then
+         ierr = 1
+      else if (ml < 0 .or. ml > neq - 1) then
+         ierr = 2
+      else if (mu < 0 .or. mu > neq - 1) then
+         ierr = 3
+      else
+         ierr = 0
+      end if
+      if (ierr /= 0) return
+
+      self%neq = neq
+      self%ml = ml
+      self%mu = mu
+      if (allocated(self%p)) deallocate (self%p, self%ysave, self%ydsave, self%yw, &
+                                         self%ydw, self%wk, self%ipvt)
+      allocate (self%p((2*ml + mu + 1)*neq))
+      allocate (self%ysave(neq/(ml + mu + 1) + 1), self%ydsave(neq/(ml + mu + 1) + 1))
+      allocate (self%yw(neq), self%ydw(neq), self%wk(neq), self%ipvt(neq))
+      self%p = 0
+      self%ipvt = 0
+
+   end subroutine banded_preconditioner_init
+
+   subroutine banded_preconditioner_setup( &
+      self, res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)
+   !! Computes the banded approximation of the iteration matrix, by
+   !! `min(ml + mu + 1, neq)` calls of `res`, and its LU factorization ([[dgbfa]]). To
+   !! be called from `psetup`.
+      use daskr_linpack, only: dgbfa
+
+      class(banded_preconditioner), intent(inout) :: self
+      procedure(res_t) :: res
+         !! Residual of the problem.
+      type(c_ptr), intent(in) :: data
+         !! User data, passed to `res`.
+      integer, intent(in) :: neq
+         !! Problem size.
+      real(dp), intent(in) :: t
+         !! Independent variable.
+      real(dp), intent(in) :: y(neq)
+         !! Solution.
+      real(dp), intent(in) :: ydot(neq)
+         !! Derivative of the solution.
+      real(dp), intent(in) :: savr(neq)
+         !! Residual at `(t, y, ydot)`.
+      real(dp), intent(in) :: rwt(neq)
+         !! Reciprocal error weights.
+      real(dp), intent(in) :: h
+         !! Step size.
+      real(dp), intent(in) :: cj
+         !! Scalar of the iteration matrix.
+      integer, intent(out) :: ierr
+         !! `0` success; `> 0` singular matrix; the `ierr` of `res`, if nonzero; `-99` not
+         !! initialized or wrong `neq`.
+
+      integer :: j, mba, ml, mu
+
+      ierr = 0
+      if (self%neq < 1 .or. neq /= self%neq) then
+         ierr = -99
+         return
+      end if
+      ml = self%ml
+      mu = self%mu
+      mba = min(ml + mu + 1, neq)
+      self%yw = y
+      self%ydw = ydot
+
+      do j = 1, mba
+         call ban_perturb(j, neq, ml + mu + 1, h, cj, rwt, self%yw, self%ydw, &
+                          self%ysave, self%ydsave)
+         ierr = 0
+         call res(neq, t, self%yw, self%ydw, cj, self%wk, ierr, data)
+         if (ierr /= 0) return
+         call ban_difference(j, neq, ml, mu, h, rwt, self%wk, savr, self%yw, self%ydw, &
+                             self%ysave, self%ydsave, self%p)
+      end do
+
+      call dgbfa(self%p, 2*ml + mu + 1, neq, ml, mu, self%ipvt, ierr)
+
+   end subroutine banded_preconditioner_setup
+
+   subroutine banded_preconditioner_solve(self, b, ierr)
+   !! Solves \(P x = b\) with the LU factors of the last `setup` ([[dgbsl]]). To be called
+   !! from `psolve`.
+      use daskr_linpack, only: dgbsl
+
+      class(banded_preconditioner), intent(in) :: self
+      real(dp), intent(inout) :: b(:)
+         !! Right-hand side on entry, solution on return.
+      integer, intent(out) :: ierr
+         !! `0` success; `-99` not initialized or wrong size of `b`.
+
+      if (self%neq < 1 .or. size(b) /= self%neq) then
+         ierr = -99
+         return
+      end if
+      ierr = 0
+      call dgbsl(self%p, 2*self%ml + self%mu + 1, self%neq, self%ml, self%mu, &
+                 self%ipvt, b, 0)
+
+   end subroutine banded_preconditioner_solve
 
 end module daskr_banpre

@@ -7,6 +7,7 @@ tests = [
   'continue_before_step',
   'direct_solver',
   'krylov_solver',
+  'preconditioners',
 ]
 
 foreach t : tests
