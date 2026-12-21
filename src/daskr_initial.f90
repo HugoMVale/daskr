@@ -9,7 +9,6 @@ module daskr_initial
    use daskr_blas_interfaces, only: dcopy
    use daskr_problem, only: dae_problem
    use daskr_statistics, only: solver_statistics
-   use daskr_workspace, only: iwloc_lsoff, iwloc_mxnh, iwloc_mxnit, iwloc_mxnj
    use daskr_norms, only: dcnstr, ddwnrm
    use daskr_linear_solver, only: linear_solver
    implicit none
@@ -21,8 +20,8 @@ contains
 
    subroutine ddasic( &
       x, y, ydot, neq, icopt, id, problem, stats, solver, h, tscale, wt, nic, idid, &
-      phi, savr, delta, e, yic, ypic, pwk, iwm, uround, epli, epconi, stptol, icnflg, &
-      icnstr)
+      phi, savr, delta, e, yic, ypic, pwk, mxnit, mxnj, mxnh, lsoff, uround, epli, &
+      epconi, stptol, icnflg, icnstr)
    !! This is a driver routine to compute consistent initial values for `y` and `ydot`.
    !! There are two different options. Denoting the differential variables in `y` by
    !! \(y_d\), and the
@@ -85,8 +84,15 @@ contains
          !! Work vector of length `neq`.
       real(dp), intent(inout) :: pwk(*)
          !! Work vector of length `neq`.
-      integer, intent(in) :: iwm(*)
-         !! Integer array with the limits `mxnit`, `mxnj`, `mxnh` and the flag `lsoff`.
+      integer, intent(in) :: mxnit
+         !! Maximum number of Newton iterations per Jacobian (or preconditioner)
+         !! evaluation.
+      integer, intent(in) :: mxnj
+         !! Maximum number of Jacobian (or preconditioner) evaluations.
+      integer, intent(in) :: mxnh
+         !! Maximum number of values of the artificial step size parameter `h`.
+      logical, intent(in) :: lsoff
+         !! `.true.` turns off the line search.
       real(dp), intent(in) :: uround
          !! Unit roundoff.
       real(dp), intent(in) :: epli
@@ -106,7 +112,7 @@ contains
       real(dp), parameter :: ratemx = 0.8_dp
 
 
-      integer :: iernls, jskip, mxnh, nh
+      integer :: iernls, jskip, nh
       real(dp) :: cj
 
       ! BLOCK 1.
@@ -115,7 +121,6 @@ contains
       ! to the JAC routine is to be skipped then.
       ! Save Y and YDOT in PHI. Initialize IDID, NH, and CJ.
 
-      mxnh = iwm(iwloc_mxnh)
       idid = 1
       nh = 1
       jskip = 0
@@ -136,8 +141,8 @@ contains
       do
 
          call ddasin(x, y, ydot, neq, icopt, id, problem, stats, solver, h, tscale, wt, &
-                     jskip, savr, delta, e, yic, ypic, pwk, iwm, cj, uround, epli, &
-                     epconi, ratemx, stptol, icnflg, icnstr, iernls)
+                     jskip, savr, delta, e, yic, ypic, pwk, mxnit, mxnj, lsoff, cj, &
+                     uround, epli, epconi, ratemx, stptol, icnflg, icnstr, iernls)
 
          if (iernls == 0) return
 
@@ -222,8 +227,8 @@ contains
 
    subroutine ddasin( &
       t, y, ydot, neq, icopt, idy, problem, stats, solver, h, tscale, wt, jskip, savr, &
-      delta, r, y0, ydot0, pwk, iwm, cj, uround, epli, epscon, ratemax, stptol, icnflg, &
-      icnstr, iernls)
+      delta, r, y0, ydot0, pwk, mxnit, mxnj, lsoff, cj, uround, epli, epscon, ratemax, &
+      stptol, icnflg, icnstr, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
@@ -283,8 +288,13 @@ contains
          !! Real work array.
       real(dp), intent(inout) :: pwk(neq)
          !! Real work array (Krylov) of the preconditioner.
-      integer, intent(in) :: iwm(*)
-         !! Integer array with the limits `mxnit`, `mxnj` and `lsoff`.
+      integer, intent(in) :: mxnit
+         !! Maximum number of Newton iterations per Jacobian (or preconditioner)
+         !! evaluation.
+      integer, intent(in) :: mxnj
+         !! Maximum number of Jacobian (or preconditioner) evaluations.
+      logical, intent(in) :: lsoff
+         !! `.true.` turns off the line search.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
       real(dp), intent(in) :: uround
@@ -312,13 +322,11 @@ contains
          !! `2`: retry with original (y,y').
          !! `-1`: unrecoverable error in nonlinear solver.
 
-      integer :: ierj, iernew, ires, mxnit, mxnj, nj
+      integer :: ierj, iernew, ires, nj
       real(dp) :: epslin
       logical :: failed
 
       ! Perform initializations.
-      mxnit = iwm(iwloc_mxnit)
-      mxnj = iwm(iwloc_mxnj)
       iernls = 0
       nj = 0
       iernew = 0
@@ -360,7 +368,7 @@ contains
 
             ! Call the nonlinear Newton solver.
             call dnsin(t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, savr, &
-                       delta, r, y0, ydot0, pwk, iwm, cj, tscale, epslin, epscon, &
+                       delta, r, y0, ydot0, pwk, lsoff, cj, tscale, epslin, epscon, &
                        ratemax, mxnit, stptol, icnflg, icnstr, iernew)
 
             if ((iernew == 1) .and. (nj < mxnj) .and. solver%has_setup) then
@@ -404,7 +412,7 @@ contains
 
    subroutine dnsin( &
       t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, savr, delta, r, yic, &
-      ydotic, pwk, iwm, cj, tscale, epslin, epscon, ratemax, maxit, stptol, icnflg, &
+      ydotic, pwk, lsoff, cj, tscale, epslin, epscon, ratemax, maxit, stptol, icnflg, &
       icnstr, iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
@@ -458,8 +466,8 @@ contains
          !! Work array.
       real(dp), intent(inout) :: pwk(neq)
          !! Work array (Krylov) of the preconditioner.
-      integer, intent(in) :: iwm(*)
-         !! Integer array with the flag `lsoff`.
+      logical, intent(in) :: lsoff
+         !! `.true.` turns off the line search.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
       real(dp), intent(in) :: tscale
@@ -489,10 +497,9 @@ contains
 
       integer :: ierr, iersl, ires, iret, m
       real(dp) :: deltanorm, fnorm, fnorm0, oldfnorm, rate, rlx
-      logical :: iserror, ismaxit, lsoff
+      logical :: iserror, ismaxit
 
       ! Initializations.
-      lsoff = iwm(iwloc_lsoff) == 1
       rate = one
       rlx = 0.4_dp
       iernew = 0

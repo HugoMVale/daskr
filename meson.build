@@ -116,6 +116,7 @@ daskr_source = files(
   'src/daskr_nonlinear.f90',
   'src/daskr_initial.f90',
   'src/daskr_roots.f90',
+  'src/daskr_state.f90',
   'src/daskr_driver.f90',
   'src/daskr_banpre.f90',
   'src/daskr_ilupre.f90',

@@ -104,8 +104,10 @@ contains
          !! Step size.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error control.
-      real(dp), intent(inout) :: vt(neq)
-         !! Masked weights for error control.
+      real(dp), intent(in), optional :: vt(neq)
+         !! Masked weights for error control (the algebraic variables have no weight).
+         !! If absent, `wt` is used: this is not a copy, because the Krylov solver
+         !! scales `wt` and the last bits change.
       integer, intent(inout) :: jstart
          !! Flag indicating whether this is the first call to this routine.
          !! If `jstart = 0`, then this is the first call, otherwise it is not.
@@ -219,7 +221,7 @@ contains
             ! size was used, and decide whether to lower the order.
             !-----------------------------------------------------------------------------
 
-            enorm = ddwnrm(neq, newton%e, vt)
+            enorm = vnorm(newton%e)
             erk = bdf%sigma(bdf%k + 1)*enorm
             terk = (bdf%k + 1)*erk
             est = erk
@@ -227,11 +229,11 @@ contains
 
             if (bdf%k /= 1) then
                newton%delta = bdf%phi(:, kp1) + newton%e
-               erkm1 = bdf%sigma(bdf%k)*ddwnrm(neq, newton%delta, vt)
+               erkm1 = bdf%sigma(bdf%k)*vnorm(newton%delta)
                terkm1 = bdf%k*erkm1
                if (bdf%k > 2) then
                   newton%delta = newton%delta + bdf%phi(:, bdf%k)
-                  erkm2 = bdf%sigma(bdf%k - 1)*ddwnrm(neq, newton%delta, vt)
+                  erkm2 = bdf%sigma(bdf%k - 1)*vnorm(newton%delta)
                   terkm2 = (bdf%k - 1)*erkm2
                   lower = .not. (max(terkm1, terkm2) > terk)
                else
@@ -352,7 +354,7 @@ contains
             ! Estimate the error at order `k+1`, unless the order is already the maximum,
             ! the step size was not constant, or the previous step raised the order.
             newton%delta = newton%e - bdf%phi(:, kp2)
-            erkp1 = (one/(bdf%k + 2))*ddwnrm(neq, newton%delta, vt)
+            erkp1 = (one/(bdf%k + 2))*vnorm(newton%delta)
             terkp1 = (bdf%k + 2)*erkp1
             if (bdf%k > 1) then
                if (terkm1 <= min(terk, terkp1)) then
@@ -387,6 +389,20 @@ contains
          bdf%phi(:, j) = bdf%phi(:, j) + bdf%phi(:, j + 1)
       end do
       jstart = 1
+
+
+   contains
+
+      real(dp) function vnorm(v)
+      !! Weighted norm with `vt`, or with `wt` if `vt` is absent.
+         real(dp), intent(in) :: v(neq)
+
+         if (present(vt)) then
+            vnorm = ddwnrm(neq, v, vt)
+         else
+            vnorm = ddwnrm(neq, v, wt)
+         end if
+      end function vnorm
 
    end subroutine ddstp
 

@@ -22,6 +22,17 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: task 3.5 done, in one commit: `daskr_config` and `solver_state`
+  (`daskr_state`) own the state of an integration; `solver_state%run` holds the logic that was
+  in the driver. The driver now only translates: `load_state` from `info`/`rwork`/`iwork`,
+  `state%run`, `store_state` back, then `reject_input`. `config%tolerance_kind` keeps the
+  value of `info(2)`, because the weights use vectors if it is not 0 but the accuracy test
+  only if it is 1 (an illegal `info(2)` on a continuation). `intermediate_at_start` and
+  `tstop_at_start` keep the tests of `info(3) == 1` and `info(4) == 1` that the original mixes
+  with `/= 0`. Kernel interfaces: `ddasic`, `ddasin` and `dnsin` take `mxnit`, `mxnj`, `mxnh`
+  and `lsoff` instead of `iwm`; `vt` of `ddstp` is optional; the direct initial condition
+  works on `phi(:, 3:4)`. Results identical bit by bit (reference cases, 40 000 random cases,
+  failure paths); valgrind clean with both compilers.
 - 2026-12-21: task 3.4 done: `bdf_state` (`daskr_bdf`), `newton_state` (`daskr_nonlinear`) and
   `root_state` (`daskr_roots`). `ddstp`, `nonlinear_solve`, `newton_iterate`, `drchek` and
   `droots` take them instead of pieces of `rwork`/`iwork`. `rwork`/`iwork` still own the state:
