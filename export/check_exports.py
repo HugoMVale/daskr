@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Check that a shared library exports exactly the functions of the C API of daskr.
 
-Usage: check_exports.py LIBRARY TOOL, where TOOL is `nm` (Linux and macOS) or `objdump`
-(Windows). The functions of the C API are those declared in `c/include/daskr/daskr.h`. Any
-other exported symbol (BLAS routines, Fortran module procedures, ...) is an error.
+Usage:
+  check_exports.py LIBRARY TOOL   TOOL is `nm` (Linux and macOS) or `objdump` (Windows).
+  check_exports.py --lists        the export files only, as text: no library is needed.
+
+The functions of the C API are those declared in `c/include/daskr/daskr.h`. Any other
+exported symbol (BLAS routines, Fortran module procedures, ...) is an error. The mode
+`--lists` checks that the three export files (`daskr.map` for ELF linkers, `daskr.exports`
+for macOS, with a leading underscore, `daskr.def` for Windows) list exactly these
+functions, each once, so that a typo in the file of another platform fails here too.
 """
 
 import platform
@@ -12,7 +18,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-HEADER = Path(__file__).resolve().parent.parent / "c" / "include" / "daskr" / "daskr.h"
+EXPORT_DIR = Path(__file__).resolve().parent
+HEADER = EXPORT_DIR.parent / "c" / "include" / "daskr" / "daskr.h"
 # Linker-generated symbols that are not part of the library's own code
 IGNORED = {"_init", "_fini", "_edata", "_end", "__bss_start", "_bss_start"}
 # Import-library stubs that MinGW adds when linking against a DLL (e.g. OpenBLAS)
@@ -50,6 +57,64 @@ def declared_c_api() -> set[str]:
     return set(re.findall(r"^DASKR_EXTERN\b[^;(]*?\b(daskr_\w+)\s*\(", text, re.MULTILINE))
 
 
+def listed_in_map(text: str) -> list[str]:
+    """Names of the `global:` section of a version script."""
+    section = re.search(r"\bglobal:(.*?)\blocal:", text, re.DOTALL)
+    if section is None:
+        return []
+    body = re.sub(r"#.*", "", section.group(1))
+    return re.findall(r"^\s*(\w+)\s*;", body, re.MULTILINE)
+
+
+def listed_in_exports(text: str) -> list[str]:
+    """Names of the symbols of the macOS list, which have a leading underscore."""
+    names = [line.strip() for line in text.splitlines()
+             if line.strip() and not line.lstrip().startswith("#")]
+    return [n[1:] if n.startswith("_") else "!" + n for n in names]
+
+
+def listed_in_def(text: str) -> list[str]:
+    """Names after `EXPORTS` in a module definition file."""
+    lines = [line.strip() for line in text.splitlines()
+             if line.strip() and not line.lstrip().startswith(";")]
+    if not lines or lines[0] != "EXPORTS":
+        return ["!no EXPORTS line"]
+    return lines[1:]
+
+
+def check_lists() -> int:
+    """Checks the export files against the header, as text."""
+    required = declared_c_api()
+    if not required:
+        print(f"No C API functions found in {HEADER}")
+        return 1
+    readers = {"daskr.map": listed_in_map, "daskr.exports": listed_in_exports,
+               "daskr.def": listed_in_def}
+    status = 0
+    for name, reader in readers.items():
+        path = EXPORT_DIR / name
+        try:
+            listed = reader(path.read_text(encoding="utf-8"))
+        except OSError as error:
+            print(f"Cannot read {path}: {error}")
+            status = 1
+            continue
+        problems = []
+        problems += [f"missing: {n}" for n in sorted(required - set(listed))]
+        problems += [f"not in the header: {n}" for n in sorted(set(listed) - required)]
+        problems += [f"listed twice: {n}" for n in sorted(set(listed))
+                     if listed.count(n) > 1]
+        if problems:
+            status = 1
+            print(f"{path.name} does not list exactly the functions of {HEADER.name}:")
+            for problem in problems:
+                print("  " + problem)
+        else:
+            print(f"{path.name} lists exactly the {len(required)} functions of "
+                  f"{HEADER.name}")
+    return status
+
+
 def main(library: str, tool: str) -> int:
     names = exported_names(library, tool)
     if names is None:
@@ -79,4 +144,8 @@ def main(library: str, tool: str) -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--lists"]:
+        sys.exit(check_lists())
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
     sys.exit(main(sys.argv[1], sys.argv[2]))

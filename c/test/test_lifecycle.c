@@ -3,6 +3,28 @@
 
 #include "check.h"
 
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
+#include <malloc.h>
+#include <stdlib.h>
+#define HAVE_MALLINFO2 1
+#endif
+
+/* Bytes in use on the heap of the C library, or -1 if it cannot be known (not glibc, or
+   under valgrind, which replaces malloc and looks for the leaks itself). */
+static long heap_in_use(void)
+{
+#ifdef HAVE_MALLINFO2
+    struct mallinfo2 mi;
+    const char *preload = getenv("LD_PRELOAD");
+
+    if (preload != NULL && strstr(preload, "vgpreload") != NULL) return -1;
+    mi = mallinfo2();
+    return (long)mi.uordblks;
+#else
+    return -1;
+#endif
+}
+
 static void solve_robertson(daskr_solver *s, const daskr_config *config, int use_jac,
                             int nroots)
 {
@@ -24,7 +46,14 @@ static void solve_robertson(daskr_solver *s, const daskr_config *config, int use
             code = daskr_solve(s, tout, NULL, &t, y, ydot, nroots > 0 ? roots : NULL);
             if (code == DASKR_ROOT_FOUND) {
                 nfound++;
-                CHECK(roots[0] != 0 || roots[1] != 0);
+                /* y3 = 1e-3 is crossed first, going up (t = 0.026); then y1 = 0.98,
+                   going down (t = 0.554) */
+                CHECK(nfound <= 2);
+                if (nfound == 1) CHECK(roots[0] == 0 && roots[1] == 1);
+                if (nfound == 2) CHECK(roots[0] == -1 && roots[1] == 0);
+            } else if (nroots > 0) {
+                /* No root: all the elements are written, with 0 */
+                CHECK(roots[0] == 0 && roots[1] == 0);
             }
         } while (code == DASKR_ROOT_FOUND || code == DASKR_TOO_MANY_STEPS);
         CHECK(code == DASKR_TOUT_REACHED);
@@ -33,7 +62,8 @@ static void solve_robertson(daskr_solver *s, const daskr_config *config, int use
     }
     CHECK(fabs(y[0] + y[1] + y[2] - 1.0) < 1.0e-6);
     CHECK(y[0] >= -1.0e-6 && y[0] < 1.0e-3);
-    if (nroots > 0) CHECK(nfound >= 2);
+    if (nroots > 0) CHECK(nfound == 2);
+    else CHECK(nfound == 0);
 
     CHECK(daskr_get_statistics(s, &st) == DASKR_SUCCESS);
     CHECK(st.nst > 100 && st.nre > st.nst && st.nni >= st.nst);
@@ -106,7 +136,23 @@ int main(void)
         CHECK(code == DASKR_TOUT_REACHED || code == DASKR_TSTOP_REACHED);
         CHECK(fabs(t - 1.0) < 1.0e-12);
         CHECK(daskr_set_max_step(s2, 0.1) == DASKR_SUCCESS);
-        CHECK(daskr_set_max_order(s2, 3) == DASKR_SUCCESS || daskr_status_detail(s2) == 3);
+        /* The order cannot be lowered below the order of the next step: 3 is legal after
+           a step of order 3 or less, else it is the reason DASKR_ILLEGAL_MAX_ORDER */
+        {
+            daskr_statistics st;
+            CHECK(daskr_get_statistics(s2, &st) == DASKR_SUCCESS);
+            if (st.order_next <= 3) {
+                CHECK_STATUS(s2, DASKR_SUCCESS, daskr_set_max_order(s2, 3), 0, "success");
+            } else {
+                CHECK_STATUS(s2, DASKR_ILLEGAL_INPUT, daskr_set_max_order(s2, 3),
+                             DASKR_ILLEGAL_MAX_ORDER, "illegal input");
+            }
+            CHECK_STATUS(s2, DASKR_ILLEGAL_INPUT, daskr_set_max_order(s2, 6),
+                         DASKR_ILLEGAL_MAX_ORDER, "illegal input");
+            CHECK_STATUS(s2, DASKR_ILLEGAL_INPUT, daskr_set_max_order(s2, 0),
+                         DASKR_ILLEGAL_MAX_ORDER, "illegal input");
+            CHECK_STATUS(s2, DASKR_SUCCESS, daskr_set_max_order(s2, 5), 0, "success");
+        }
         daskr_destroy(s2);
     }
 
@@ -125,6 +171,26 @@ int main(void)
             CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
         }
         daskr_destroy(s);
+    }
+
+    /* The memory goes back: the heap does not grow with the cycles (a leak of the handle
+       would add its size 200 times) */
+    {
+        long before, after;
+        int cycle;
+        daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
+
+        config.ntol = 1;
+        for (cycle = 0; cycle < 220; cycle++) {
+            if (cycle == 20) before = heap_in_use(); /* after the first allocations */
+            s = daskr_create();
+            CHECK(s != NULL);
+            CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
+            CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_SUCCESS);
+            daskr_destroy(s);
+        }
+        after = heap_in_use();
+        if (before >= 0) CHECK(after - before < 4096);
     }
 
     if (nfail != 0) {

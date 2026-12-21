@@ -12,6 +12,18 @@ module capi_support
    use daskr, only: dp, banded_preconditioner, ilu_preconditioner
    implicit none
 
+   type :: rec_t
+   !! What a callback received: the number of calls, the sums of its scalar arguments
+   !! (`s`, by position: res `t cj`; psetup `t h cj`; psolve `t cj epslin`; roots `t`),
+   !! and of its array arguments, each weighted by the index (`a`: `y ydot savr rwt b`).
+   !! The C path and the Fortran path must receive the same, bit by bit.
+      integer :: ncalls = 0
+      integer :: sum_neq = 0
+      integer :: sum_nroots = 0
+      real(dp) :: s(3) = 0
+      real(dp) :: a(5) = 0
+   end type rec_t
+
    type :: prob_t
       integer :: id = 1
       integer :: ml = -1
@@ -34,6 +46,7 @@ module capi_support
       integer :: psolve_ierr = 0
       type(banded_preconditioner) :: bp
       type(ilu_preconditioner) :: ip
+      type(rec_t) :: rec_res, rec_psetup, rec_psolve, rec_roots
       ! Reentrant calls, from the third call of `res`
       logical :: reenter = .false.
       type(c_ptr) :: handle = c_null_ptr
@@ -236,13 +249,42 @@ contains
 
    ! ---- Callbacks, common part
 
-   impure subroutine p_res(p, neq, t, y, ydot, delta, ierr)
+   pure subroutine p_roots(p, neq, t, y, ydot, nroots, rval)
+      type(prob_t), intent(inout) :: p
+      integer, intent(in) :: neq, nroots
+      real(dp), intent(in) :: t, y(*), ydot(*)
+      real(dp), intent(out) :: rval(*)
+      p%rec_roots%ncalls = p%rec_roots%ncalls + 1
+      p%rec_roots%sum_neq = p%rec_roots%sum_neq + neq
+      p%rec_roots%sum_nroots = p%rec_roots%sum_nroots + nroots
+      p%rec_roots%s(1) = p%rec_roots%s(1) + t
+      p%rec_roots%a(1:2) = p%rec_roots%a(1:2) + [wsum(y, neq), wsum(ydot, neq)]
+      call core_roots(p%id, y, nroots, rval)
+   end subroutine p_roots
+
+   pure function wsum(x, n) result(w)
+   !! Checksum of `x(1:n)`, weighted by the index.
+      real(dp), intent(in) :: x(*)
+      integer, intent(in) :: n
+      real(dp) :: w
+      integer :: i
+      w = 0
+      do i = 1, n
+         w = w + x(i)*(1.0_dp + 0.37_dp*i)
+      end do
+   end function wsum
+
+   impure subroutine p_res(p, neq, t, y, ydot, cj, delta, ierr)
       type(prob_t), intent(inout) :: p
       integer, intent(in) :: neq
-      real(dp), intent(in) :: t, y(*), ydot(*)
+      real(dp), intent(in) :: t, y(*), ydot(*), cj
       real(dp), intent(out) :: delta(*)
       integer, intent(inout) :: ierr
       p%nres = p%nres + 1
+      p%rec_res%ncalls = p%rec_res%ncalls + 1
+      p%rec_res%sum_neq = p%rec_res%sum_neq + neq
+      p%rec_res%s(1:2) = p%rec_res%s(1:2) + [t, cj]
+      p%rec_res%a(1:2) = p%rec_res%a(1:2) + [wsum(y, neq), wsum(ydot, neq)]
       call core_res(p%id, t, y, ydot, delta)
       if (p%res_fail_at > 0) then
          if (p%nres >= p%res_fail_at .and. p%nres < p%res_fail_at + p%res_fail_count) &
@@ -275,14 +317,19 @@ contains
       end if
    end subroutine p_jac
 
-   pure subroutine p_psetup(p, neq, y, cj, ierr)
+   pure subroutine p_psetup(p, neq, t, y, ydot, savr, rwt, h, cj, ierr)
       type(prob_t), intent(inout) :: p
       integer, intent(in) :: neq
-      real(dp), intent(in) :: y(*), cj
+      real(dp), intent(in) :: t, y(*), ydot(*), savr(*), rwt(*), h, cj
       integer, intent(inout) :: ierr
       real(dp) :: a(neq, neq)
       integer :: i
       p%npsetup = p%npsetup + 1
+      p%rec_psetup%ncalls = p%rec_psetup%ncalls + 1
+      p%rec_psetup%sum_neq = p%rec_psetup%sum_neq + neq
+      p%rec_psetup%s = p%rec_psetup%s + [t, h, cj]
+      p%rec_psetup%a(1:4) = p%rec_psetup%a(1:4) + [wsum(y, neq), wsum(ydot, neq), &
+                                                   wsum(savr, neq), wsum(rwt, neq)]
       if (p%psetup_fail_at > 0 .and. p%npsetup >= p%psetup_fail_at) then
          ierr = p%psetup_ierr
          return
@@ -294,12 +341,18 @@ contains
       end do
    end subroutine p_psetup
 
-   pure subroutine p_psolve(p, neq, b, ierr)
+   pure subroutine p_psolve(p, neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr)
       type(prob_t), intent(inout) :: p
       integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(*), ydot(*), savr(*), rwt(*), cj, epslin
       real(dp), intent(inout) :: b(*)
       integer, intent(inout) :: ierr
       p%npsolve = p%npsolve + 1
+      p%rec_psolve%ncalls = p%rec_psolve%ncalls + 1
+      p%rec_psolve%sum_neq = p%rec_psolve%sum_neq + neq
+      p%rec_psolve%s = p%rec_psolve%s + [t, cj, epslin]
+      p%rec_psolve%a = p%rec_psolve%a + [wsum(y, neq), wsum(ydot, neq), &
+                                         wsum(savr, neq), wsum(rwt, neq), wsum(b, neq)]
       if (p%psolve_fail_at > 0 .and. p%npsolve >= p%psolve_fail_at) then
          ierr = p%psolve_ierr
          return
@@ -317,7 +370,7 @@ contains
       type(c_ptr), value :: data
       type(prob_t), pointer :: p
       call c_f_pointer(data, p)
-      call p_res(p, neq, t, y, ydot, delta, ierr)
+      call p_res(p, neq, t, y, ydot, cj, delta, ierr)
    end subroutine f_res
 
    impure subroutine f_jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
@@ -345,7 +398,7 @@ contains
       case (3)
          call p%ip%setup(f_res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)
       case default
-         call p_psetup(p, neq, y, cj, ierr)
+         call p_psetup(p, neq, t, y, ydot, savr, rwt, h, cj, ierr)
       end select
    end subroutine f_psetup
 
@@ -363,7 +416,7 @@ contains
       case (3)
          call p%ip%solve(b, rwt, ierr)
       case default
-         call p_psolve(p, neq, b, ierr)
+         call p_psolve(p, neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr)
       end select
    end subroutine f_psolve
 
@@ -374,7 +427,7 @@ contains
       type(c_ptr), value :: data
       type(prob_t), pointer :: p
       call c_f_pointer(data, p)
-      call core_roots(p%id, y, nroots, rval)
+      call p_roots(p, neq, t, y, ydot, nroots, rval)
    end subroutine f_roots
 
    ! ---- C callbacks
@@ -391,7 +444,7 @@ contains
       integer :: ie
       call c_f_pointer(data, p)
       ie = 0
-      call p_res(p, int(neq), t, y, ydot, delta, ie)
+      call p_res(p, int(neq), t, y, ydot, cj, delta, ie)
       ierr = ie
    end function c_res
 
@@ -421,7 +474,7 @@ contains
       integer :: ie
       call c_f_pointer(data, p)
       ie = 0
-      call p_psetup(p, int(neq), y, cj, ie)
+      call p_psetup(p, int(neq), t, y, ydot, savr, rwt, h, cj, ie)
       ierr = ie
    end function c_psetup
 
@@ -438,7 +491,7 @@ contains
       integer :: ie
       call c_f_pointer(data, p)
       ie = 0
-      call p_psolve(p, int(neq), b, ie)
+      call p_psolve(p, int(neq), t, y, ydot, savr, rwt, cj, epslin, b, ie)
       ierr = ie
    end function c_psolve
 
@@ -451,7 +504,7 @@ contains
       type(c_ptr), value :: data
       type(prob_t), pointer :: p
       call c_f_pointer(data, p)
-      call core_roots(p%id, y, int(nroots), rval)
+      call p_roots(p, int(neq), t, y, ydot, int(nroots), rval)
    end subroutine c_roots
 
    impure subroutine reenter_calls(p)
@@ -558,6 +611,8 @@ program test_capi
       integer :: psolve_fail_at = 0, psolve_ierr = 0
       logical :: reenter = .false.
       integer :: max_calls = 12
+      logical :: neg_bool = .false.
+         !! The C booleans that are true are -1, not the usual other values
    end type case_t
 
    type :: pair_t
@@ -590,6 +645,12 @@ program test_capi
    call test_reentrant()
    call test_strings()
    call test_life_cycle()
+   call test_ntol()
+   call test_messages()
+   call test_untouched_on_illegal_input()
+   call test_restart_counters()
+   call test_reinitialize_roots()
+   call test_reentrant_correct_initial()
 
    if (nfail > 0) then
       print '(a,i0,a)', 'test_capi: ', nfail, ' FAILED'
@@ -747,7 +808,30 @@ contains
       call check(p%pc%njac == p%pf%njac, tag//': calls of jac')
       call check(p%pc%npsetup == p%pf%npsetup, tag//': calls of psetup')
       call check(p%pc%npsolve == p%pf%npsolve, tag//': calls of psolve')
+      ! The arguments of the callbacks
+      call same_rec(p%pc%rec_res, p%pf%rec_res, tag//': arguments of res')
+      call same_rec(p%pc%rec_psetup, p%pf%rec_psetup, tag//': arguments of psetup')
+      call same_rec(p%pc%rec_psolve, p%pf%rec_psolve, tag//': arguments of psolve')
+      call same_rec(p%pc%rec_roots, p%pf%rec_roots, tag//': arguments of roots')
    end subroutine same_state
+
+   impure subroutine same_rec(a, b, msg)
+   !! What a callback received in the C path and in the Fortran path, bit by bit.
+      type(rec_t), intent(in) :: a, b
+      character(len=*), intent(in) :: msg
+
+      call check(a%ncalls == b%ncalls .and. a%sum_neq == b%sum_neq &
+                 .and. a%sum_nroots == b%sum_nroots, msg//' (counts, neq, nroots)')
+      call check(same(a%s, b%s), msg//' (scalars)')
+      call check(same(a%a, b%a), msg//' (arrays)')
+   end subroutine same_rec
+
+   pure integer function bval(c, v)
+   !! The C value of a true boolean: `v`, or -1.
+      type(case_t), intent(in) :: c
+      integer, intent(in) :: v
+      bval = merge(-1, v, c%neg_bool)
+   end function bval
 
    impure subroutine setup_pair(p, name, ok)
    !! Initializes and starts both, and compares the statuses. `ok`: the integration can
@@ -870,21 +954,21 @@ contains
          p%cc%h0 = c%h0
          p%cc%max_order = c%max_order
          p%cc%max_steps = c%max_steps
-         p%cc%nonnegative = merge(7, 0, c%nonneg)
+         p%cc%nonnegative = merge(bval(c, 7), 0, c%nonneg)
          if (allocated(c%constraints)) then
             p%icons(1:n) = c%constraints
             p%cc%constraints = c_loc(p%icons)
          end if
          p%cc%initial_conditions = c%ic
          if (allocated(c%algebraic)) then
-            p%ialg(1:n) = merge(5, 0, c%algebraic)
+            p%ialg(1:n) = merge(bval(c, 5), 0, c%algebraic)
             p%cc%algebraic = c_loc(p%ialg)
          end if
-         p%cc%exclude_algebraic = merge(3, 0, c%excl)
+         p%cc%exclude_algebraic = merge(bval(c, 3), 0, c%excl)
          p%cc%initial_max_iterations = c%mxnit
          p%cc%initial_max_jacobians = c%mxnj
          p%cc%initial_max_h = c%mxnh
-         p%cc%initial_line_search = merge(9, 0, c%line_search)
+         p%cc%initial_line_search = merge(bval(c, 9), 0, c%line_search)
          p%cc%initial_newton_factor = c%epin
          p%cc%initial_step_tolerance = c%stptol
          p%cc%krylov_max_dimension = c%maxl
@@ -923,10 +1007,10 @@ contains
             io%row_norm = .true.
             io%norm_type = 2
             io%scale_columns = .true.
-            p%cc%ilu_reorder = 1
-            p%cc%ilu_row_norm = 2
+            p%cc%ilu_reorder = bval(c, 6)
+            p%cc%ilu_row_norm = bval(c, 2)
             p%cc%ilu_norm_type = 2
-            p%cc%ilu_scale_columns = 4
+            p%cc%ilu_scale_columns = bval(c, 4)
          end if
          if (c%precond == 2) then
             p%cc%preconditioner = DASKR_PRECOND_BANDED
@@ -1160,6 +1244,32 @@ contains
       c%nrmax = 2
       c%epli = 0.1_dp
       call run_case(c, 'heat krylov options')
+      ! Restarts and orthogonalization: small subspaces, so that they are used
+      c%maxl = 2
+      c%kmp = 1
+      c%nrmax = 0
+      c%epli = 0.05_dp
+      call run_case(c, 'heat krylov maxl 2 kmp 1 no restarts')
+      c%nrmax = 1
+      call run_case(c, 'heat krylov maxl 2 kmp 1 one restart')
+      c%nrmax = 8
+      call run_case(c, 'heat krylov maxl 2 kmp 1 eight restarts')
+      c%maxl = 1
+      c%kmp = 1
+      c%max_calls = 60
+      c%nrmax = 0
+      call run_case(c, 'heat krylov maxl 1 no restarts')
+      c%nrmax = 1
+      call run_case(c, 'heat krylov maxl 1 one restart')
+      c%nrmax = 3
+      call run_case(c, 'heat krylov maxl 1 three restarts')
+      c%max_calls = 12
+      c%maxl = 4
+      c%kmp = 2
+      c%nrmax = 3
+      call run_case(c, 'heat krylov maxl 4 kmp 2 three restarts')
+      c%kmp = 4
+      call run_case(c, 'heat krylov maxl 4 kmp 4 three restarts')
       c = new_case(2)
       c%linear = DASKR_KRYLOV
       c%precond = 1
@@ -1173,12 +1283,48 @@ contains
       c%pml = 1
       c%pmu = 1
       call run_case(c, 'heat krylov ilu')
+      c%neg_bool = .true.
+      call run_case(c, 'heat krylov ilu, booleans -1')
+      c%neg_bool = .false.
       c%ilu_method = ILU_METHOD_ILUTP
       call run_case(c, 'heat krylov ilutp')
       c%ilu_flags = .false.
       call run_case(c, 'heat krylov ilutp without flags')
       c%ilu_method = ILU_METHOD_ILUT
       call run_case(c, 'heat krylov ilut without flags')
+
+      ! A start at t0 /= 0
+      c = new_case(1)
+      c%t0 = 1.5_dp
+      c%touts = [2.0_dp, 10.0_dp, 100.0_dp]
+      call run_case(c, 'robertson t0 = 1.5')
+      c%nrt = 2
+      call run_case(c, 'robertson t0 = 1.5, roots')
+      c%nrt = 0
+      c%tstop = 3.0_dp
+      c%step_mode = .true.
+      c%max_calls = 3000
+      c%touts = [2.0_dp, 3.0_dp]
+      call run_case(c, 'robertson t0 = 1.5, tstop, step mode')
+      c = new_case(1)
+      c%t0 = -0.3_dp
+      c%touts = [0.4_dp, 4.0_dp]
+      call run_case(c, 'robertson t0 = -0.3')
+      c = new_case(2)
+      c%t0 = 0.02_dp
+      c%touts = [0.05_dp, 0.3_dp]
+      c%linear = DASKR_KRYLOV
+      c%precond = 1
+      call run_case(c, 'heat krylov user preconditioner, t0 = 0.02')
+      c = new_case(1)
+      c%t0 = 1.5_dp
+      c%touts = [2.0_dp, 10.0_dp]
+      c%y0 = [1.0_dp, 0.0_dp, 0.0_dp]
+      c%yd0 = [0.0_dp, 0.0_dp, 0.0_dp]
+      c%ic = DASKR_IC_ALGEBRAIC
+      c%algebraic = [.false., .false., .true.]
+      c%do_ic = .true.
+      call run_case(c, 'robertson ic algebraic, t0 = 1.5')
 
       ! Roots
       c = new_case(1)
@@ -1216,11 +1362,24 @@ contains
       c%algebraic = [.false., .false., .true.]
       c%do_ic = .true.
       call run_case(c, 'robertson ic algebraic')
+      c%neg_bool = .true.
+      call run_case(c, 'robertson ic algebraic, booleans -1')
+      c%neg_bool = .false.
       c%ic_null_out = .true.
       call run_case(c, 'robertson ic algebraic, NULL outputs')
       c%tstop = 100.0_dp
       c%ic_null_out = .false.
       call run_case(c, 'robertson ic algebraic, tstop')
+      ! tstop limits the first step of the calculation
+      c%h0 = 0.5_dp
+      c%tstop = 0.4_dp
+      c%touts = [0.4_dp]
+      call run_case(c, 'robertson ic algebraic, tstop limits h0')
+      c%tstop = -1
+      call run_case(c, 'robertson ic algebraic, large h0')
+      c%h0 = 0
+      c%touts = [0.4_dp, 4.0_dp, 40.0_dp]
+      c%tstop = 100.0_dp
       c%tstop = -1
       c%mxnit = 8
       c%mxnj = 4
@@ -1237,6 +1396,9 @@ contains
       c%yd0 = [0.0_dp, 0.0_dp, 0.0_dp]
       c%do_ic = .true.
       call run_case(c, 'robertson ic from far away, with line search')
+      c%neg_bool = .true.
+      call run_case(c, 'robertson ic from far away, with line search, booleans -1')
+      c%neg_bool = .false.
       c%line_search = .false.
       call run_case(c, 'robertson ic from far away, without line search')
       c%line_search = .true.
@@ -1250,6 +1412,9 @@ contains
       c%y0 = [1.0_dp, 0.0_dp, 0.0_dp]
       c%yd0 = [-0.04_dp, 0.04_dp, 0.0_dp]
       call run_case(c, 'robertson exclude algebraic')
+      c%neg_bool = .true.
+      call run_case(c, 'robertson exclude algebraic, booleans -1')
+      c%neg_bool = .false.
 
       c = new_case(3)
       c%y0 = [1.2_dp, 2.0_dp]
@@ -1272,6 +1437,18 @@ contains
       c%constraints = [0, 0, 0]
       c%nonneg = .true.
       call run_case(c, 'robertson nonnegative')
+      c%neg_bool = .true.
+      call run_case(c, 'robertson nonnegative, booleans -1')
+      c%neg_bool = .false.
+      ! The initial y violates the constraint only if nonnegative is true
+      c%y0 = [1.0_dp, -1.0e-3_dp, 1.0e-3_dp]
+      c%yd0 = [-0.04_dp, 0.04_dp, 0.0_dp]
+      call run_case(c, 'robertson nonnegative violated at the start')
+      c%neg_bool = .true.
+      call run_case(c, 'robertson nonnegative violated at the start, booleans -1')
+      c%neg_bool = .false.
+      c%nonneg = .false.
+      call run_case(c, 'robertson negative y0, not constrained')
 
       ! set_max_step, set_max_order, h0, hmax, max_order
       c = new_case(1)
@@ -1843,5 +2020,406 @@ contains
       call c_destroy(p2%h)
       deallocate (p1, p2)
    end subroutine test_life_cycle
+
+   ! ---------------------------------------------------------------------------------
+   ! Gaps of the review of the first version
+   ! ---------------------------------------------------------------------------------
+
+   impure subroutine test_ntol()
+   !! `ntol` is 1 or `neq`; any other value is illegal (reason 43), whatever the arrays.
+      type(c_ptr) :: h
+      type(config_c), target :: cc
+      type(callbacks_c), target :: cb
+      type(prob_t), target :: pc
+      real(dp), target :: rtol(30), atol(30)
+      integer :: code, ntol
+
+      rtol = 1.0e-6_dp
+      atol = 1.0e-8_dp
+      pc%id = 2
+      h = c_create()
+      cb%res = c_funloc(c_res)
+      call c_config_defaults(c_loc(cc))
+      cc%rtol = c_loc(rtol)
+      cc%atol = c_loc(atol)
+      do ntol = -1, 12
+         cc%ntol = ntol
+         code = c_initialize(h, 10, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+         if (ntol == 1 .or. ntol == 10) then
+            call expect(h, code, 0, 0, 'success', 'ntol legal')
+         else
+            call expect(h, code, DASKR_ILLEGAL_INPUT, 43, 'illegal input', 'ntol illegal')
+         end if
+      end do
+      ! The same for the other sizes of the problem
+      pc%id = 1
+      do ntol = 0, 5
+         cc%ntol = ntol
+         code = c_initialize(h, 3, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+         if (ntol == 1 .or. ntol == 3) then
+            call expect(h, code, 0, 0, 'success', 'ntol legal, neq = 3')
+         else
+            call expect(h, code, DASKR_ILLEGAL_INPUT, 43, '', 'ntol illegal, neq = 3')
+         end if
+      end do
+      call c_destroy(h)
+   end subroutine test_ntol
+
+   impure subroutine expect_message(h, want, msg)
+   !! The whole text of the message of the handle.
+      type(c_ptr), intent(in) :: h
+      character(len=*), intent(in) :: want, msg
+      call check(cstr(c_message(h)) == want, &
+                 msg//': message "'//cstr(c_message(h))//'", expected "'//want//'"')
+   end subroutine expect_message
+
+   impure subroutine test_messages()
+   !! The reasons 50 to 53 and the whole text of their messages, which begins with
+   !! `illegal input: `.
+      type(c_ptr) :: h
+      type(config_c), target :: cc
+      type(callbacks_c), target :: cb
+      type(prob_t), target :: pc
+      type(statistics_c), target :: st
+      real(dp), target :: rtol(1), atol(1), y(3), ydot(3), t, tol(3)
+      integer :: code
+      character(len=*), parameter :: pre = 'illegal input: '
+
+      rtol = 1.0e-6_dp
+      atol = 1.0e-8_dp
+      pc%id = 1
+      h = c_create()
+      cb%res = c_funloc(c_res)
+      call c_config_defaults(c_loc(cc))
+      cc%ntol = 1
+      cc%rtol = c_loc(rtol)
+      cc%atol = c_loc(atol)
+
+      ! initialize
+      code = c_initialize(h, 3, 0, c_null_ptr, c_null_ptr, c_loc(cc))
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 51, '', 'initialize: cb')
+      call expect_message(h, pre//'the argument cb is NULL', 'initialize: cb')
+      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_null_ptr)
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 51, '', 'initialize: config')
+      call expect_message(h, pre//'the argument config is NULL', 'initialize: config')
+      cc%rtol = c_null_ptr
+      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_loc(cc))
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 51, '', 'initialize: rtol')
+      call expect_message(h, pre//'config->rtol is NULL', 'initialize: rtol')
+      cc%rtol = c_loc(rtol)
+      cc%atol = c_null_ptr
+      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_loc(cc))
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 51, '', 'initialize: atol')
+      call expect_message(h, pre//'config->atol is NULL', 'initialize: atol')
+      cc%atol = c_loc(atol)
+      cc%linear_solver = DASKR_KRYLOV
+      cc%preconditioner = DASKR_PRECOND_BANDED
+      cc%precond_ml = -1
+      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_loc(cc))
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, '', 'initialize: precond_ml')
+      call expect_message(h, pre//'illegal precond_ml', 'initialize: precond_ml')
+      cc%precond_ml = 1
+      cc%precond_mu = 7
+      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_loc(cc))
+      call expect_message(h, pre//'illegal precond_mu', 'initialize: precond_mu')
+      cc%preconditioner = DASKR_PRECOND_USER
+      cc%linear_solver = DASKR_DENSE
+      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_loc(cc))
+      call expect(h, code, 0, 0, 'success', 'initialize')
+
+      ! start, solve, step, getters
+      code = c_start(h, 0.0_dp, c_null_ptr, c_loc(ydot))
+      call expect_message(h, pre//'the argument y0 is NULL', 'start: y0')
+      code = c_start(h, 0.0_dp, c_loc(y), c_null_ptr)
+      call expect_message(h, pre//'the argument ydot0 is NULL', 'start: ydot0')
+      y = [1.0_dp, 0.0_dp, 0.0_dp]
+      ydot = [-0.04_dp, 0.04_dp, 0.0_dp]
+      code = c_start(h, 0.0_dp, c_loc(y), c_loc(ydot))
+      call expect(h, code, 0, 0, 'success', 'start')
+      code = c_solve(h, 0.4_dp, c_null_ptr, c_null_ptr, c_loc(y), c_loc(ydot), c_null_ptr)
+      call expect_message(h, pre//'the argument t is NULL', 'solve: t')
+      code = c_solve(h, 0.4_dp, c_null_ptr, c_loc(t), c_null_ptr, c_loc(ydot), c_null_ptr)
+      call expect_message(h, pre//'the argument y is NULL', 'solve: y')
+      code = c_solve(h, 0.4_dp, c_null_ptr, c_loc(t), c_loc(y), c_null_ptr, c_null_ptr)
+      call expect_message(h, pre//'the argument ydot is NULL', 'solve: ydot')
+      code = c_step(h, 0.4_dp, c_null_ptr, c_null_ptr, c_loc(y), c_loc(ydot), c_null_ptr)
+      call expect_message(h, pre//'the argument t is NULL', 'step: t')
+      code = c_step(h, 0.4_dp, c_null_ptr, c_loc(t), c_null_ptr, c_loc(ydot), c_null_ptr)
+      call expect_message(h, pre//'the argument y is NULL', 'step: y')
+      code = c_step(h, 0.4_dp, c_null_ptr, c_loc(t), c_loc(y), c_null_ptr, c_null_ptr)
+      call expect_message(h, pre//'the argument ydot is NULL', 'step: ydot')
+      code = c_get_statistics(h, c_null_ptr)
+      call expect_message(h, pre//'the argument stats is NULL', 'get_statistics')
+      code = c_get_tolerances(h, c_null_ptr, c_loc(tol))
+      call expect_message(h, pre//'the argument rtol is NULL', 'get_tolerances: rtol')
+      code = c_get_tolerances(h, c_loc(tol), c_null_ptr)
+      call expect_message(h, pre//'the argument atol is NULL', 'get_tolerances: atol')
+      code = c_get_statistics(h, c_loc(st))
+
+      ! Not initialized (reason 40) and not started (41): texts of the Fortran API
+      call c_destroy(h)
+      h = c_create()
+      code = c_solve(h, 0.4_dp, c_null_ptr, c_loc(t), c_loc(y), c_loc(ydot), c_null_ptr)
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 40, 'not initialized', 'solve')
+      call c_destroy(h)
+
+      ! The reentrant text, from a call in a callback
+      pc%reenter = .true.
+      pc%handle = c_create()
+      h = pc%handle
+      cb%jac = c_funloc(c_jac)
+      code = c_initialize(h, 3, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      y = [1.0_dp, 0.0_dp, 0.0_dp]
+      ydot = [-0.04_dp, 0.04_dp, 0.0_dp]
+      code = c_start(h, 0.0_dp, c_loc(y), c_loc(ydot))
+      code = c_solve(h, 0.4_dp, c_null_ptr, c_loc(t), c_loc(y), c_loc(ydot), c_null_ptr)
+      call check(pc%re_done, 'reentrant text: the calls were made')
+      call check(pc%re_message == pre//'a callback called a function of the C API on ' &
+                 //'its own handle', 'reentrant: whole message')
+      call c_destroy(h)
+   end subroutine test_messages
+
+   impure subroutine test_untouched_on_illegal_input()
+   !! After DASKR_ILLEGAL_INPUT of `solve` or `step`, `t`, `y`, `ydot` and `roots` are
+   !! left untouched.
+      type(c_ptr) :: h
+      type(config_c), target :: cc
+      type(callbacks_c), target :: cb
+      type(prob_t), target :: pc
+      real(dp), target :: rtol(1), atol(1), y(3), ydot(3), t, tst
+      integer(c_int), target :: roots(2)
+      integer :: code, k
+      logical :: step
+      character(len=:), allocatable :: tag
+
+      rtol = 1.0e-6_dp
+      atol = 1.0e-8_dp
+      pc%id = 1
+      h = c_create()
+      cb%res = c_funloc(c_res)
+      cb%roots = c_funloc(c_roots)
+      call c_config_defaults(c_loc(cc))
+      cc%ntol = 1
+      cc%rtol = c_loc(rtol)
+      cc%atol = c_loc(atol)
+      code = c_initialize(h, 3, 2, c_loc(cb), c_loc(pc), c_loc(cc))
+      call expect(h, code, 0, 0, 'success', 'untouched: initialize')
+      do k = 1, 4
+         step = k > 2
+         tag = merge('step ', 'solve', step)
+         y = [1.0_dp, 0.0_dp, 0.0_dp]
+         ydot = [-0.04_dp, 0.04_dp, 0.0_dp]
+         code = c_start(h, 0.0_dp, c_loc(y), c_loc(ydot))
+         if (mod(k, 2) == 0) then
+            ! Illegal after some steps: tstop behind tout
+            code = c_solve(h, 0.4_dp, c_null_ptr, c_loc(t), c_loc(y), c_loc(ydot), &
+                           c_loc(roots))
+            tst = 0.1_dp
+         else
+            ! Illegal on the first call: tout = t
+            tst = 5.0_dp
+         end if
+         t = -7
+         y = -7
+         ydot = -7
+         roots = -9
+         if (mod(k, 2) == 0) then
+            if (step) then
+               code = c_step(h, 0.8_dp, c_loc(tst), c_loc(t), c_loc(y), c_loc(ydot), &
+                             c_loc(roots))
+            else
+               code = c_solve(h, 0.8_dp, c_loc(tst), c_loc(t), c_loc(y), c_loc(ydot), &
+                              c_loc(roots))
+            end if
+            call expect(h, code, DASKR_ILLEGAL_INPUT, 9, '', tag//': tstop behind tout')
+         else
+            if (step) then
+               code = c_step(h, 0.0_dp, c_null_ptr, c_loc(t), c_loc(y), c_loc(ydot), &
+                             c_loc(roots))
+            else
+               code = c_solve(h, 0.0_dp, c_null_ptr, c_loc(t), c_loc(y), c_loc(ydot), &
+                              c_loc(roots))
+            end if
+            call expect(h, code, DASKR_ILLEGAL_INPUT, 19, '', tag//': tout = t')
+         end if
+         call check(t == -7 .and. all(y == -7) .and. all(ydot == -7), &
+                    tag//': t, y, ydot untouched')
+         call check(all(roots == -9), tag//': roots untouched')
+      end do
+      call c_destroy(h)
+   end subroutine test_untouched_on_illegal_input
+
+   impure subroutine heat_integrate(h, st)
+   !! Starts the heat problem and integrates to 0.2; the statistics are in `st`.
+      type(c_ptr), intent(in) :: h
+      type(statistics_c), target, intent(out) :: st
+      real(dp), target :: y(10), ydot(10), delta(10), t
+      integer :: i, code
+
+      y = [(sin(3.14159265_dp*real(i, dp)/11.0_dp), i=1, 10)]
+      ydot = 0
+      call core_res(2, 0.0_dp, y, ydot, delta)
+      ydot = -delta
+      code = c_start(h, 0.0_dp, c_loc(y), c_loc(ydot))
+      call check(code == 0, 'heat_integrate: start')
+      code = c_solve(h, 0.05_dp, c_null_ptr, c_loc(t), c_loc(y), c_loc(ydot), c_null_ptr)
+      call check(code == DASKR_TOUT_REACHED, 'heat_integrate: solve 1')
+      code = c_solve(h, 0.2_dp, c_null_ptr, c_loc(t), c_loc(y), c_loc(ydot), c_null_ptr)
+      call check(code == DASKR_TOUT_REACHED, 'heat_integrate: solve 2')
+      code = c_get_statistics(h, c_loc(st))
+      call check(code == 0, 'heat_integrate: get_statistics')
+   end subroutine heat_integrate
+
+   impure subroutine test_restart_counters()
+   !! `daskr_start` resets the counter of the calls of `res` of the built-in
+   !! preconditioners: after a second start, `nre_precond` counts only since the second
+   !! start, as in a new handle.
+      type(c_ptr) :: ha, hb
+      type(config_c), target :: cc
+      type(callbacks_c), target :: cb
+      type(prob_t), target :: pa, pb
+      type(statistics_c), target :: s1, s2, sb
+      real(dp), target :: rtol(1), atol(1)
+      integer :: code, kind
+      character(len=:), allocatable :: tag
+
+      rtol = 1.0e-6_dp
+      atol = 1.0e-8_dp
+      pa%id = 2
+      pb%id = 2
+      cb%res = c_funloc(c_res)
+      do kind = DASKR_PRECOND_BANDED, DASKR_PRECOND_ILU
+         tag = merge('banded', 'ilu   ', kind == DASKR_PRECOND_BANDED)
+         call c_config_defaults(c_loc(cc))
+         cc%ntol = 1
+         cc%rtol = c_loc(rtol)
+         cc%atol = c_loc(atol)
+         cc%linear_solver = DASKR_KRYLOV
+         cc%preconditioner = kind
+         cc%precond_ml = 1
+         cc%precond_mu = 1
+         cc%ilu_lenpfac = 4
+         cc%ilu_lenplufac = 4
+         cc%ilu_lfil = 3
+         cc%ilu_tolilut = 1.0e-3_dp
+         ha = c_create()
+         hb = c_create()
+         code = c_initialize(ha, 10, 0, c_loc(cb), c_loc(pa), c_loc(cc))
+         call check(code == 0, trim(tag)//': initialize a')
+         code = c_initialize(hb, 10, 0, c_loc(cb), c_loc(pb), c_loc(cc))
+         call check(code == 0, trim(tag)//': initialize b')
+         call heat_integrate(ha, s1)
+         call heat_integrate(ha, s2)
+         call heat_integrate(hb, sb)
+         call check(s1%nre_precond > 0, trim(tag)//': nre_precond > 0')
+         call check(s2%nre_precond == sb%nre_precond, &
+                    trim(tag)//': nre_precond after a second start, as a new handle')
+         call check(s2%nre_precond == s1%nre_precond, &
+                    trim(tag)//': nre_precond of the same integration')
+         call check(s2%nst == sb%nst .and. s2%nre == sb%nre .and. s2%nje == sb%nje, &
+                    trim(tag)//': the counters of the integration are reset')
+         ! The call counters of the problem confirm that the integration was repeated
+         call check(pa%nres == 2*pb%nres, trim(tag)//': calls of res')
+         call c_destroy(ha)
+         call c_destroy(hb)
+      end do
+   end subroutine test_restart_counters
+
+   impure subroutine test_reinitialize_roots()
+   !! A new initialization with another number of root functions (2, 1, 0, 2): the
+   !! `roots` array has exactly `nroots` elements written, the others are untouched.
+      type(c_ptr) :: h
+      type(config_c), target :: cc
+      type(callbacks_c), target :: cb
+      type(prob_t), target :: pc
+      real(dp), target :: rtol(1), atol(1), y(3), ydot(3), t
+      integer(c_int), target :: roots(3)
+      integer :: code, k, nrt
+      integer, parameter :: seq(5) = [2, 1, 0, 2, 1]
+
+      rtol = 1.0e-6_dp
+      atol = 1.0e-8_dp
+      pc%id = 1
+      h = c_create()
+      cb%res = c_funloc(c_res)
+      call c_config_defaults(c_loc(cc))
+      cc%ntol = 1
+      cc%rtol = c_loc(rtol)
+      cc%atol = c_loc(atol)
+      do k = 1, size(seq)
+         nrt = seq(k)
+         cb%roots = merge(c_funloc(c_roots), c_null_funptr, nrt > 0)
+         code = c_initialize(h, 3, nrt, c_loc(cb), c_loc(pc), c_loc(cc))
+         call expect(h, code, 0, 0, 'success', 'reinitialize roots: initialize')
+         y = [1.0_dp, 0.0_dp, 0.0_dp]
+         ydot = [-0.04_dp, 0.04_dp, 0.0_dp]
+         code = c_start(h, 0.0_dp, c_loc(y), c_loc(ydot))
+         roots = -9
+         ! y3 = 1e-3 is crossed at t = 0.026, going up; y1 = 0.98 at t = 0.554, going down
+         code = c_solve(h, 40.0_dp, c_null_ptr, c_loc(t), c_loc(y), c_loc(ydot), &
+                        c_loc(roots))
+         if (nrt == 0) then
+            call check(code == DASKR_TOUT_REACHED, 'reinitialize roots: no roots, code')
+            call check(all(roots == -9), 'reinitialize roots: nroots = 0, untouched')
+            cycle
+         end if
+         call check(code == DASKR_ROOT_FOUND, 'reinitialize roots: root found')
+         if (nrt == 2) then
+            call check(roots(1) == 0 .and. roots(2) == 1, &
+                       'reinitialize roots: roots of two functions')
+            call check(abs(t - 0.026_dp) < 1.0e-3_dp, 'reinitialize roots: t, two')
+         else
+            call check(roots(1) == -1, 'reinitialize roots: the root of one function')
+            call check(abs(t - 0.554_dp) < 1.0e-3_dp, 'reinitialize roots: t, one')
+         end if
+         call check(all(roots(nrt + 1:3) == -9), &
+                    'reinitialize roots: elements beyond nroots untouched')
+         ! A call without the roots array
+         code = c_solve(h, 40.0_dp, c_null_ptr, c_loc(t), c_loc(y), c_loc(ydot), &
+                        c_null_ptr)
+         call check(code == DASKR_ROOT_FOUND .or. code == DASKR_TOUT_REACHED, &
+                    'reinitialize roots: roots NULL')
+      end do
+      call c_destroy(h)
+   end subroutine test_reinitialize_roots
+
+   impure subroutine test_reentrant_correct_initial()
+   !! `correct_initial` is a running call too: a callback that calls the C API on the
+   !! handle is refused (reason 52), and the result is that of the Fortran API.
+      type(case_t) :: c
+      type(pair_t), pointer :: p
+      logical :: ok
+      integer :: k
+
+      allocate (p)
+      c = new_case(1)
+      c%y0 = [1.0_dp, 0.0_dp, 0.0_dp]
+      c%yd0 = [0.0_dp, 0.0_dp, 0.0_dp]
+      c%ic = DASKR_IC_ALGEBRAIC
+      c%algebraic = [.false., .false., .true.]
+      c%reenter = .true.
+      p%c = c
+      call setup_pair(p, 'reentrant correct_initial', ok)
+      call check(ok, 'reentrant correct_initial: setup')
+      block
+         type(daskr_status) :: fst
+         integer :: cst
+         fst = p%fs%correct_initial(0.4_dp, p%yf(1:3), p%ydf(1:3))
+         cst = c_correct_initial(p%h, 0.4_dp, c_null_ptr, c_loc(p%yc), c_loc(p%ydc))
+         call check(p%pc%re_done, 'reentrant correct_initial: the calls were made')
+         do k = 1, 9
+            call check(p%pc%re_codes(k) == DASKR_ILLEGAL_INPUT, &
+                       'reentrant correct_initial: code')
+            call check(p%pc%re_details(k) == 52, 'reentrant correct_initial: detail')
+         end do
+         call check(p%pc%re_detail_after == 52, 'reentrant correct_initial: detail 2')
+         call same_state(p, 'reentrant correct_initial', cst, fst, .false.)
+         call check(cst == DASKR_INITIAL_CONDITIONS, 'reentrant correct_initial: code')
+      end block
+      call check(c_set_max_step(p%h, 0.0_dp) == 0, &
+                 'reentrant correct_initial: the handle was not destroyed')
+      call c_destroy(p%h)
+      deallocate (p)
+   end subroutine test_reentrant_correct_initial
 
 end program test_capi

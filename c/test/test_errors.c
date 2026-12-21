@@ -1,6 +1,13 @@
 /* Errors of the C API: NULL handle and pointers, illegal options, calls in the wrong order,
    the texts and the codes. */
 
+#if defined(__linux__)
+#define _DEFAULT_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#include <sys/mman.h>
+#define HAVE_GUARD_PAGE 1
+#endif
+
 #include "check.h"
 
 static daskr_solver *g_handle;
@@ -25,6 +32,45 @@ static int reentrant_res(int neq, double t, const double *y, const double *ydot,
     }
     return robertson_res(neq, t, y, ydot, cj, delta, data);
 }
+
+#ifdef HAVE_GUARD_PAGE
+/* `ntol` must be 1 or `neq`, and it is checked before the arrays are read: tolerance
+   arrays of one element, at the end of a page that is followed by a page without access, so that
+   a read of more than one element is a crash, with or without valgrind. */
+static void check_ntol_before_reading(void)
+{
+    long page = 4096;
+    char *mem = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
+                     -1, 0);
+    daskr_solver *s = daskr_create();
+    daskr_config config;
+    daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
+    double *rtol, *atol;
+    int ntol;
+
+    CHECK(mem != MAP_FAILED && s != NULL);
+    if (mem == MAP_FAILED) return;
+    CHECK(mprotect(mem + page, (size_t)page, PROT_NONE) == 0);
+    rtol = (double *)(mem + page) - 1;
+    atol = (double *)(mem + page) - 2;
+    *rtol = 1.0e-6;
+    *atol = 1.0e-9;
+    daskr_config_defaults(&config);
+    config.rtol = rtol;
+    config.atol = atol;
+    for (ntol = -3; ntol <= 40; ntol++) {
+        if (ntol == 1 || ntol == 3) continue; /* legal: neq = 3 */
+        config.ntol = ntol;
+        CHECK_STATUS(s, DASKR_ILLEGAL_INPUT,
+                     daskr_initialize(s, 3, 0, &cb, NULL, &config), DASKR_ILLEGAL_SIZE,
+                     "illegal input");
+    }
+    config.ntol = 1;
+    CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
+    daskr_destroy(s);
+    munmap(mem, 2 * (size_t)page);
+}
+#endif
 
 int main(void)
 {
@@ -209,6 +255,10 @@ int main(void)
     CHECK(strcmp(daskr_message(s), "tout was reached") == 0);
     CHECK(daskr_set_max_step(s, 1.0) == DASKR_SUCCESS);
     daskr_destroy(s);
+
+#ifdef HAVE_GUARD_PAGE
+    check_ntol_before_reading();
+#endif
 
     if (nfail != 0) {
         printf("test_errors: %d FAILED\n", nfail);

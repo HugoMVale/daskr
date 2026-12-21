@@ -77,6 +77,25 @@ foreach t : c_tests
   endif
 endforeach
 
+# Layout of the structures of the header against that of the `bind(C)` types of
+# `daskr_capi` (C test that calls a Fortran helper)
+exe = executable(
+  'test-c-layout',
+  sources: files('../c/test/test_layout.c', 'capi_layout.f90'),
+  c_args: ['-std=c99', '-Wall', '-Wextra', '-pedantic'],
+  include_directories: c_inc,
+  link_language: 'fortran',
+  kwargs: fortran_link,
+)
+if use_valgrind
+  test(
+    'c_layout', valgrind, args: valgrind_args + [exe], suite: 'unit', timeout: 120,
+    workdir: meson.project_source_root(),
+  )
+else
+  test('c_layout', exe, suite: 'unit', workdir: meson.project_source_root())
+endif
+
 # Concurrent use of independent handles
 threads_dep = dependency('threads', required: false)
 if threads_dep.found() and cc.has_header('pthread.h')
@@ -104,6 +123,15 @@ python = find_program('python3', 'python', required: false)
 nm = find_program('nm', required: false)
 objdump = find_program('objdump', 'x86_64-w64-mingw32-objdump', required: false)
 export_tool = os == 'windows' ? objdump : nm
+# The export files, as text: no library is needed, so this runs in every build
+if python.found()
+  test(
+    'export_lists',
+    python,
+    args: [files('../export/check_exports.py'), '--lists'],
+    suite: 'unit',
+  )
+endif
 if get_option('build_shared') and python.found() and export_tool.found() and os in ['linux', 'darwin', 'windows']
   test(
     'exports',
