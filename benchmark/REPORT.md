@@ -120,15 +120,3 @@ Problems: linear (closed form), Robertson, Akzo Nobel, transistor amplifier, pen
    do not act during the integration.
 
 6. IDA-only: pendulum_i1 at rtol 1e-2 fails with IDA (convergence), not with DASKR.
-
-## Defects found
-
-No defect in the library. The benchmark found and fixed defects in its own code (backend
-mappings, error measures). Suggestions for the library:
-
-- done: the documentation of `constraints`, `nonnegative`, `DASKR_IC_Y`,
-  `exclude_algebraic` and `krylov_tolerance` (Fortran `daskr_config` and C header) now
-  states limitations 1, 4, 5 and the advice of result 3;
-- in release builds, gfortran warns that `rho`, `snormw`, `terkm1`, `est`, `knew`,
-  `erkm1` "may be used uninitialized" in `src/`: worth checking that each is set on
-  every path.
