@@ -31,6 +31,8 @@ module daskr_driver
       rwloc_stol, rwloc_t0, rwloc_tlast, rwloc_tn, rwloc_tstop
    use daskr_norms, only: dcnst0, ddawts, ddwnrm, dinvwt
    use daskr_bdf, only: ddatrp, ddstp
+   use daskr_linear_solver, only: linear_solver, direct_solver
+   use daskr_krylov, only: krylov_solver
    use daskr_nonlinear, only: dnedd, dnedk
    use daskr_initial, only: ddasic, ddasid, ddasik
    use daskr_roots, only: drchek
@@ -1110,7 +1112,54 @@ contains
 
       type(legacy_problem) :: problem
       type(solver_statistics) :: stats
+      type(direct_solver) :: direct
+      type(krylov_solver) :: krylov
       integer :: ierr
+
+      ! The problem with the callbacks of DASKR, and the counters
+      call init_problem(problem, neq, nrt, res, psol, rt, jac, info(12), rpar, ipar, &
+                        rwork, iwork, map)
+      call load_statistics(iwork, stats)
+
+      ! The linear solver: the matrix and the pivots of a direct method are kept in
+      ! `rwork` and `iwork` between the calls; the arrays of a Krylov method are only
+      ! work arrays. Not used yet: the Newton iterations still work on `rwork` and
+      ! `iwork`, so the solver is not copied back.
+      if (info(12) == 0) then
+         call load_direct_solver(neq, rwork, iwork, map, direct)
+         call run_steps(problem, stats, direct, neq, nrt, t, tout, y, yprime, info, &
+                        rtol, atol, idid, rwork, iwork, jroot, map, ierr)
+      else
+         call krylov%init(neq, iwork(iwloc_maxl), iwork(iwloc_kmp), iwork(iwloc_nrmax), &
+                          info(15) == 1)
+         call run_steps(problem, stats, krylov, neq, nrt, t, tout, y, yprime, info, &
+                        rtol, atol, idid, rwork, iwork, jroot, map, ierr)
+      end if
+      call store_statistics(stats, iwork)
+      if (ierr /= 0) call reject_input(ierr, liw, info, idid, iwork)
+
+   end subroutine run_call
+
+   subroutine run_steps(problem, stats, solver, neq, nrt, t, tout, y, yprime, info, &
+                        rtol, atol, idid, rwork, iwork, jroot, map, ierr)
+   !! Prepares the integration (first call or continuation) and integrates. `ierr /= 0`
+   !! if the input is illegal.
+      class(dae_problem), intent(inout) :: problem
+      type(solver_statistics), intent(inout) :: stats
+      class(linear_solver), intent(inout) :: solver
+      integer, intent(in) :: neq, nrt
+      real(dp), intent(inout) :: t
+      real(dp), intent(in) :: tout
+      real(dp), intent(inout) :: y(*), yprime(*)
+      integer, intent(inout) :: info(20)
+      real(dp), intent(inout) :: rtol(*), atol(*)
+      integer, intent(inout) :: idid
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      integer, intent(inout) :: jroot(*)
+      type(workspace_map), intent(in) :: map
+      integer, intent(out) :: ierr
+
       logical :: finished
       real(dp) :: h, tn, tstop
 
@@ -1118,37 +1167,22 @@ contains
       h = zero
       tn = zero
 
-      ! The problem with the callbacks of DASKR, and the counters
-      call init_problem(problem, neq, nrt, res, psol, rt, jac, info(12), rpar, ipar, &
-                        rwork, iwork, map)
-      call load_statistics(iwork, stats)
-
       ! Prepare the integration. If this is enough to return, `finished` is set.
       if (info(1) == 0) then
-         call start_first_call(problem, stats, neq, nrt, t, tout, y, yprime, info, &
-                               rtol, atol, idid, rwork, iwork, jroot, map, &
+         call start_first_call(problem, stats, solver, neq, nrt, t, tout, y, yprime, &
+                               info, rtol, atol, idid, rwork, iwork, jroot, map, &
                                tn, h, tstop, ierr, finished)
       else
          call start_continuation(problem, stats, neq, nrt, t, tout, y, yprime, info, &
                                  idid, rwork, iwork, jroot, map, tn, h, tstop, ierr, &
                                  finished)
       end if
-      if (ierr /= 0) then
-         call store_statistics(stats, iwork)
-         call reject_input(ierr, liw, info, idid, iwork)
-         return
-      end if
-      if (finished) then
-         call store_statistics(stats, iwork)
-         return
-      end if
+      if (ierr /= 0 .or. finished) return
 
-      call integrate(problem, stats, neq, nrt, t, tout, y, yprime, info, rtol, atol, &
-                     idid, rwork, iwork, jroot, map, tn, h, tstop)
-      call store_statistics(stats, iwork)
+      call integrate(problem, stats, solver, neq, nrt, t, tout, y, yprime, info, rtol, &
+                     atol, idid, rwork, iwork, jroot, map, tn, h, tstop)
 
-
-   end subroutine run_call
+   end subroutine run_steps
 
    !--------------------------------------------------------------------------------------
    ! Checks of the input
@@ -1573,6 +1607,26 @@ contains
       iwork(iwloc_nrtfn) = stats%nrte
    end subroutine store_statistics
 
+   subroutine load_direct_solver(neq, rwork, iwork, map, direct)
+   !! Sets up the direct solver with the method of `iwork(mtype)`, and copies the
+   !! iteration matrix and the pivots from `rwork` and `iwork`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: rwork(*)
+      integer, intent(in) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+      type(direct_solver), intent(inout) :: direct
+
+      integer :: lenpd, lipvt, mtype
+
+      mtype = iwork(iwloc_mtype)
+      call direct%init(neq, mtype >= 4, mtype == 1 .or. mtype == 4, iwork(iwloc_ml), &
+                       iwork(iwloc_mu))
+      lenpd = size(direct%matrix)
+      lipvt = iwork(iwloc_liwp)
+      direct%matrix = rwork(map%lwm:map%lwm + lenpd - 1)
+      direct%pivots = iwork(lipvt:lipvt + neq - 1)
+   end subroutine load_direct_solver
+
    !--------------------------------------------------------------------------------------
    ! Layout of the work arrays
    !--------------------------------------------------------------------------------------
@@ -1612,8 +1666,8 @@ contains
    ! Start of the integration
    !--------------------------------------------------------------------------------------
 
-   subroutine start_first_call(problem, stats, neq, nrt, t, tout, y, yprime, info, &
-                               rtol, atol, idid, rwork, iwork, jroot, map, &
+   subroutine start_first_call(problem, stats, solver, neq, nrt, t, tout, y, yprime, &
+                               info, rtol, atol, idid, rwork, iwork, jroot, map, &
                                tn, h, tstop, ierr, finished)
    !! First call: sets the initial step size, the error weights and `phi`, and computes
    !! the unknown initial components of `y` and `yprime`, if requested. If it is enough
@@ -1621,6 +1675,7 @@ contains
    !! sets `finished`.
       class(dae_problem), intent(inout) :: problem
       type(solver_statistics), intent(inout) :: stats
+      class(linear_solver), intent(inout) :: solver
       integer, intent(in) :: neq, nrt
       real(dp), intent(inout) :: t
       real(dp), intent(in) :: tout
@@ -1688,9 +1743,9 @@ contains
 
       if (info(11) /= 0) then
 
-         call compute_initial_conditions(problem, stats, neq, tdist, tn, y, yprime, &
-                                         info, rtol, atol, idid, rwork, iwork, map, &
-                                         h0, ierr)
+         call compute_initial_conditions(problem, stats, solver, neq, tdist, tn, y, &
+                                         yprime, info, rtol, atol, idid, rwork, iwork, &
+                                         map, h0, ierr)
          if (ierr /= 0) return
          if (idid < 0) then
             ! `h` is still zero, as in the original.
@@ -1869,15 +1924,16 @@ contains
       end if
    end subroutine set_weights
 
-   subroutine compute_initial_conditions(problem, stats, neq, tdist, tn, y, yprime, &
-                                         info, rtol, atol, idid, rwork, iwork, map, &
-                                         h0, ierr)
+   subroutine compute_initial_conditions(problem, stats, solver, neq, tdist, tn, y, &
+                                         yprime, info, rtol, atol, idid, rwork, iwork, &
+                                         map, h0, ierr)
    !! Computes the unknown components of the initial `y` and `yprime` with `ddasic`,
    !! depending on `info(11)`. The first time, the weights are those of the given `y`;
    !! then they are updated with the computed `y`, and `ddasic` is called again.
    !! `idid < 0` if `ddasic` fails; `ierr /= 0` if an error weight is not positive.
       class(dae_problem), intent(inout) :: problem
       type(solver_statistics), intent(inout) :: stats
+      class(linear_solver), intent(inout) :: solver
       integer, intent(in) :: neq
       real(dp), intent(in) :: tdist
       real(dp), intent(inout) :: tn, y(*), yprime(*)
@@ -1900,8 +1956,8 @@ contains
       tscale = zero
       if (map%iindex == 0) tscale = tdist
       do
-         call call_ddasic(problem, stats, neq, tn, y, yprime, info, h0, tscale, nwt, &
-                          idid, rwork, iwork, map, epconi)
+         call call_ddasic(problem, stats, solver, neq, tn, y, yprime, info, h0, tscale, &
+                          nwt, idid, rwork, iwork, map, epconi)
          if (idid < 0) return
 
          ! `ddasic` was successful. If this was the first call, update the `wt` array
@@ -1916,12 +1972,13 @@ contains
       end do
    end subroutine compute_initial_conditions
 
-   subroutine call_ddasic(problem, stats, neq, tn, y, yprime, info, h0, tscale, nwt, &
-                          idid, rwork, iwork, map, epconi)
+   subroutine call_ddasic(problem, stats, solver, neq, tn, y, yprime, info, h0, tscale, &
+                          nwt, idid, rwork, iwork, map, epconi)
    !! Calls `ddasic` with the nonlinear solver that `info(12)` selects (direct or
    !! Krylov). The location of the work arrays `yic`, `ypic`, `pwk` also differs.
       class(dae_problem), intent(inout) :: problem
       type(solver_statistics), intent(inout) :: stats
+      class(linear_solver), intent(inout) :: solver
       integer, intent(in) :: neq, info(20), nwt
       real(dp), intent(inout) :: tn, y(*), yprime(*), h0
       real(dp), intent(in) :: tscale, epconi
@@ -1937,7 +1994,7 @@ contains
          lypic = lyic + neq
          lpwk = lypic
          call ddasic(tn, y, yprime, neq, info(11), iwork(map%lid), &
-                     problem, stats, h0, tscale, rwork(map%lwt), nwt, idid, &
+                     problem, stats, solver, h0, tscale, rwork(map%lwt), nwt, idid, &
                      rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
                      rwork(map%le), &
                      rwork(lyic), rwork(lypic), rwork(lpwk), rwork(map%lwm), iwork, &
@@ -1949,7 +2006,7 @@ contains
          lypic = lyic + neq
          lpwk = lypic + neq
          call ddasic(tn, y, yprime, neq, info(11), iwork(map%lid), &
-                     problem, stats, h0, tscale, rwork(map%lwt), nwt, idid, &
+                     problem, stats, solver, h0, tscale, rwork(map%lwt), nwt, idid, &
                      rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
                      rwork(map%le), &
                      rwork(lyic), rwork(lypic), rwork(lpwk), rwork(map%lwm), iwork, &
@@ -2027,14 +2084,15 @@ contains
    ! Integration steps
    !--------------------------------------------------------------------------------------
 
-   subroutine integrate(problem, stats, neq, nrt, t, tout, y, yprime, info, rtol, &
-                        atol, idid, rwork, iwork, jroot, map, tn, h, tstop)
+   subroutine integrate(problem, stats, solver, neq, nrt, t, tout, y, yprime, info, &
+                        rtol, atol, idid, rwork, iwork, jroot, map, tn, h, tstop)
    !! Loop of the integration steps: checks for too many steps, updates the error
    !! weights, checks for too much accuracy requested, computes the minimum step size,
    !! calls the one-step integrator, and tests for roots and for the stop conditions.
    !! It returns when the task is completed or interrupted.
       class(dae_problem), intent(inout) :: problem
       type(solver_statistics), intent(inout) :: stats
+      class(linear_solver), intent(inout) :: solver
       integer, intent(in) :: neq, nrt
       real(dp), intent(inout) :: t
       real(dp), intent(in) :: tout
@@ -2086,8 +2144,8 @@ contains
          ! Test `h` vs. `hmax`.
          if (info(7) /= 0) call apply_hmax(rwork(rwloc_hmax), h)
 
-         call take_step(problem, stats, neq, tn, y, yprime, h, info, idid, rwork, iwork, &
-                        map, hmin)
+         call take_step(problem, stats, solver, neq, tn, y, yprime, h, info, idid, &
+                        rwork, iwork, map, hmin)
          if (idid < 0) then
             call failure_return(tn, h, rwork, info, t)
             return
@@ -2143,12 +2201,13 @@ contains
       end if
    end subroutine check_accuracy
 
-   subroutine take_step(problem, stats, neq, tn, y, yprime, h, info, idid, rwork, iwork, &
-                        map, hmin)
+   subroutine take_step(problem, stats, solver, neq, tn, y, yprime, h, info, idid, &
+                        rwork, iwork, map, hmin)
    !! Calls the one-step integrator `ddstp` with the nonlinear solver that `info(12)`
    !! selects (direct or Krylov).
       class(dae_problem), intent(inout) :: problem
       type(solver_statistics), intent(inout) :: stats
+      class(linear_solver), intent(inout) :: solver
       integer, intent(in) :: neq
       real(dp), intent(inout) :: tn, y(*), yprime(*), h
       integer, intent(inout) :: info(20)
@@ -2160,8 +2219,8 @@ contains
 
       if (info(12) == 0) then
          call ddstp(tn, y, yprime, neq, &
-                    problem, stats, h, rwork(map%lwt), rwork(map%lvt), info(1), idid, &
-                    rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
+                    problem, stats, solver, h, rwork(map%lwt), rwork(map%lvt), info(1), &
+                    idid, rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
                     rwork(map%le), rwork(map%lwm), iwork, &
                     rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
                     rwork(rwloc_psi), rwork(rwloc_sigma), &
@@ -2176,8 +2235,8 @@ contains
                     dnedd)
       else
          call ddstp(tn, y, yprime, neq, &
-                    problem, stats, h, rwork(map%lwt), rwork(map%lvt), info(1), idid, &
-                    rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
+                    problem, stats, solver, h, rwork(map%lwt), rwork(map%lvt), info(1), &
+                    idid, rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
                     rwork(map%le), rwork(map%lwm), iwork, &
                     rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
                     rwork(rwloc_psi), rwork(rwloc_sigma), &

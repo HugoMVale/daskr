@@ -9,7 +9,7 @@ module daskr_nonlinear
    use daskr_problem, only: dae_problem
    use daskr_statistics, only: solver_statistics
    use daskr_norms, only: ddwnrm
-   use daskr_linear_solver, only: dmatd, dslvd
+   use daskr_linear_solver, only: linear_solver, dmatd, dslvd
    use daskr_krylov, only: dslvk
    implicit none
    private
@@ -20,19 +20,21 @@ module daskr_nonlinear
    abstract interface
 
       subroutine nls_t( &
-         t, y, ydot, neq, problem, stats, &
+         t, y, ydot, neq, problem, stats, solver, &
          h, wt, jstart, idid, phi, gama, savr, delta, e, &
          rwm, iwm, cj, cjold, cjlast, s, uround, epli, sqrtn, rsqrtn, &
          epscon, jcalc, jflag, kp1, nonneg, ntype, iernls)
       !! Nonlinear solver of one step: the interface of [[dnedd]] and [[dnedk]]. Task 3.3
       !! merges them.
-         import :: dp, dae_problem, solver_statistics
+         import :: dp, dae_problem, solver_statistics, linear_solver
          real(dp), intent(in) :: t
          integer, intent(in) :: neq
          real(dp), intent(inout) :: ydot(neq)
          real(dp), intent(inout) :: y(neq)
          class(dae_problem), intent(inout) :: problem
          type(solver_statistics), intent(inout) :: stats
+         class(linear_solver), intent(inout) :: solver
+            !! Linear solver of the Newton iterations.
          real(dp), intent(in) :: h
          real(dp), intent(inout) :: wt(neq)
          integer, intent(in) :: jstart
@@ -66,7 +68,7 @@ module daskr_nonlinear
 contains
 
    subroutine dnedd( &
-      t, y, ydot, neq, problem, stats, &
+      t, y, ydot, neq, problem, stats, solver, &
       h, wt, jstart, idid, phi, gama, dum2, delta, e, &
       rwm, iwm, cj, cjold, cjlast, s, uround, dum3, dum4, dum5, &
       epscon, jcalc, dum6, kp1, nonneg, ntype, iernls)
@@ -92,6 +94,8 @@ contains
          !! The problem: residual and Jacobian routines.
       type(solver_statistics), intent(inout) :: stats
          !! Counters.
+      class(linear_solver), intent(inout) :: solver
+         !! Linear solver of the Newton iterations.
       real(dp), intent(in) :: h
          !! Step size.
       real(dp), intent(inout) :: wt(neq)
@@ -427,7 +431,7 @@ contains
    end subroutine dnsd
 
    subroutine dnedk( &
-      t, y, ydot, neq, problem, stats, &
+      t, y, ydot, neq, problem, stats, solver, &
       h, wt, jstart, idid, phi, gama, savr, delta, e, &
       rwm, iwm, cj, cjold, cjlast, s, uround, epli, sqrtn, rsqrtn, &
       epscon, jcalc, jflag, kp1, nonneg, ntype, iernls)
@@ -450,6 +454,8 @@ contains
          !! The problem: residual, preconditioner setup and solve routines.
       type(solver_statistics), intent(inout) :: stats
          !! Counters.
+      class(linear_solver), intent(inout) :: solver
+         !! Linear solver of the Newton iterations.
       real(dp), intent(in) :: h
          !! Step size.
       real(dp), intent(inout) :: wt(neq)

@@ -11,7 +11,7 @@ module daskr_initial
    use daskr_statistics, only: solver_statistics
    use daskr_workspace, only: iwloc_lsoff, iwloc_mxnh, iwloc_mxnit, iwloc_mxnj
    use daskr_norms, only: dcnstr, ddwnrm
-   use daskr_linear_solver, only: dmatd, dslvd
+   use daskr_linear_solver, only: linear_solver, dmatd, dslvd
    use daskr_krylov, only: dslvk
    implicit none
    private
@@ -22,12 +22,12 @@ module daskr_initial
    abstract interface
 
       subroutine nlsic_t( &
-         t, y, ydot, neq, icopt, idy, problem, stats, h, tscale, &
+         t, y, ydot, neq, icopt, idy, problem, stats, solver, h, tscale, &
          wt, jskip, savr, delta, r, y0, ydot0, pwk, rwm, iwm, cj, uround, &
          epli, sqrtn, rsqrtn, epscon, ratemax, stptol, jflg, icnflg, icnstr, iernls)
       !! Nonlinear solver of the initial condition problem: the interface of [[ddasid]]
       !! and [[ddasik]]. Task 3.3 merges them.
-         import :: dp, dae_problem, solver_statistics
+         import :: dp, dae_problem, solver_statistics, linear_solver
          real(dp), intent(in) :: t
          integer, intent(in) :: neq
          real(dp), intent(inout) :: ydot(neq)
@@ -36,6 +36,8 @@ module daskr_initial
          integer, intent(in) :: idy(neq)
          class(dae_problem), intent(inout) :: problem
          type(solver_statistics), intent(inout) :: stats
+         class(linear_solver), intent(inout) :: solver
+            !! Linear solver of the Newton iterations.
          real(dp), intent(in) :: h
          real(dp), intent(in) :: tscale
          real(dp), intent(inout) :: wt(neq)
@@ -67,7 +69,7 @@ module daskr_initial
 contains
 
    subroutine ddasic( &
-      x, y, ydot, neq, icopt, id, problem, stats, h, tscale, wt, nic, idid, &
+      x, y, ydot, neq, icopt, id, problem, stats, solver, h, tscale, wt, nic, idid, &
       phi, savr, delta, e, yic, ypic, pwk, wm, iwm, uround, epli, sqrtn, rsqrtn, &
       epconi, stptol, jflg, icnflg, icnstr, nlsic)
    !! This is a driver routine to compute consistent initial values for `y` and `ydot`.
@@ -103,6 +105,8 @@ contains
          !! The problem: residual, Jacobian or preconditioner routines.
       type(solver_statistics), intent(inout) :: stats
          !! Counters.
+      class(linear_solver), intent(inout) :: solver
+         !! Linear solver of the Newton iterations.
       real(dp), intent(inout) :: h
          !! Scaling factor in the iteration matrix. It may be reduced to achieve
          !! convergence.
@@ -188,7 +192,7 @@ contains
       ! YDOT.
       do
 
-         call nlsic(x, y, ydot, neq, icopt, id, problem, stats, h, tscale, wt, &
+         call nlsic(x, y, ydot, neq, icopt, id, problem, stats, solver, h, tscale, wt, &
                     jskip, savr, delta, e, yic, ypic, pwk, wm, iwm, cj, &
                     uround, &
                     epli, sqrtn, rsqrtn, epconi, ratemx, stptol, jflg, icnflg, icnstr, &
@@ -276,7 +280,7 @@ contains
    end subroutine dyypnw
 
    subroutine ddasid( &
-      t, y, ydot, neq, icopt, idy, problem, stats, h, tscale, &
+      t, y, ydot, neq, icopt, idy, problem, stats, solver, h, tscale, &
       wt, dum2, dum3, delta, r, y0, ydot0, dum4, rwm, iwm, cj, uround, &
       dum5, dum6, dum7, epscon, ratemax, stptol, dum8, icnflg, icnstr, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
@@ -306,6 +310,8 @@ contains
          !! The problem: residual and Jacobian routines.
       type(solver_statistics), intent(inout) :: stats
          !! Counters.
+      class(linear_solver), intent(inout) :: solver
+         !! Linear solver of the Newton iterations.
       real(dp), intent(in) :: h
          !! Scaling factor for this initial condition calculation.
       real(dp), intent(in) :: tscale
@@ -790,7 +796,7 @@ contains
    end subroutine dfnrmd
 
    subroutine ddasik( &
-      t, y, ydot, neq, icopt, idy, problem, stats, h, tscale, &
+      t, y, ydot, neq, icopt, idy, problem, stats, solver, h, tscale, &
       wt, jskip, savr, delta, r, y0, ydot0, pwk, rwm, iwm, cj, uround, &
       epli, sqrtn, rsqrtn, epscon, ratemax, stptol, jflg, icnflg, icnstr, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
@@ -818,6 +824,8 @@ contains
          !! The problem: residual, preconditioner setup and solve routines.
       type(solver_statistics), intent(inout) :: stats
          !! Counters.
+      class(linear_solver), intent(inout) :: solver
+         !! Linear solver of the Newton iterations.
       real(dp), intent(in) :: h
          !! Scaling factor for this initial condition calculation.
       real(dp), intent(in) :: tscale

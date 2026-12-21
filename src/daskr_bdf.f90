@@ -8,6 +8,7 @@ module daskr_bdf
    use daskr_kinds, only: dp, zero, one, two
    use daskr_problem, only: dae_problem
    use daskr_statistics, only: solver_statistics
+   use daskr_linear_solver, only: linear_solver
    use daskr_workspace, only: iwloc_mxord
    use daskr_norms, only: ddwnrm
    use daskr_nonlinear, only: nls_t
@@ -19,7 +20,7 @@ module daskr_bdf
 contains
 
    subroutine ddstp( &
-      t, y, ydot, neq, problem, stats, h, wt, vt, &
+      t, y, ydot, neq, problem, stats, solver, h, wt, vt, &
       jstart, idid, phi, savr, delta, e, rwm, iwm, &
       alpha, beta, gama, psi, sigma, cj, cjold, hold, s, hmin, uround, &
       epli, sqrtn, rsqrtn, epscon, iphase, jcalc, jflg, k, kold, ns, nonneg, ntype, nls)
@@ -45,6 +46,8 @@ contains
          !! The problem: residual, Jacobian or preconditioner routines.
       type(solver_statistics), intent(inout) :: stats
          !! Counters; `nst`, `netf`, `ncfn` and those of the nonlinear solver are updated.
+      class(linear_solver), intent(inout) :: solver
+         !! Linear solver of the Newton iterations.
       real(dp), intent(inout) :: h
          !! Step size.
       real(dp), intent(inout) :: wt(neq)
@@ -201,7 +204,7 @@ contains
          !--------------------------------------------------------------------------------
 
          call nls(t, y, ydot, neq, &
-                  problem, stats, h, wt, jstart, idid, phi, gama, &
+                  problem, stats, solver, h, wt, jstart, idid, phi, gama, &
                   savr, delta, e, rwm, iwm, cj, cjold, cjlast, s, &
                   uround, epli, sqrtn, rsqrtn, epscon, jcalc, jflg, kp1, &
                   nonneg, ntype, iernls)
