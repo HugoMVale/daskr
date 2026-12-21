@@ -17,9 +17,8 @@ library = false
 
 [fortran]
 implicit-typing = false
-# The library and the examples need no implicit interface. The reference tests do: the
-# procedure pointers of `procs_t` (`test/reference_cases.f90`) hold the calling sequences of
-# the original DASKR, which also compiles that file (`scripts/make_reference.sh`). With false,
-# fpm adds -Werror=implicit-interface.
-implicit-external = true
+# No implicit interface anywhere: the procedure pointers of `procs_t`
+# (`test/reference_cases.f90`) have explicit abstract interfaces that fit the original
+# DASKR and the adapter. With false, fpm adds -Werror=implicit-interface.
+implicit-external = false
 source-form = "default"

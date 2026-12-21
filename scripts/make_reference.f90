@@ -18,6 +18,7 @@ program make_reference
    logical :: ok
 
    procs%solver => ddaskr
+   procs%solver_kry => ddaskr
    procs%banja => dbanja
    procs%banps => dbanps
    procs%spsetup => dspsetup

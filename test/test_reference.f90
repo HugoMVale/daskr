@@ -211,8 +211,9 @@ program test_reference
 !! * strict (`DASKR_STRICT=1`; gfortran, debug, reference BLAS, like the generator): all
 !!   returns, equal counters, and `t`, `y`, `ydot` to a relative 1e-10.
 
-   use reference_adapter, only: adapter_solver, adapter_banja, adapter_banps, &
-                                adapter_spsetup, adapter_jacilu, adapter_psolilu, &
+   use reference_adapter, only: adapter_solver, adapter_solver_kry, adapter_banja, &
+                                adapter_banps, adapter_spsetup, adapter_jacilu, &
+                                adapter_psolilu, &
                                 adapter_rbdset, adapter_rbdja, adapter_rbdps, &
                                 adapter_rbgset, adapter_rbgja, adapter_rbgps
    use reference_compare, only: compare
@@ -229,6 +230,7 @@ program test_reference
    logical :: strict
 
    procs%solver => adapter_solver
+   procs%solver_kry => adapter_solver_kry
    procs%banja => adapter_banja
    procs%banps => adapter_banps
    procs%spsetup => adapter_spsetup

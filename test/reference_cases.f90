@@ -13,6 +13,7 @@ module reference_cases
    implicit none
    private
 
+   public :: leg_res_t, leg_jac_t, leg_pjac_t, leg_psol_t, leg_rt_t, leg_rblock_t
    public :: procs_t, record_t, ncases, case_name, case_exists, run_case
    public :: write_record, read_record
 
@@ -28,20 +29,171 @@ module reference_cases
    integer, parameter :: state_i(nstate_i) = [32, 33, 34, 35]
    integer, parameter :: state_r(5) = [3, 4, 7, 14, 15]
 
+   abstract interface
+   !! Calling sequences of the original DASKR: of the callbacks of the solver and of the
+   !! preconditioner routines. The solver is DDASKR or the adapter of the library; `jac`
+   !! is the dense Jacobian if `info(12) = 0`, the setup of the preconditioner if 1.
+      impure subroutine leg_res_t(t, y, ydot, cj, delta, ires, rpar, ipar)
+         import :: dp
+         real(dp), intent(in) :: t, y(*), ydot(*), cj
+         real(dp), intent(out) :: delta(*)
+         integer, intent(inout) :: ires
+         real(dp), intent(inout) :: rpar(*)
+         integer, intent(inout) :: ipar(*)
+      end subroutine leg_res_t
+
+      impure subroutine leg_jac_t(t, y, ydot, pd, cj, rpar, ipar)
+      !! `jac` of the direct methods.
+         import :: dp
+         real(dp), intent(in) :: t, y(*), ydot(*), cj
+         real(dp), intent(inout) :: pd(*), rpar(*)
+         integer, intent(inout) :: ipar(*)
+      end subroutine leg_jac_t
+
+      impure subroutine leg_pjac_t(res, ires, neq, t, y, ydot, rewt, savr, wk, h, cj, &
+                                   rwp, iwp, ier, rpar, ipar)
+      !! `jac` of the Krylov method: the setup of the preconditioner (DBANJA, DJACILU).
+         import :: dp, leg_res_t
+         procedure(leg_res_t) :: res
+         integer, intent(inout) :: ires
+         integer, intent(in) :: neq
+         real(dp), intent(in) :: t, y(neq), ydot(neq), rewt(neq), savr(neq), h, cj
+         real(dp), intent(inout) :: wk(neq), rwp(*), rpar(*)
+         integer, intent(inout) :: iwp(*), ier, ipar(*)
+      end subroutine leg_pjac_t
+
+      impure subroutine leg_psol_t(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, &
+                                   epslin, ierr, rpar, ipar)
+      !! `psol` (DBANPS, DPSOLILU).
+         import :: dp
+         integer, intent(in) :: neq
+         real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), cj, wght(neq), epslin
+         real(dp), intent(inout) :: wk(neq), rwp(*), b(neq), rpar(*)
+         integer, intent(inout) :: iwp(*), ierr, ipar(*)
+      end subroutine leg_psol_t
+
+      impure subroutine leg_rt_t(neq, t, y, ydot, nrt, rval, rpar, ipar)
+         import :: dp
+         integer, intent(in) :: neq, nrt
+         real(dp), intent(in) :: t, y(neq), ydot(neq)
+         real(dp), intent(out) :: rval(nrt)
+         real(dp), intent(inout) :: rpar(*)
+         integer, intent(inout) :: ipar(*)
+      end subroutine leg_rt_t
+
+      impure subroutine leg_rblock_t(t, jx, jy, uxy, rxy)
+      !! `rblock` of DRBDJA and DRBGJA.
+         import :: dp
+         real(dp), intent(in) :: t
+         integer, intent(in) :: jx, jy
+         real(dp), intent(in) :: uxy(*)
+         real(dp), intent(out) :: rxy(*)
+      end subroutine leg_rblock_t
+
+      impure subroutine solver_t(res, neq, t, y, ydot, tout, info, rtol, atol, idid, &
+                                 rwork, lrw, iwork, liw, rpar, ipar, jac, psol, rt, nrt, &
+                                 jroot)
+      !! DDASKR with a dense Jacobian (`info(12) = 0`).
+         import :: dp, leg_res_t, leg_jac_t, leg_psol_t, leg_rt_t
+         procedure(leg_res_t) :: res
+         integer, intent(in) :: neq
+         real(dp), intent(inout) :: t, y(*), ydot(*)
+         real(dp), intent(in) :: tout
+         integer, intent(inout) :: info(20)
+         real(dp), intent(inout) :: rtol(*), atol(*)
+         integer, intent(out) :: idid
+         real(dp), intent(inout) :: rwork(*)
+         integer, intent(in) :: lrw
+         integer, intent(inout) :: iwork(*)
+         integer, intent(in) :: liw
+         real(dp), intent(inout) :: rpar(*)
+         integer, intent(inout) :: ipar(*)
+         procedure(leg_jac_t) :: jac
+         procedure(leg_psol_t) :: psol
+         procedure(leg_rt_t) :: rt
+         integer, intent(in) :: nrt
+         integer, intent(inout) :: jroot(*)
+      end subroutine solver_t
+
+      impure subroutine solver_kry_t(res, neq, t, y, ydot, tout, info, rtol, atol, idid, &
+                                     rwork, lrw, iwork, liw, rpar, ipar, jac, psol, rt, &
+                                     nrt, jroot)
+      !! DDASKR with the Krylov method (`info(12) = 1`).
+         import :: dp, leg_res_t, leg_pjac_t, leg_psol_t, leg_rt_t
+         procedure(leg_res_t) :: res
+         integer, intent(in) :: neq
+         real(dp), intent(inout) :: t, y(*), ydot(*)
+         real(dp), intent(in) :: tout
+         integer, intent(inout) :: info(20)
+         real(dp), intent(inout) :: rtol(*), atol(*)
+         integer, intent(out) :: idid
+         real(dp), intent(inout) :: rwork(*)
+         integer, intent(in) :: lrw
+         integer, intent(inout) :: iwork(*)
+         integer, intent(in) :: liw
+         real(dp), intent(inout) :: rpar(*)
+         integer, intent(inout) :: ipar(*)
+         procedure(leg_pjac_t) :: jac
+         procedure(leg_psol_t) :: psol
+         procedure(leg_rt_t) :: rt
+         integer, intent(in) :: nrt
+         integer, intent(inout) :: jroot(*)
+      end subroutine solver_kry_t
+
+      impure subroutine spsetup_t(neq, lrwp, liwp, rpar, ipar, ierr, lrwp_min, liwp_min)
+      !! DSPSETUP.
+         import :: dp
+         integer, intent(in) :: neq, lrwp, liwp
+         real(dp), intent(in) :: rpar(*)
+         integer, intent(in) :: ipar(*)
+         integer, intent(out) :: ierr, lrwp_min, liwp_min
+      end subroutine spsetup_t
+
+      impure subroutine rbdset_t(mx, my, ns, nsd, lid, iwork)
+      !! DMSET2.
+         integer, intent(in) :: mx, my, ns, nsd, lid
+         integer, intent(inout) :: iwork(*)
+      end subroutine rbdset_t
+
+      impure subroutine rbgset_t(mx, my, ns, nsd, nxg, nyg, lid, iwork)
+      !! DGSET2.
+         integer, intent(in) :: mx, my, ns, nsd, nxg, nyg, lid
+         integer, intent(inout) :: iwork(*)
+      end subroutine rbgset_t
+
+      impure subroutine rbja_t(t, u, r0, rblock, wk, rewt, cj, bd, ipbd, ierr)
+      !! DRBDJA, DRBGJA.
+         import :: dp, leg_rblock_t
+         real(dp), intent(in) :: t, u(*), r0(*), rewt(*), cj
+         procedure(leg_rblock_t) :: rblock
+         real(dp), intent(inout) :: wk(*), bd(*)
+         integer, intent(inout) :: ipbd(*), ierr
+      end subroutine rbja_t
+
+      impure subroutine rbps_t(b, bd, ipbd)
+      !! DRBDPS, DRBGPS.
+         import :: dp
+         real(dp), intent(inout) :: b(*), bd(*)
+         integer, intent(inout) :: ipbd(*)
+      end subroutine rbps_t
+   end interface
+
    type :: procs_t
-   !! Procedures that differ between the original code and the library.
-      procedure(), pointer, nopass :: solver => null()
-      procedure(), pointer, nopass :: banja => null()
-      procedure(), pointer, nopass :: banps => null()
-      procedure(), pointer, nopass :: spsetup => null()
-      procedure(), pointer, nopass :: jacilu => null()
-      procedure(), pointer, nopass :: psolilu => null()
-      procedure(), pointer, nopass :: rbdset => null()
-      procedure(), pointer, nopass :: rbdja => null()
-      procedure(), pointer, nopass :: rbdps => null()
-      procedure(), pointer, nopass :: rbgset => null()
-      procedure(), pointer, nopass :: rbgja => null()
-      procedure(), pointer, nopass :: rbgps => null()
+   !! Procedures that differ between the original code and the library. `solver` is
+   !! used if `info(12) = 0`, `solver_kry` if 1 (the same DDASKR in the original code).
+      procedure(solver_t), pointer, nopass :: solver => null()
+      procedure(solver_kry_t), pointer, nopass :: solver_kry => null()
+      procedure(leg_pjac_t), pointer, nopass :: banja => null()
+      procedure(leg_psol_t), pointer, nopass :: banps => null()
+      procedure(spsetup_t), pointer, nopass :: spsetup => null()
+      procedure(leg_pjac_t), pointer, nopass :: jacilu => null()
+      procedure(leg_psol_t), pointer, nopass :: psolilu => null()
+      procedure(rbdset_t), pointer, nopass :: rbdset => null()
+      procedure(rbja_t), pointer, nopass :: rbdja => null()
+      procedure(rbps_t), pointer, nopass :: rbdps => null()
+      procedure(rbgset_t), pointer, nopass :: rbgset => null()
+      procedure(rbja_t), pointer, nopass :: rbgja => null()
+      procedure(rbps_t), pointer, nopass :: rbgps => null()
    end type procs_t
 
    type :: record_t
@@ -530,11 +682,11 @@ contains
 
    impure subroutine jac_kry(res, ires, neq, t, y, yd, rewt, savr, wk, h, cj, wp, iwp, &
                              ier, rpar, ipar)
-      external :: res
+      procedure(leg_res_t) :: res
       integer, intent(inout) :: ires
       integer, intent(in) :: neq
-      real(dp), intent(inout) :: t, y(neq), yd(neq), rewt(neq), savr(neq), wk(neq), h, cj
-      real(dp), intent(inout) :: wp(*)
+      real(dp), intent(in) :: t, y(neq), yd(neq), rewt(neq), savr(neq), h, cj
+      real(dp), intent(inout) :: wk(neq), wp(*)
       integer, intent(inout) :: iwp(*), ier
       real(dp), intent(inout) :: rpar(*)
       integer, intent(inout) :: ipar(*)
@@ -1881,8 +2033,7 @@ contains
       integer, allocatable :: iwork(:), ipar(:), jroot(:), sel(:)
       real(dp), allocatable :: rwork(:), rpar(:), y(:), yd(:), rtol(:), atol(:)
       real(dp) :: t, tout, hmax_cfg
-      logical :: event_hmax
-      procedure(), pointer :: jacp
+      logical :: event_hmax, kry
 
       lib = procs
       call define_case(name, cfg, ok)
@@ -2049,11 +2200,7 @@ contains
       allocate (rec%idid(maxret), rec%jroot(nrt, maxret), rec%counts(ncount, maxret))
       allocate (rec%t(maxret), rec%y(nc, maxret), rec%ydot(nc, maxret))
 
-      if (info(12) == 1) then
-         jacp => jac_kry
-      else
-         jacp => jac_dense
-      end if
+      kry = (info(12) == 1)
 
       itout = 1
       ncont = 0
@@ -2061,9 +2208,15 @@ contains
       event_hmax = .false.
       hmax_cfg = 0
       do while (rec%nret < maxret)
-         call lib%solver(res_gen, neq, t, y, yd, tout, info, rtol, atol, idid, rwork, &
-                         lrw, iwork, liw, rpar, ipar, jacp, psol_gen, root_gen, nrt, &
-                         jroot)
+         if (kry) then
+            call lib%solver_kry(res_gen, neq, t, y, yd, tout, info, rtol, atol, idid, &
+                                rwork, lrw, iwork, liw, rpar, ipar, jac_kry, psol_gen, &
+                                root_gen, nrt, jroot)
+         else
+            call lib%solver(res_gen, neq, t, y, yd, tout, info, rtol, atol, idid, &
+                            rwork, lrw, iwork, liw, rpar, ipar, jac_dense, psol_gen, &
+                            root_gen, nrt, jroot)
+         end if
          call store()
          select case (idid)
          case (1, 5)

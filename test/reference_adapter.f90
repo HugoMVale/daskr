@@ -39,6 +39,8 @@ module reference_adapter
 
    use, intrinsic :: iso_c_binding, only: c_null_ptr, c_ptr
    use daskr_kinds, only: dp
+   use reference_cases, only: leg_res_t, leg_jac_t, leg_pjac_t, leg_psol_t, leg_rt_t, &
+                              leg_rblock_t
    use daskr, only: daskr_solver, daskr_config, daskr_callbacks, daskr_status, &
                     daskr_statistics, DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV, &
                     DASKR_ILLEGAL_INPUT, DASKR_INITIAL_CONDITIONS, &
@@ -47,60 +49,11 @@ module reference_adapter
    implicit none
    private
 
-   public :: adapter_solver
+   public :: adapter_solver, adapter_solver_kry
    public :: adapter_banja, adapter_banps
    public :: adapter_spsetup, adapter_jacilu, adapter_psolilu
    public :: adapter_rbdset, adapter_rbdja, adapter_rbdps
    public :: adapter_rbgset, adapter_rbgja, adapter_rbgps
-
-   abstract interface
-      impure subroutine leg_res_t(t, y, ydot, cj, delta, ires, rpar, ipar)
-         import :: dp
-         real(dp), intent(in) :: t, y(*), ydot(*), cj
-         real(dp), intent(out) :: delta(*)
-         integer, intent(inout) :: ires
-         real(dp), intent(inout) :: rpar(*)
-         integer, intent(inout) :: ipar(*)
-      end subroutine leg_res_t
-
-      impure subroutine leg_jac_t(t, y, ydot, pd, cj, rpar, ipar)
-      !! `jac` of the direct methods.
-         import :: dp
-         real(dp), intent(in) :: t, y(*), ydot(*), cj
-         real(dp), intent(inout) :: pd(*), rpar(*)
-         integer, intent(inout) :: ipar(*)
-      end subroutine leg_jac_t
-
-      impure subroutine leg_pjac_t(res, ires, neq, t, y, ydot, rwt, savr, wk, h, cj, &
-                                   rwp, iwp, ier, rpar, ipar)
-      !! `jac` of the Krylov method: the setup of the preconditioner.
-         import :: dp, leg_res_t
-         procedure(leg_res_t) :: res
-         integer, intent(inout) :: ires
-         integer, intent(in) :: neq
-         real(dp), intent(in) :: t, rwt(neq), h, cj
-         real(dp), intent(inout) :: y(neq), ydot(neq), savr(neq), wk(neq), rwp(*), rpar(*)
-         integer, intent(inout) :: iwp(*), ier, ipar(*)
-      end subroutine leg_pjac_t
-
-      impure subroutine leg_psol_t(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, &
-                                   epslin, ierr, rpar, ipar)
-         import :: dp
-         integer, intent(in) :: neq
-         real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), cj, wght(neq), epslin
-         real(dp), intent(inout) :: wk(neq), rwp(*), b(neq), rpar(*)
-         integer, intent(inout) :: iwp(*), ierr, ipar(*)
-      end subroutine leg_psol_t
-
-      impure subroutine leg_rt_t(neq, t, y, ydot, nrt, rval, rpar, ipar)
-         import :: dp
-         integer, intent(in) :: neq, nrt
-         real(dp), intent(in) :: t, y(neq), ydot(neq)
-         real(dp), intent(out) :: rval(nrt)
-         real(dp), intent(inout) :: rpar(*)
-         integer, intent(inout) :: ipar(*)
-      end subroutine leg_rt_t
-   end interface
 
    integer, parameter :: nrpar_min = 16, nipar = 64    ! lengths of `rpar`, `ipar`
 
@@ -139,6 +92,7 @@ contains
    impure subroutine adapter_solver(res, neq, t, y, yprime, tout, info, rtol, atol, &
                                     idid, rwork, lrw, iwork, liw, rpar, ipar, jac, psol, &
                                     rt, nrt, jroot)
+   !! Calling sequence of `ddaskr` when `info(12) = 0`: `jac` is the dense Jacobian.
       procedure(leg_res_t) :: res
       integer, intent(in) :: neq
       real(dp), intent(inout) :: t, y(*), yprime(*)
@@ -152,11 +106,65 @@ contains
       integer, intent(in) :: liw
       real(dp), intent(inout) :: rpar(*)
       integer, intent(inout) :: ipar(*)
-      external :: jac
+      procedure(leg_jac_t) :: jac
       procedure(leg_psol_t) :: psol
       procedure(leg_rt_t) :: rt
       integer, intent(in) :: nrt
       integer, intent(inout) :: jroot(*)
+
+      call solve_common(res, neq, t, y, yprime, tout, info, rtol, atol, idid, rwork, &
+                        lrw, iwork, liw, rpar, ipar, psol, rt, nrt, jroot, jac_d=jac)
+   end subroutine adapter_solver
+
+   impure subroutine adapter_solver_kry(res, neq, t, y, yprime, tout, info, rtol, atol, &
+                                        idid, rwork, lrw, iwork, liw, rpar, ipar, jac, &
+                                        psol, rt, nrt, jroot)
+   !! Calling sequence of `ddaskr` when `info(12) = 1`: `jac` sets up the preconditioner.
+      procedure(leg_res_t) :: res
+      integer, intent(in) :: neq
+      real(dp), intent(inout) :: t, y(*), yprime(*)
+      real(dp), intent(in) :: tout
+      integer, intent(inout) :: info(20)
+      real(dp), intent(inout) :: rtol(*), atol(*)
+      integer, intent(out) :: idid
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(in) :: lrw
+      integer, intent(inout) :: iwork(*)
+      integer, intent(in) :: liw
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+      procedure(leg_pjac_t) :: jac
+      procedure(leg_psol_t) :: psol
+      procedure(leg_rt_t) :: rt
+      integer, intent(in) :: nrt
+      integer, intent(inout) :: jroot(*)
+
+      call solve_common(res, neq, t, y, yprime, tout, info, rtol, atol, idid, rwork, &
+                        lrw, iwork, liw, rpar, ipar, psol, rt, nrt, jroot, jac_k=jac)
+   end subroutine adapter_solver_kry
+
+   impure subroutine solve_common(res, neq, t, y, yprime, tout, info, rtol, atol, idid, &
+                                  rwork, lrw, iwork, liw, rpar, ipar, psol, rt, nrt, &
+                                  jroot, jac_d, jac_k)
+      procedure(leg_res_t) :: res
+      integer, intent(in) :: neq
+      real(dp), intent(inout) :: t, y(*), yprime(*)
+      real(dp), intent(in) :: tout
+      integer, intent(inout) :: info(20)
+      real(dp), intent(inout) :: rtol(*), atol(*)
+      integer, intent(out) :: idid
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(in) :: lrw
+      integer, intent(inout) :: iwork(*)
+      integer, intent(in) :: liw
+      real(dp), intent(inout) :: rpar(*)
+      integer, intent(inout) :: ipar(*)
+      procedure(leg_psol_t) :: psol
+      procedure(leg_rt_t) :: rt
+      integer, intent(in) :: nrt
+      integer, intent(inout) :: jroot(*)
+      procedure(leg_jac_t), optional :: jac_d
+      procedure(leg_pjac_t), optional :: jac_k
 
       type(daskr_status) :: status
       real(dp) :: tl, yl(neq), ydl(neq)
@@ -167,8 +175,10 @@ contains
 
       ! Callbacks, and copies of `rpar` and `ipar`
       res_p => res
-      jac_p => jac
-      pjac_p => jac
+      jac_p => null()
+      pjac_p => null()
+      if (present(jac_d)) jac_p => jac_d
+      if (present(jac_k)) pjac_p => jac_k
       psol_p => psol
       rt_p => rt
       nrpar = max(neq, nrpar_min)
@@ -212,7 +222,7 @@ contains
       end if
       rpar(1:nrpar) = rpar_m
       ipar(1:nipar) = ipar_m
-   end subroutine adapter_solver
+   end subroutine solve_common
 
    impure subroutine first_call(neq, nrt, t, y, ydot, tout, info, rtol, atol, rwork, &
                                 iwork, jr, status)
