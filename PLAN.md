@@ -22,6 +22,16 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: review of wave 6 (task 6.6). No bug in the library. Fuzz identical to the state
+  before the wave; valgrind clean (gfortran and flang); gfortran 12: 155 ok; FORD 0 warnings.
+  Mutations of the solvers: 24, 18 killed by the unit tests (23 by the suite); the stale-matrix
+  test of 6.1 had lost the check that `setup` zeroes the matrix (fixed: it now fails without
+  the zeroing, dense and banded). Fixed too: `ddwnrm` renamed `weighted_rms_norm`; the license
+  of DASKR installed (`LICENSE-DASKR`); docs (reason 53, "holds no memory", lib/lib64).
+  Accepted: overlapping work sections of `bfs` and `ysave`/`ydsave` in `daskr_ilupre`, as in
+  the old layout. During the wave, at the user's request: tests and examples define their own
+  kinds, `use iso_c_binding` without `intrinsic`, the module `daskr` no longer exports `dp`,
+  named end statements in AGENTS.md. Not verified: macOS and Windows CI. Wave 6 done.
 - 2026-12-21: task 6.5 done: README rewritten for users (meson and fpm, Fortran and C
   examples compiled and run, thread safety, status codes); `CHANGELOG.md` for 0.2.0; version
   0.2.0 in `fpm.toml` and meson; FORD without warnings (links to private entities are
@@ -841,7 +851,7 @@ documented release 0.2.0.
 | 6.3 ✅ | Descriptive names for the solver internals (see the decisions) | worker | 6.1 |
 | 6.4 ✅ | Out of memory as a status (see the decisions), Fortran and C API, tests (allocation failures forced, for example with a huge `neq` or `krylov_max_dimension`) | worker | 6.3 |
 | 6.5 ✅ | Documentation and release: README (Fortran and C use, building), FORD without warnings, `CHANGELOG.md`, version 0.2.0 (`fpm.toml`, meson), CI like that of hompack (C tests and the shared library on Linux, macOS, Windows; flang; valgrind) | worker | 6.4 |
-| 6.6 | Independent review of the wave; API fuzz against the state before the wave | reviewer | 6.5 |
+| 6.6 ✅ | Independent review of the wave; API fuzz against the state before the wave | reviewer | 6.5 |
 
 Checks: as in wave 5. 6.1, 6.3 and 6.4 must not change any number: the reference cases bit by
 bit, the recorded API results, and the API fuzz identical before and after.
