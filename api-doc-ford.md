@@ -6,7 +6,6 @@ src_dir: src
          example
          test
 output_dir: _site
-page_dir: doc
 extra_mods: iso_fortran_env:https://gcc.gnu.org/onlinedocs/gfortran/ISO_005fFORTRAN_005fENV.html
             iso_c_binding:https://gcc.gnu.org/onlinedocs/gfortran/ISO_005fC_005fBINDING.html#ISO_005fC_005fBINDING
 source: true
@@ -28,3 +27,12 @@ docmark_alt: #
 predocmark_alt: <
 md_extensions: markdown.extensions.toc
 ---
+`daskr` solves systems of differential-algebraic equations
+\(G(t, y, \dot{y}) = 0\) with variable-order BDF methods, direct (dense, banded) or
+Krylov linear solvers, and root finding. It is a modernization of the Fortran 77 code
+DASKR.
+
+The Fortran API is the module [[daskr]]: a [[daskr_solver]] configured with a
+[[daskr_config]] and the procedures of the problem in a [[daskr_callbacks]]. Its
+operations return a [[daskr_status]]. The programs in `example/` show complete uses; the
+C API is described in `c/README.md` and `c/include/daskr/daskr.h` in the repository.

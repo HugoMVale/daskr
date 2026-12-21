@@ -50,19 +50,62 @@ jobs:
         run: |
           meson setup build_debug --buildtype=debug -Dbuild_tests=true
           meson compile -C build_debug
-          meson test -C build_debug
+          meson test -C build_debug --print-errorlogs
 
       - name: Test Release
         run: |
           meson setup build_release -Dbuild_tests=true -Dbuild_examples=true
           meson compile -C build_release
-          meson test -C build_release
+          meson test -C build_release --print-errorlogs
 
+      # The shared library is the C ABI: the C tests and examples link it, the Fortran ones
+      # link the objects of the library. The tests `export_lists` and `exports` check the
+      # export lists (version script, exported symbols list or module definition file)
       - name: Test Shared Library
         run: |
-          meson setup build_shared -Dbuild_shared=true -Dblas_option=refblas -Dbuild_tests=true 
+          meson setup build_shared -Dbuild_shared=true -Dblas_option=refblas -Dbuild_tests=true -Dbuild_examples=true
           meson compile -C build_shared
           meson test -C build_shared --print-errorlogs
+
+      # Static installation, used from Fortran and from C (linked with gfortran, for the
+      # Fortran runtime); shared installation, used from C only (also linked with gfortran:
+      # the C ABI of the library is all that the program uses)
+      - name: Test Installed Package
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          meson setup build_install_static -Dblas_option=refblas --prefix="$PWD/stage_static"
+          meson install -C build_install_static
+          meson setup build_install_shared -Dbuild_shared=true -Dblas_option=refblas --prefix="$PWD/stage_shared"
+          meson install -C build_install_shared
+          cat > consumer.c <<'EOF'
+          #include <daskr/daskr.h>
+          #include <stdio.h>
+          int main(void) {
+             printf("ABI version %d\n", daskr_abi_version());
+             return daskr_abi_version() == DASKR_ABI_VERSION ? 0 : 1;
+          }
+          EOF
+          cat > consumer.f90 <<'EOF'
+          program consumer
+             use daskr, only: daskr_solver, daskr_config
+             implicit none
+             type(daskr_solver) :: solver
+             type(daskr_config) :: config
+             print '(a, i0)', 'default linear solver ', config%linear_solver
+          end program consumer
+          EOF
+          LIBDIR=$(dirname "$(find stage_static -name 'libdaskr.a' | head -n 1)")
+          INCDIR=$(dirname "$(find stage_static -name 'daskr.mod' | head -n 1)")
+          gfortran -I"$INCDIR" consumer.f90 -L"$LIBDIR" -ldaskr -o consumer_f
+          ./consumer_f
+          gcc -std=c99 -Istage_static/include -c consumer.c -o consumer_static.o
+          gfortran consumer_static.o -L"$LIBDIR" -ldaskr -o consumer_c_static
+          ./consumer_c_static
+          SLIBDIR=$(dirname "$(find stage_shared -name 'libdaskr.so*' | head -n 1)")
+          gcc -std=c99 -Istage_shared/include -c consumer.c -o consumer_shared.o
+          gfortran consumer_shared.o -L"$SLIBDIR" -ldaskr -o consumer_c_shared
+          LD_LIBRARY_PATH="$SLIBDIR" ./consumer_c_shared
 
       - name: Run Examples (Release)
         run: |

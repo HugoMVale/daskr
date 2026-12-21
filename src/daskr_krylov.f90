@@ -36,7 +36,7 @@ module daskr_krylov
          !! Givens rotations, `(2*maxl)`.
       real(dp), allocatable :: wk(:)
          !! Work array, `(neq)`: the incomplete orthogonalization, and the temporary
-         !! vector of [[precond_matvec]] and the preconditioner.
+         !! vector of `precond_matvec` and the preconditioner.
       real(dp), allocatable :: dl(:)
          !! Residual of the restarts, `(neq)`.
       real(dp), allocatable :: z(:)
@@ -316,12 +316,12 @@ contains
          !! whose entries are the scaled inner-products of `A*v(:,i)` and `v(:,k)`.
       real(dp), intent(inout) :: q(2*maxl)
          !! Components of the Givens rotations used in the QR decomposition of `hes`. It
-         !! is loaded in [[hessenberg_qr]] and used in [[hessenberg_solve]].
+         !! is loaded in `hessenberg_qr` and used in `hessenberg_solve`.
       integer, intent(out) :: lgmr
          !! The number of iterations performed and the current order of the upper
          !! Hessenberg matrix `hes`.
       real(dp), intent(inout) :: wk(*)
-         !! Real work array used by [[precond_matvec]] and `psol`.
+         !! Real work array used by `precond_matvec` and `psol`.
       real(dp), intent(inout) :: dl(*)
          !! Real work array used for calculation of the residual norm `rhok` when the
          !! method is incomplete (`kmp < maxl`) and/or when using restarting.
@@ -338,7 +338,7 @@ contains
       integer, intent(in) :: irst
          !! Restarting flag. If `irst > 0`, then restarting is being performed.
       integer, intent(in) :: nrsts
-         !! Number of restarts on the current call to [[gmres]]. If `nrsts > 0`, then the
+         !! Number of restarts on the current call to `gmres`. If `nrsts > 0`, then the
          !! residual `r` is already scaled, and so scaling of `r` is not necessary.
 
       integer :: info, ierr, k, ll, maxlp1
@@ -485,7 +485,7 @@ contains
    end subroutine gmres
 
    pure function psol_iflag(ierr) result(iflag)
-   !! Value of the error flag `iflag` of [[gmres]] for a nonzero error flag `ierr` of
+   !! Value of the error flag `iflag` of `gmres` for a nonzero error flag `ierr` of
    !! `psol`: `-1` (unrecoverable error) if `ierr < 0`, and `3` (recoverable error: the
    !! preconditioner is out of date) if `ierr > 0`.
 
@@ -501,7 +501,7 @@ contains
 
    pure subroutine dl_rotate(neq, nrot, q, v, dl)
    !! Applies the first `nrot` Givens rotations in `q` to `dl`, with the basis vectors
-   !! `v(:,2:nrot+1)`, as in the computation of the vector `dl` in [[gmres]].
+   !! `v(:,2:nrot+1)`, as in the computation of the vector `dl` in `gmres`.
 
       integer, intent(in) :: neq
          !! Problem size.
@@ -528,7 +528,7 @@ contains
    end subroutine dl_rotate
 
    pure subroutine gmres_solution(neq, ll, maxlp1, rnorm, hes, q, r, v, wght, z)
-   !! Computes the approximation `z` to the solution of [[gmres]] after `ll` iterations.
+   !! Computes the approximation `z` to the solution of `gmres` after `ll` iterations.
    !! The vector `r` is used as workspace, and `z` is reset to zero first, because it was
    !! used as workspace too.
    !!
@@ -827,7 +827,7 @@ contains
 
    pure subroutine givens(t1, t2, c, s)
    !! Computes the components `c` and `s` of the Givens rotation that zeroes `t2`, as used
-   !! in [[hessenberg_qr]].
+   !! in `hessenberg_qr`.
 
       real(dp), intent(in) :: t1
          !! First component of the vector.

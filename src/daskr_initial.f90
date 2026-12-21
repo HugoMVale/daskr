@@ -799,7 +799,7 @@ contains
       real(dp), intent(in) :: ydot(neq)
          !! Current derivative vector.
       real(dp), intent(inout) :: savr(neq)
-         !! Residual (Krylov): input if `irin = 1`, output otherwise.
+         !! Residual, for the Krylov method: input if `irin = 1`, output otherwise.
       real(dp), intent(inout) :: r(neq)
          !! Work array: the preconditioned residual.
       real(dp), intent(in) :: cj
@@ -816,8 +816,8 @@ contains
       integer, intent(inout) :: ires
          !! Error flag of the residual: negative if it failed.
       integer, intent(in) :: irin
-         !! Krylov: `1` if `savr` holds the residual on entry, `0` to evaluate it. A
-         !! direct method always evaluates it.
+         !! Krylov method: `1` if `savr` holds the residual on entry, `0` to evaluate it.
+         !! A direct method always evaluates it.
       integer, intent(out) :: ierr
          !! Error flag of the preconditioner (`0` for a direct method).
       real(dp), intent(out) :: rnorm

@@ -1084,7 +1084,7 @@ contains
    impure function daskr_get_tolerances(s, rtol, atol) &
       result(code) bind(C, name='daskr_get_tolerances')
    !! `daskr_get_tolerances`. Stores the status only if it fails, as
-   !! [[daskr_get_statistics]].
+   !! `daskr_get_statistics`.
       type(c_ptr), value :: s
       type(c_ptr), value :: rtol
       type(c_ptr), value :: atol

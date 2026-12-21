@@ -169,7 +169,7 @@ contains
    end subroutine dgbfa
 
    pure subroutine dgbsl(abd, lda, n, ml, mu, ipvt, b, job)
-   !! [[dgbsl]] solves a real banded system factored by [[dgbco]] or [[dgbfa]].
+   !! [[dgbsl]] solves a real banded system factored by `dgbco` or [[dgbfa]].
       !
       !  Discussion:
       !

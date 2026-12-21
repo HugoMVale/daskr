@@ -15,7 +15,7 @@ module daskr_nonlinear
    type :: newton_state
    !! State of the Newton iteration that is kept between the steps.
       real(dp) :: s = zero
-         !! Convergence factor for the Newton iteration. See [[newton_iterate]]. The value
+         !! Convergence factor for the Newton iteration. See `newton_iterate`. The value
          !! is preserved from step to step, so that the rate estimate from a previous step
          !! can be applied to the current step.
       integer :: jcalc = 0
