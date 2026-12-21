@@ -56,10 +56,11 @@ Problems: linear (closed form), Robertson, Akzo Nobel, transistor amplifier, pen
 
    The work (residual calls) is within 10% of IDA on every problem. The two codes share
    the BDF step, order and error-test logic (verified in the source: same formulas in
-   `DDSTP` and in IDA), and often take the same number of steps. Time differences come
-   from the per-step overhead: daskr is faster on small dense problems, slightly slower on
-   small band problems (heat n = 10: about 1.5 µs per step more), and equal or faster
-   for large band problems (heat n = 80: 0.63 s vs 0.67 s).
+   `DDSTP` and in IDA), except in the first steps: DASKR raises the order and doubles h
+   after the first step, IDA after the second. They often take the same number of steps.
+   Time differences come from the per-step overhead: daskr is faster on small dense
+   problems, slightly slower on small band problems (heat n = 10: about 1.5 µs per step
+   more), and equal or faster for large band problems (heat n = 80: 0.63 s vs 0.67 s).
 
 3. **Krylov (SPIGMR vs SPGMR)**: equivalent at matched settings, with one caveat. With a
    weak preconditioner (the diagonal one of heat) and the default linear tolerance
@@ -67,9 +68,35 @@ Problems: linear (closed form), Robertson, Akzo Nobel, transistor amplifier, pen
    an outlier for daskr (351 steps vs 180 for IDA, 2.7× the time), while food web n = 20
    favors daskr (814 steps vs 1838). With `eplin` ≤ 0.01 the two codes agree within 1–2%
    (heat n = 80: 129 vs 132 steps). The linear tolerance tests are equivalent (the
-   `sqrt(N)` norm factor of SUNDIALS is accounted for). One small systematic difference
-   remains unexplained: at equal steps and Newton iterations, daskr uses 14–19% more
-   Krylov iterations on heat n = 90, 100.
+   `sqrt(N)` norm factor of SUNDIALS is accounted for).
+
+   The Krylov solvers themselves are identical. The remaining difference lies in how a
+   solve that needs no iteration is passed to the Newton iteration. At matched settings
+   on heat, daskr uses 13% more Krylov iterations than IDA (geometric mean over 153
+   configurations, n = 50..100, rtol = atol = 3e-6..1e-4; 95% interval 1.05–1.22), and
+   7% more per Newton iteration. The analysis (scratch code, not in the repository):
+   - The same linear systems were solved with both solvers: the 318 systems of a daskr
+     run and the 314 of an IDA run (heat n = 100, rtol 1e-5). `DSPIGM` and SUNDIALS SPGMR,
+     configured as IDA uses it, take the same number of iterations on every system, with
+     the same restarts and failures. Both counters count Arnoldi steps, restarts
+     included.
+   - The two runs solve different systems because their step sequences differ from step
+     2 on. DASKR raises the order and doubles h after the first step, IDA after the second
+     (`IDACompleteStep` in `ida.c`). The equal step counts at n = 90, 100 are therefore a
+     coincidence of totals.
+   - The cause is the solve whose preconditioned residual already meets the tolerance
+     before any iteration. This happens in most second Newton iterations (89 of 90 at
+     n = 100). `DSPIGM` then returns a zero correction; IDA returns P⁻¹b and applies it.
+     With IDA's choice in a copy of `ddaskr.f`, the gap disappears: 0.97× IDA (interval
+     0.91–1.04) and 1.01× per Newton iteration. Linear convergence failures drop from 391
+     to 237. IDA's rule for the first steps, applied instead, changes nothing measurable.
+   - The same choice makes daskr better on the food web. With P⁻¹b applied, daskr needs
+     52% more Krylov iterations and 25% more steps there, about as many as IDA (36
+     configurations). The accuracy is the same in all variants on both problems. Without
+     a preconditioner there is no difference (0.99×).
+
+   DASKR's choice is therefore not a defect: its effect depends on the problem, and this
+   benchmark gives no reason to change it.
 
 4. **Features** (all three codes):
    - root finding: same roots, error 1e-6 at rtol 1e-6 and 4e-11 at 1e-10 on the linear
