@@ -784,7 +784,8 @@ documented release 0.2.0.
   error of DASKR) from `initialize`, `start`, `correct_initial`, `solve`, `step`, and the
   `init` of the preconditioner types report it with their own error flag. After it, the solver
   is not initialized (from `initialize`) or not started (from the others). The C API returns
-  it too; `DASKR_ABI_VERSION` becomes 2.
+  it too. `DASKR_ABI_VERSION` stays 1: no release has been made, so version 1 is the ABI of
+  the first release.
 - **Descriptive names for the solver internals.** `ddstp`, `ddasic`, `ddasin`, `dnsin`,
   `dlinsin`, `dfnrmin`, `drchek`, `dspigm`, `datv`, ... get names that say what they do; each
   keeps its DASKR name in its documentation, for the comparison with `ddaskr.f`. The vendored
