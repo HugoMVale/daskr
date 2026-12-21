@@ -196,11 +196,11 @@ module daskr_problem
          !! Leading dimension of the matrix of `jac`: `neq` (dense) or `2*ml + mu + 1`
          !! (banded).
    contains
-      procedure :: residual => callback_residual
-      procedure :: jacobian => callback_jacobian
-      procedure :: psetup => callback_psetup
-      procedure :: psolve => callback_psolve
-      procedure :: roots => callback_roots
+      procedure :: residual => callback_problem_residual
+      procedure :: jacobian => callback_problem_jacobian
+      procedure :: psetup => callback_problem_psetup
+      procedure :: psolve => callback_problem_psolve
+      procedure :: roots => callback_problem_roots
    end type callback_problem
 
    abstract interface
@@ -281,7 +281,7 @@ module daskr_problem
 
 contains
 
-   subroutine callback_residual(self, t, y, ydot, cj, delta, ires)
+   subroutine callback_problem_residual(self, t, y, ydot, cj, delta, ires)
       class(callback_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -295,9 +295,9 @@ contains
       ierr = 0
       call self%callbacks%res(self%neq, t, y, ydot, cj, delta, ierr, self%callbacks%data)
       call set_ires(ierr, ires)
-   end subroutine callback_residual
+   end subroutine callback_problem_residual
 
-   subroutine callback_jacobian(self, t, y, ydot, cj, npd, pd, ires)
+   subroutine callback_problem_jacobian(self, t, y, ydot, cj, npd, pd, ires)
       class(callback_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -313,9 +313,9 @@ contains
       call self%callbacks%jac(self%neq, t, y, ydot, cj, self%ldpd, pd, ierr, &
                               self%callbacks%data)
       call set_ires(ierr, ires)
-   end subroutine callback_jacobian
+   end subroutine callback_problem_jacobian
 
-   subroutine callback_psetup(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
+   subroutine callback_problem_psetup(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
       class(callback_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(inout) :: y(self%neq)
@@ -339,9 +339,9 @@ contains
       else if (ierr_user < 0) then
          ires = -2
       end if
-   end subroutine callback_psetup
+   end subroutine callback_problem_psetup
 
-   subroutine callback_psolve(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
+   subroutine callback_problem_psolve(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
       class(callback_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -357,16 +357,16 @@ contains
       if (.not. associated(self%callbacks%psolve)) return
       call self%callbacks%psolve(self%neq, t, y, ydot, savr, wt, cj, epslin, b, ierr, &
                                  self%callbacks%data)
-   end subroutine callback_psolve
+   end subroutine callback_problem_psolve
 
-   subroutine callback_roots(self, t, y, ydot, rval)
+   subroutine callback_problem_roots(self, t, y, ydot, rval)
       class(callback_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
       real(dp), intent(in) :: ydot(self%neq)
       real(dp), intent(out) :: rval(self%nrt)
       call self%callbacks%roots(self%neq, t, y, ydot, self%nrt, rval, self%callbacks%data)
-   end subroutine callback_roots
+   end subroutine callback_problem_roots
 
    pure subroutine set_ires(ierr, ires)
    !! The error flag of DASKR for the `ierr` of a callback; unchanged if `ierr = 0`.

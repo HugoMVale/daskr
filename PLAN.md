@@ -14,7 +14,7 @@ To resume the work, read [Status](#status), then the section of the current wave
 |  1   | Complete the translation to free form     | done        |
 |  2   | Remove `goto` and messages                | done        |
 |  3   | State types instead of `rwork`/`iwork`    | done        |
-|  4   | Fortran API                               | in progress |
+|  4   | Fortran API                               | done        |
 |  5   | C API                                     | to do       |
 |  6   | Removal of legacy code, docs, release     | to do       |
 
@@ -22,6 +22,26 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: review of wave 4 (task 4.6). No difference from the original found beyond
+  the accepted ones. Fixed: a call after a failure of the initial condition calculation
+  continued from steps that were never set up and returned `tout` reached without a step
+  (now it is a first call again, as DASKR with `info(1) = 0`; change of behavior, none in
+  the API fuzz); `solve` of the preconditioner types without a successful `setup` read
+  outside of the arrays (now `-99`); the names of the bindings of `callback_problem`;
+  stale links; the text of `illegal_hmax` (the API refuses only a negative `hmax`).
+  Accepted: the order of the checks of `daskr_config` differs from DASKR (`illegal_id`
+  before `ml`, `mu`; `hmax` and the tolerances checked in `initialize`), no observable
+  effect; after illegal input, `t`, `y`, `ydot` of `solve` are not defined. Valgrind with
+  both compilers: no error, no leak. 159 mutations: 98 killed, 7 equivalent, 54 gaps;
+  closed since: the leading dimension of the banded Jacobian, a negative `ierr` of
+  `psetup`. Open gaps (tests to add): the boundaries of the checks of `daskr_config`
+  (`atol` missing, sizes of `constraints`/`algebraic`, negative `linear_solver`,
+  `initial_conditions`, `h0`, `kmp`, IC controls), the codes 1, 2, 4, 6, 9, 22 of
+  `ilu_check` and the storage lengths with `reorder` and ILUTP, the flags of
+  `ilu_preconditioner%setup` (sign of the ILU flags, `-3`, positive `ierr` of `res`,
+  the limit `nnzmx`), the `-99` size checks of the four types, `nre` of the banded type,
+  the reset of `jroot` and `ic_done` by `start`, a second `correct_initial`, the texts of
+  `message()` and the values of a few codes.
 - 2026-12-21: task 4.5 done: removed `ddaskr` (`daskr_driver`), `daskr_workspace`,
   `daskr_legacy` (`legacy_problem`), the interfaces `ddaskr_*_t`, the legacy procedures of
   the preconditioners and the module variables of `rbdpre`/`rbgpre`, and

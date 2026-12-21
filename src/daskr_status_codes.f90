@@ -76,7 +76,7 @@ module daskr_status_codes
    integer, parameter, public :: illegal_tstop_behind_tout = 9
       !! `info(4) = 1` and `tstop` is behind `tout`
    integer, parameter, public :: illegal_hmax = 10
-      !! `info(7) = 1` and `rwork(2) <= 0`
+      !! A negative maximum step size (DASKR: `info(7) = 1` and `rwork(2) <= 0`)
    integer, parameter, public :: illegal_tout_behind_t = 11
       !! `tout` is behind `t` (in the direction of integration), or `h0` has the wrong
       !! sign
@@ -274,7 +274,7 @@ contains
       case (illegal_tstop_behind_tout)
          text = 'tstop is behind tout'
       case (illegal_hmax)
-         text = 'hmax <= 0'
+         text = 'hmax < 0'
       case (illegal_tout_behind_t)
          text = 'tout is behind t, or h0 has the wrong sign'
       case (illegal_h0)
