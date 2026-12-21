@@ -1,0 +1,245 @@
+# C interface
+
+The public header is [`include/daskr/daskr.h`](include/daskr/daskr.h). It declares the whole
+C API of daskr: a solver of systems of differential-algebraic equations
+`G(t, y, y') = 0` with variable-order BDF methods, direct (dense, banded) or Krylov linear
+solvers, and root finding. The numbers it produces are those of the Fortran API and of the
+original DASKR for the same options, bit by bit. It is meant to be used directly from C or
+C++, and as the base of bindings for other languages through their C foreign-function
+interface (for example, Python's `ctypes`).
+
+Complete programs are in [`example/`](example):
+
+| File | What it shows |
+|------|---------------|
+| [`robertson.c`](example/robertson.c) | Robertson's problem (index 1): dense direct method with an analytic Jacobian, vector tolerances, consistent initial values (`DASKR_IC_ALGEBRAIC`), root finding and continuation after `DASKR_ROOT_FOUND`, statistics. |
+| [`heat.c`](example/heat.c) | 2D heat equation: Krylov method with the built-in banded preconditioner, root functions. |
+| [`heat_ilu.c`](example/heat_ilu.c) | The same problem with the built-in incomplete LU preconditioner and its options. |
+
+Each example checks its result and returns a nonzero exit status if it is wrong.
+
+## Building and linking
+
+With meson, the library, the header and the Fortran modules are installed by
+`meson install`. The header is included as `<daskr/daskr.h>`, with the `include` directory of
+the installation (or `c/include` of the source tree) on the include path. The examples and
+tests of the repository are built by `meson setup builddir -Dbuild_examples=true
+-Dbuild_tests=true`, and meson links them as in the snippet below.
+
+The library is written in Fortran, so a program that is linked with the static library needs
+the Fortran runtime:
+
+- With meson, add `link_language: 'fortran'` to the `executable()`, which makes the Fortran
+  compiler the linker:
+
+  ```meson
+  executable('myprog', 'myprog.c',
+             include_directories: include_directories('c/include'),
+             dependencies: cc.find_library('m', required: false),
+             link_language: 'fortran',
+             link_with: daskr_lib)
+  ```
+
+- By hand, use `gfortran` as the linker, or add the runtime library:
+
+  ```sh
+  gcc -std=c99 -c myprog.c -I<prefix>/include
+  gfortran myprog.o -L<prefix>/lib -ldaskr -lm -o myprog      # or: gcc ... -lgfortran -lm
+  ```
+
+  The library does not need a separate BLAS if it was built with the vendored one
+  (`-Dblas_option=refblas`); otherwise link the BLAS that it was built with.
+
+- The shared library (`-Dbuild_shared=true`) carries its dependencies, so a plain C linker
+  and `-ldaskr` are enough, provided that the runtime library is found at load time.
+
+The examples compile without warnings with `-std=c99 -Wall -Wextra -pedantic`.
+
+## Life cycle of a handle
+
+All the state of a problem is in an opaque handle, `daskr_solver *`.
+
+```c
+#include <daskr/daskr.h>
+
+daskr_solver *s = daskr_create();                  /* NULL only if memory runs out */
+
+daskr_config config;
+daskr_config_defaults(&config);                   /* then set what differs */
+config.ntol = 1; config.rtol = &rtol; config.atol = &atol;
+
+daskr_callbacks cb = {res, jac, NULL, NULL, NULL}; /* res, jac, psetup, psolve, roots */
+
+int code = daskr_initialize(s, neq, nroots, &cb, &data, &config);
+code = daskr_start(s, t0, y0, ydot0);             /* the initial point */
+code = daskr_correct_initial(s, tout, NULL, y, ydot);   /* optional */
+code = daskr_solve(s, tout, NULL, &t, y, ydot, NULL);   /* as often as needed */
+daskr_destroy(s);
+```
+
+1. `daskr_create` allocates the handle.
+2. `daskr_initialize` checks the configuration, allocates all the memory of the solver and
+   copies the callbacks, the configuration and the arrays it points to (the tolerances, `constraints`,
+   `algebraic`). Afterwards the caller can release or change them. Calling it again
+   re-initializes the handle (new size, new options). After a failure the handle is not
+   initialized.
+3. `daskr_start` sets the initial point `t0`, `y0`, `ydot0` (copied) and resets the counters.
+   It can be called again to begin a new integration of the same problem.
+4. `daskr_correct_initial` (optional) computes consistent initial values. It needs
+   `config.initial_conditions` to be `DASKR_IC_ALGEBRAIC` (compute the algebraic components
+   of `y` and the differential ones of `ydot`; it needs `config.algebraic`) or `DASKR_IC_Y`
+   (compute `y` from `ydot`), and it must be called before the first step. If `config.initial_conditions`
+   is set but this function is not called, `daskr_solve` and `daskr_step` do the calculation
+   at the first call. It returns `DASKR_INITIAL_CONDITIONS`.
+5. `daskr_solve` integrates towards `tout` and returns `DASKR_TOUT_REACHED`, or
+   `DASKR_TSTOP_REACHED` if the optional `tstop` is reached first, or `DASKR_ROOT_FOUND`
+   (see below). `daskr_step` does the same, but returns after every step with
+   `DASKR_STEP_TAKEN`. The solution is `y` and `ydot` at the returned `t`. To go on, call it
+   again, with a new `tout` after a `tout` or `tstop` return.
+6. `daskr_get_statistics` and `daskr_get_tolerances` can be called at any time;
+   `daskr_set_max_step` and `daskr_set_max_order` change the two limits between calls.
+7. `daskr_destroy` releases everything. `NULL` is ignored.
+
+Between steps 5 and 7 the handle can be re-started (step 3) or re-initialized (step 2) any
+number of times.
+
+## Status codes and messages
+
+Every function that takes a handle returns an `int`: a value of `enum daskr_status_code`.
+**A negative value is an error; zero or positive is success.** The positive values of
+`daskr_solve` are the information about why it returned (`DASKR_TOUT_REACHED`,
+`DASKR_TSTOP_REACHED`, `DASKR_ROOT_FOUND`); the codes are those of `idid` of the original
+DASKR.
+
+- `daskr_message(s)` is a text that describes the last status of the handle. The string
+  belongs to the handle and is valid until the next call with it; copy it if you need it
+  longer. With `s == NULL` it returns a static text.
+- `daskr_status_string(code)` is the static name of a code (`"DASKR_TOUT_REACHED"`).
+- `DASKR_ILLEGAL_INPUT` (-33) means that an argument or option is wrong. Then
+  `daskr_status_detail(s)` gives the reason, a value of `enum daskr_illegal_reason`
+  (`DASKR_ILLEGAL_RTOL`, `DASKR_ILLEGAL_PRECONDITIONER`, ...), and `daskr_message(s)` describes it
+  (for the preconditioner options it names the option). For any other status it returns 0.
+- The getters (`daskr_get_*`) store a status only if they fail.
+- The only error that the library does not return is running out of memory: it stops the
+  program, except in `daskr_create`, which returns `NULL`.
+
+```c
+if (code < 0) {
+    fprintf(stderr, "daskr: %s (%d), reason %d: %s\n", daskr_status_string(code), code,
+            daskr_status_detail(s), daskr_message(s));
+}
+```
+
+After `DASKR_TOO_MANY_STEPS` (`config.max_steps`, default 500, steps were taken in the call) and
+`DASKR_TOO_MUCH_ACCURACY` (the solver increased the tolerances; see `daskr_get_tolerances`),
+the integration can be continued by calling `daskr_solve` again. After the other negative
+codes the integration has failed: do not continue it, but fix the cause and call
+`daskr_start` again.
+
+## Conventions
+
+- **Indices** start at 0. Arrays of the solution have `neq` elements.
+- **Matrices** are stored by columns (column-major). The element `(i, j)` of the dense
+  iteration matrix passed to `jac` is `pd[i + j*ldpd]`, with `ldpd = neq`. For
+  `DASKR_BANDED`, with half-bandwidths `ml` and `mu`, `ldpd = 2*ml + mu + 1` and the element
+  of the band (`-mu <= i - j <= ml`) is `pd[(i - j + ml + mu) + j*ldpd]`: the band storage of
+  LINPACK, whose first `ml` rows are work space. `pd` is zero on entry; set only the nonzero
+  elements. The matrix is `dG/dy + cj*dG/dydot`, with `cj` given to the callback.
+- **Booleans** are `int`: 0 is false, any other value true.
+- **Copies.** The solver copies the configuration, with the arrays that it points to, and the
+  initial values. The arrays passed to a callback are valid only during that call.
+- **Defaults.** `daskr_config_defaults` sets every member; only `ntol`, `rtol` and `atol`
+  (scalar tolerances if `ntol == 1`, otherwise `ntol == neq`) are required. For most numerical controls
+  0 means "let the solver choose". The ILU options `ilu_lenpfac` and `ilu_lenplufac` have no
+  default: they are required with `DASKR_PRECOND_ILU` (see below).
+- **Callbacks.** The return value of `res`, `jac`, `psetup` and `psolve` is 0 for success; a
+  positive value means that the evaluation failed or the input is illegal in a way that a
+  smaller step may cure (for example `y` outside the domain of `G`: the solver retries, and
+  after repeated failures returns `DASKR_CALLBACK_RECOVERABLE`); a negative value stops the
+  integration (`DASKR_CALLBACK_STOP`, or `DASKR_PSOLVE_FAILED` for `psolve`). The root
+  function `roots` returns `void`, so it cannot stop the integration: set a flag in the
+  user data and return a negative value from the next call of `res`. The pointer `data`
+  given to `daskr_initialize` is passed to every callback.
+- **Callbacks must not call the library on their own handle.** Such a call is refused with
+  `DASKR_ILLEGAL_INPUT` and the reason `DASKR_ILLEGAL_REENTRANT_CALL`. They must not let an
+  exception or `longjmp` leave through the library. Other handles can be used.
+- **Thread safety.** The library has no global state. Different handles can be used at the
+  same time from different threads; one handle must not be used by two threads at the
+  same time. (`daskr_destroy` of a handle whose solver is running is ignored.)
+- **Roots.** If `nroots > 0` (given to `daskr_initialize`), `roots` is required. When
+  `daskr_solve` returns `DASKR_ROOT_FOUND`, `t`, `y` and `ydot` are at the root, and the
+  optional `roots` array (`nroots` elements) tells which function has a zero: 1 if it
+  increases, -1 if it decreases, 0 if it has no zero. To continue towards the same
+  `tout`, call `daskr_solve` again.
+- **ABI version.** `DASKR_ABI_VERSION` changes whenever a function is added or a signature,
+  a struct layout or an enumeration value changes. Bindings that mirror the declarations
+  should compare it with `daskr_abi_version()`.
+
+## Linear solvers and preconditioners
+
+`config.linear_solver` selects the method for the linear systems of the Newton iteration:
+
+- `DASKR_DENSE` (default): dense iteration matrix. `jac` is optional; without it the matrix
+  is approximated by finite differences.
+- `DASKR_BANDED`: banded matrix with half-bandwidths `ml` and `mu`; `jac` is optional.
+- `DASKR_KRYLOV`: preconditioned GMRES, controlled by the options `krylov_*`
+  (`krylov_max_dimension`, `krylov_orthogonalization`, `krylov_max_restarts`,
+  `krylov_tolerance`). The preconditioner is selected by `config.preconditioner`:
+  - `DASKR_PRECOND_USER` (default): your own `psetup` and `psolve` callbacks. Without
+    `psolve` there is no preconditioning.
+  - `DASKR_PRECOND_BANDED`: a built-in banded approximation of the iteration matrix, by
+    finite differences of `res`, with half-bandwidths `precond_ml` and `precond_mu`
+    (`0 <= precond_* < neq`). `psetup` and `psolve` must be `NULL`.
+  - `DASKR_PRECOND_ILU`: a built-in incomplete LU factorization (SPARSKIT) of a sparse
+    approximation of the iteration matrix, by finite differences of `res`, with
+    `precond_ml`, `precond_mu` (`1 <= precond_* < neq`) and the options `ilu_*`:
+    `ilu_method` (`DASKR_ILU_ILUT`, or `DASKR_ILU_ILUTP` with column pivoting), `ilu_lenpfac` and
+    `ilu_lenplufac` (storage, `>= 2`, required), `ilu_lfil`, `ilu_tolilut`, `ilu_permtol`, `ilu_reorder`,
+    `ilu_row_norm`, `ilu_norm_type`, `ilu_scale_columns`. A wrong option is reported as
+    `DASKR_ILLEGAL_PRECONDITIONER`, and the message names it. `psetup` and `psolve` must be
+    `NULL`.
+
+  The calls of `res` made by a built-in preconditioner are counted separately, in
+  `nre_precond` of `daskr_statistics`; the total is `nre + nre_precond`.
+
+## A minimal program
+
+```c
+#include <daskr/daskr.h>
+#include <stdio.h>
+
+/* y' = -y, written as G = ydot + y = 0 */
+static int res(int neq, double t, const double *y, const double *ydot, double cj,
+               double *delta, void *data)
+{
+    (void)neq; (void)t; (void)cj; (void)data;
+    delta[0] = ydot[0] + y[0];
+    return 0;
+}
+
+int main(void)
+{
+    const double rtol = 1e-8, atol = 1e-10;
+    double y[1] = {1.0}, ydot[1] = {-1.0}, t;
+    daskr_callbacks cb = {res, NULL, NULL, NULL, NULL};
+    daskr_config config;
+    daskr_solver *s = daskr_create();
+    int code;
+
+    if (s == NULL) return 1;
+    daskr_config_defaults(&config);
+    config.ntol = 1;
+    config.rtol = &rtol;
+    config.atol = &atol;
+
+    code = daskr_initialize(s, 1, 0, &cb, NULL, &config);
+    if (code >= 0) code = daskr_start(s, 0.0, y, ydot);
+    if (code >= 0) code = daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL);
+    if (code < 0)
+        fprintf(stderr, "error: %s\n", daskr_message(s));
+    else
+        printf("y(%g) = %.6f\n", t, y[0]);
+    daskr_destroy(s);
+    return code < 0;
+}
+```

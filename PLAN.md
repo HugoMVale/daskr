@@ -744,7 +744,7 @@ const char *daskr_status_string(int code);         /* short name of a code, stat
 | 5.0 ✅ | Tests for the open gaps of the review of wave 4 (see the log) | worker | |
 | 5.1a ✅ | `c/include/daskr/daskr.h`, documented; the `bind(C)` interfaces of the callbacks and the `bind(C)` types in `src/daskr_capi.f90` | orchestrator | |
 | 5.1b ✅ | `daskr_capi.f90` complete; meson (C, shared library); `test_capi.f90` (the C functions called from Fortran, compared bit by bit with `daskr_solver`); C tests of the life cycle and of the errors | worker | 5.1a |
-| 5.1c | C examples (Robertson dense with a root, heat with Krylov and the banded preconditioner, a problem with ILU), `c/README.md` | worker | 5.1b |
+| 5.1c ✅ | C examples (Robertson dense with a root, heat with Krylov and the banded preconditioner, a problem with ILU), `c/README.md` | worker | 5.1b |
 | 5.2 | Export lists and their check; `c/test/test_threads.c` (several handles in several threads, results equal to one thread), under ThreadSanitizer (`-Db_sanitize=thread`) with gfortran | worker | 5.1b |
 | 5.3 | Independent review, mutation tests of the C layer, valgrind with both compilers | reviewer | 5.1c, 5.2 |
 

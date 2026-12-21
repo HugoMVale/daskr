@@ -115,7 +115,7 @@ module daskr_status_codes
    integer, parameter, public :: illegal_not_initialized = 40
       !! the solver was not initialized, or its initialization failed
    integer, parameter, public :: illegal_not_started = 41
-      !! no integration was started (`start`), or it was stopped by a failure
+      !! no integration was started (`start`)
    integer, parameter, public :: illegal_callback = 42
       !! a required callback is not associated
    integer, parameter, public :: illegal_size = 43

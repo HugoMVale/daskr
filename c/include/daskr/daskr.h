@@ -158,7 +158,7 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_ROOTS_TOO_CLOSE = 31,
     /** The handle was not initialized, or its initialization failed. */
     DASKR_ILLEGAL_NOT_INITIALIZED = 40,
-    /** No integration was started (daskr_start()), or it was stopped by a failure. */
+    /** No integration was started (daskr_start()). */
     DASKR_ILLEGAL_NOT_STARTED = 41,
     /** A required callback is NULL, or a callback is given that the configuration does not
      *  allow. */
