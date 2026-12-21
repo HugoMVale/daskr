@@ -464,6 +464,14 @@ contains
          end if
          if (e%idid < 0 .and. e%idid /= DASKR_ILLEGAL_INPUT .and. e%h == 0 &
              .and. e%counters(1) == 0) p%ic_failure = e%idid
+         if (.not. strict .and. (name == 'accuracy 2' .or. name == 'accuracy 3')) then
+            ! The continuation after `DASKR_TOO_MUCH_ACCURACY` runs at the limit of the
+            ! precision: its outcome depends on rounding (with FMA: -7 after 312 steps,
+            ! instead of -1 after 500). Only strict comparison checks the record.
+            if (status%ok() .or. status%code == DASKR_ILLEGAL_INPUT) &
+               call fail(name//': expected a failure of the integration')
+            return
+         end if
          if (status%code /= e%idid) then
             call fail(name//': status differs from idid')
             return
