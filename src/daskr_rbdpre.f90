@@ -125,6 +125,8 @@ module daskr_rbdpre
          !! Work space of one block.
       real(dp), allocatable :: uw(:)
          !! Copy of `u`, which is perturbed.
+      logical, private :: factored = .false.
+         !! `setup` succeeded since `init`: `solve` can be called.
    contains
       procedure :: init => rbd_preconditioner_init
       procedure :: setup => rbd_preconditioner_setup
@@ -134,11 +136,10 @@ module daskr_rbdpre
 contains
 
    subroutine rbd_factor(t, mx, my, mp, mpd, u, r0, rblock, r1, rewt, cj, bd, ipbd, ierr)
-   !! Kernel of [[pjac_rbdpre]] and of `rbd_preconditioner%setup`: generates and
-   !! factorizes
-   !! the diagonal blocks of \(c_J I_d - \partial R/ \partial u\) for a mesh of `mx` by
-   !! `my` points, with `mp` variables per point, the first `mpd` of them differential.
-   !! `u` is perturbed and restored.
+   !! Kernel of `rbd_preconditioner%setup`: generates and factorizes the diagonal blocks
+   !! of \(c_J I_d - \partial R/ \partial u\) for a mesh of `mx` by `my` points, with `mp`
+   !! variables per point, the first `mpd` of them differential. `u` is perturbed and
+   !! restored.
       use daskr_linpack, only: dgefa
 
       real(dp), intent(in) :: t
@@ -207,7 +208,7 @@ contains
    end subroutine rbd_factor
 
    pure subroutine rbd_solve(mx, my, mp, b, bd, ipbd)
-   !! Kernel of [[psol_rbdpre]] and of `rbd_preconditioner%solve`.
+   !! Kernel of `rbd_preconditioner%solve`.
       use daskr_linpack, only: dgesl
 
       integer, intent(in) :: mx
@@ -252,6 +253,7 @@ contains
          !! unusable after an error.
 
       self%ns = 0
+      self%factored = .false.
       if (mx < 1) then
          ierr = 1
       else if (my < 1) then
@@ -297,6 +299,7 @@ contains
          !! `0` success; `k > 0` zero pivot; `-99` not initialized or wrong size.
 
       ierr = 0
+      self%factored = .false.
       if (self%ns < 1) then
          ierr = -99
          return
@@ -309,6 +312,7 @@ contains
       self%uw = u
       call rbd_factor(t, self%mx, self%my, self%ns, self%nsd, self%uw, r0, rblock, &
                       self%r1, rwt, cj, self%bd, self%ipbd, ierr)
+      self%factored = ierr == 0
 
    end subroutine rbd_preconditioner_setup
 
@@ -319,9 +323,10 @@ contains
       real(dp), intent(inout) :: b(:)
          !! Right-hand side on entry, solution on return.
       integer, intent(out) :: ierr
-         !! `0` success; `-99` not initialized or wrong size of `b`.
+         !! `0` success; `-99` no successful `setup` since `init`, or wrong size of `b`.
 
-      if (self%ns < 1 .or. size(b) /= self%ns*self%mx*self%my) then
+      if (.not. self%factored .or. self%ns < 1 &
+          .or. size(b) /= self%ns*self%mx*self%my) then
          ierr = -99
          return
       end if

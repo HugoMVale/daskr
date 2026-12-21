@@ -74,6 +74,8 @@ module daskr_banpre
          !! Copy of `ydot`, which is perturbed.
       real(dp), allocatable, private :: wk(:)
       integer, allocatable, private :: ipvt(:)
+      logical, private :: factored = .false.
+         !! `setup` succeeded since `init`: `solve` can be called.
    contains
       procedure :: init => banded_preconditioner_init
       procedure :: setup => banded_preconditioner_setup
@@ -169,6 +171,7 @@ contains
          !! The object is unusable after an error.
 
       self%neq = 0
+      self%factored = .false.
       if (neq < 1) then
          ierr = 1
       else if (ml < 0 .or. ml > neq - 1) then
@@ -229,6 +232,7 @@ contains
       integer :: j, mba, ml, mu
 
       ierr = 0
+      self%factored = .false.
       if (self%neq < 1 .or. neq /= self%neq) then
          ierr = -99
          return
@@ -251,6 +255,7 @@ contains
       end do
 
       call dgbfa(self%p, 2*ml + mu + 1, neq, ml, mu, self%ipvt, ierr)
+      self%factored = ierr == 0
 
    end subroutine banded_preconditioner_setup
 
@@ -263,9 +268,9 @@ contains
       real(dp), intent(inout) :: b(:)
          !! Right-hand side on entry, solution on return.
       integer, intent(out) :: ierr
-         !! `0` success; `-99` not initialized or wrong size of `b`.
+         !! `0` success; `-99` no successful `setup` since `init`, or wrong size of `b`.
 
-      if (self%neq < 1 .or. size(b) /= self%neq) then
+      if (.not. self%factored .or. self%neq < 1 .or. size(b) /= self%neq) then
          ierr = -99
          return
       end if

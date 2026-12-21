@@ -151,6 +151,7 @@ program test_preconditioners
    call alternate_rb()
    call alternate_banded()
    call alternate_ilu()
+   call solve_without_setup()
 
    if (nfail > 0) then
       print '(a,i0,a)', 'test_preconditioners: ', nfail, ' failure(s)'
@@ -561,6 +562,37 @@ contains
       call check(all(tc == sc), 'alternate banded: object c')
       call check(all(td == sd), 'alternate banded: object d')
    end subroutine alternate_banded
+
+   subroutine solve_without_setup()
+   !! `solve` without a successful `setup` since `init` returns `-99`, and leaves `b`.
+      integer, parameter :: neq = 12
+      type(banded_preconditioner) :: pb
+      type(ilu_preconditioner) :: pi
+      type(rbd_preconditioner) :: pr
+      type(rbg_preconditioner) :: pg
+      real(dp) :: b(neq), b18(18), b32(32), x(neq, neq + 3), sol(neq, neq + 3), w(neq)
+      integer :: ierr
+      b = 1
+      call pb%init(neq, 1, 1, ierr)
+      call pb%solve(b, ierr)
+      call check(ierr == -99 .and. all(b == 1), 'banded: solve before setup')
+      call fill_rhs(neq, x)
+      call banded_new(neq, 1, 1, x, ierr, sol, pb, fail=1)
+      call pb%solve(b, ierr)
+      call check(ierr == -99 .and. all(b == 1), 'banded: solve after a failed setup')
+      call pi%init(neq, ilu_options(ml=1, mu=1, lenpfac=5, lenplufac=5, lfil=3), ierr)
+      w = 1
+      call pi%solve(b, w, ierr)
+      call check(ierr == -99 .and. all(b == 1), 'ilu: solve before setup')
+      b18 = 1
+      call pr%init(3, 3, 2, 1, ierr)
+      call pr%solve(b18, ierr)
+      call check(ierr == -99 .and. all(b18 == 1), 'rbd: solve before setup')
+      b32 = 1
+      call pg%init(4, 4, 2, 1, 2, 2, ierr)
+      call pg%solve(b32, ierr)
+      call check(ierr == -99 .and. all(b32 == 1), 'rbg: solve before setup')
+   end subroutine solve_without_setup
 
    subroutine alternate_ilu()
       type(ilu_preconditioner) :: i1, i2, i3, i4

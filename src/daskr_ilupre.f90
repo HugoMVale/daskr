@@ -136,6 +136,8 @@ module daskr_ilupre
       real(dp), allocatable :: wk(:)
       integer, public :: nre = 0
          !! Number of calls of `res` made by `setup`, accumulated.
+      logical, private :: factored = .false.
+         !! `setup` succeeded since `init`: `solve` can be called.
    contains
       procedure :: init => ilu_preconditioner_init
       procedure :: setup => ilu_preconditioner_setup
@@ -326,7 +328,7 @@ contains
    pure subroutine ilu_collect( &
       j, neq, ml, mu, h, rewt, r1, r0, y, ydot, ysave, ydsave, nnzmx, rcoo, jcoo, icoo, &
       nnz, overflow)
-   !! Restores the components of `y` and `ydot` perturbed by [[ilu_perturb]] and appends
+   !! Restores the components of `y` and `ydot` perturbed by `ilu_perturb` and appends
    !! the nonzero difference quotients to the coordinate format. `overflow` is `.true.` if
    !! more than `nnzmx` nonzeros are found.
       integer, intent(in) :: j
@@ -606,6 +608,7 @@ contains
       integer :: lrwp, liwp
 
       self%neq = 0
+      self%factored = .false.
       if (neq < 1) then
          ierr = 40
          return
@@ -664,6 +667,7 @@ contains
       logical :: overflow, stop_res, done
 
       ierr = 0
+      self%factored = .false.
       if (self%neq < 1 .or. neq /= self%neq) then
          ierr = -99
          return
@@ -723,6 +727,7 @@ contains
          self%lqperm = lqperm
       end if
       if (.not. stop_res .and. ierr < 0) ierr = -ierr
+      self%factored = ierr == 0
 
    end subroutine ilu_preconditioner_setup
 
@@ -735,9 +740,11 @@ contains
       real(dp), intent(in) :: rwt(:)
          !! Weights, as received by `psolve` (used only with `scale_columns`).
       integer, intent(out) :: ierr
-         !! `0` success; `-99` not initialized or wrong size of `b` or `rwt`.
+         !! `0` success; `-99` no successful `setup` since `init`, or wrong size of `b` or
+         !! `rwt`.
 
-      if (self%neq < 1 .or. size(b) /= self%neq .or. size(rwt) /= self%neq) then
+      if (.not. self%factored .or. self%neq < 1 .or. size(b) /= self%neq &
+          .or. size(rwt) /= self%neq) then
          ierr = -99
          return
       end if
