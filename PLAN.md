@@ -732,7 +732,9 @@ const char *daskr_status_string(int code);         /* short name of a code, stat
 - **ABI.** `DASKR_ABI_VERSION` in the header and `daskr_abi_version()` change whenever a function,
   a structure or a value changes. The shared library exports only the `daskr_*` functions of
   this header (version script on Linux, export list on macOS, `.def` on Windows), so that the
-  vendored BLAS does not clash with another one.
+  vendored BLAS does not clash with another one. Decided after 5.2: the shared library is the C
+  ABI only; Fortran programs use the static library (the tests and examples of a shared
+  build link the objects of the library).
 - **Memory.** Allocation failures in `daskr_create` return NULL; elsewhere the Fortran code
   allocates without `stat` (as the Fortran API): out of memory stops the program. Noted for
   wave 6.

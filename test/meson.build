@@ -1,15 +1,3 @@
-# The Fortran tests use the Fortran API. The shared library exports only the C API, so they
-# link the objects of the library (the same that went into it) instead of the library.
-if get_option('build_shared')
-  fortran_test_link = {
-    'objects': daskr_lib.extract_all_objects(recursive: true),
-    'link_with': blas_libs,
-    'dependencies': blas_deps,
-  }
-else
-  fortran_test_link = {'link_with': daskr_lib}
-endif
-
 tests = [
   'krdem1',
   'krdem2',
@@ -27,7 +15,7 @@ foreach t : tests
   exe = executable(
     'test-@0@'.format(t),
     sources: files('test_@0@.f90'.format(t.underscorify())),
-    kwargs: fortran_test_link,
+    kwargs: fortran_link,
   )
   # From the root of the repository: `test_api` reads `test/api_expected.txt`
   if use_valgrind
@@ -49,7 +37,7 @@ reference_cases = fs.read('reference/cases.txt').strip().split('\n')
 reference_exe = executable(
   'test-reference',
   sources: files('reference_cases.f90', 'reference_adapter.f90', 'test_reference.f90'),
-  kwargs: fortran_test_link,
+  kwargs: fortran_link,
 )
 
 foreach c : reference_cases

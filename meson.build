@@ -201,6 +201,19 @@ endif
 
 daskr_dep = declare_dependency(link_with: [daskr_lib], dependencies: blas_deps)
 
+# The Fortran programs of the project (tests, examples) use the Fortran API. The shared
+# library is the C ABI: it exports only the functions of the C API. So, in a shared build,
+# they link the objects of the library (the same that went into it) instead of the library.
+if get_option('build_shared')
+  fortran_link = {
+    'objects': daskr_lib.extract_all_objects(recursive: true),
+    'link_with': blas_libs,
+    'dependencies': blas_deps,
+  }
+else
+  fortran_link = {'link_with': daskr_lib}
+endif
+
 # Valgrind: wrap the tests
 valgrind = find_program('valgrind', required: get_option('valgrind_tests'))
 use_valgrind = get_option('valgrind_tests') and valgrind.found()

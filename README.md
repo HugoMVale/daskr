@@ -91,6 +91,10 @@ To run the tests, do:
 meson test -C builddir
 ```
 
+The library is static by default. With `-Dbuild_shared=true`, it is a shared library that
+exports only the C API (`c/include/daskr/daskr.h`, see [c/README.md](c/README.md)), for C
+programs and bindings to other languages; Fortran programs use the static library.
+
 ## Licence
 
 * The original `daskr` code is covered by this [license](./original/LICENSE).
