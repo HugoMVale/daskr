@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/preconds/dbanpre.f`
-!-----------------------------------------------------------------------------------------
-
 module daskr_banpre
 !! # Preconditioner Routines for Banded Problems
 !!

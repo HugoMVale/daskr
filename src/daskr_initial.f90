@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/solver/ddaskr.f`
-!-----------------------------------------------------------------------------------------
-
 module daskr_initial
 !! Calculation of consistent initial conditions.
 

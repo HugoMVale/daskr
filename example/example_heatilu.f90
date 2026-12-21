@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/examples/dheatilu.f`
-!-----------------------------------------------------------------------------------------
-
 module heatilu_m
 !! Procedures for [[example_heatilu]].
 

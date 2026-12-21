@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/solver/ddaskr.f`
-!-----------------------------------------------------------------------------------------
-
 module daskr_state
 !! The state and the options of an integration, and the logic of the solver that works on
 !! them: preparation of the first call and of the continuations, the loop of the steps,

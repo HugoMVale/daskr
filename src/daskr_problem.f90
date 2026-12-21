@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/solver/ddaskr.f`
-!-----------------------------------------------------------------------------------------
-
 module daskr_problem
 !! The procedures that the user supplies to the solver, and what the solver needs from
 !! them.

@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/examples/dweb.f`
-!-----------------------------------------------------------------------------------------
-
 module web_par
    !! Common set of parameters for [[example_web]].
 

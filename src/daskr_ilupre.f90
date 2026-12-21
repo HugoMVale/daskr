@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/preconds/dilupre.f`
-!-----------------------------------------------------------------------------------------
-
 module daskr_ilupre
 !! # Preconditioner Routines for Sparse Problems
 !!

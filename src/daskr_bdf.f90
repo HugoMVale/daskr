@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/solver/ddaskr.f`
-!-----------------------------------------------------------------------------------------
-
 module daskr_bdf
 !! One step of the variable-order BDF method, and interpolation of the solution.
 

@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/preconds/drbgpre.f`
-!-----------------------------------------------------------------------------------------
-
 module daskr_rbgpre
 !! # Preconditioner Tools for Reaction-Transport Problems. Part II: Block-Grouping in Block-Diagonal Reaction-Based Factor
 !!

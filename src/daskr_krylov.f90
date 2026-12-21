@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/solver/ddaskr.f`
-!-----------------------------------------------------------------------------------------
-
 module daskr_krylov
 !! Preconditioned GMRES for the Krylov methods.
 

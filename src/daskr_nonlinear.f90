@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/solver/ddaskr.f`
-!-----------------------------------------------------------------------------------------
-
 module daskr_nonlinear
 !! The corrector of the integration step: a modified Newton iteration, with a direct or a
 !! Krylov linear solver (DNEDD/DNSD and DNEDK/DNSK in DASKR).

@@ -1,7 +1,3 @@
-!-----------------------------------------------------------------------------------------
-! Adapted from original Fortran code in `original/solver/ddaskr.f`
-!-----------------------------------------------------------------------------------------
-
 module daskr_linear_solver
 !! The linear solvers of the Newton iterations: the abstract type [[linear_solver]],
 !! and the iteration matrix and linear solver for the direct methods (dense and
