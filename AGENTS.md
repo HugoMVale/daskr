@@ -66,6 +66,9 @@ These apply to new and modified code; not all existing code complies yet.
 - **Standard**: Fortran 2018, free form, lower case, at most 90 columns, 3-space indentation.
 - **Modules**: all procedures are in modules named `daskr` or `daskr_*`, with `implicit none`,
   `private` by default, and `use ..., only:`.
+- **End statements**: name the unit: `end module daskr_x`, `end type t`, `end subroutine s`,
+  `end function f`, `end program p`, also for interface bodies and internal procedures. Only
+  the end of an unnamed interface block stays `end interface`.
 - **Control flow**: no `goto`, labels or `data`. Prefer early returns and small procedures to
   flags that only replace a `goto`.
 - **Operators**: `<`, `==`, `/=`, not `.lt.`, `.eq.`, `.ne.`.
