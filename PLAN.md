@@ -15,7 +15,7 @@ To resume the work, read [Status](#status), then the section of the current wave
 |  2   | Remove `goto` and messages                | done        |
 |  3   | State types instead of `rwork`/`iwork`    | done        |
 |  4   | Fortran API                               | done        |
-|  5   | C API                                     | to do       |
+|  5   | C API                                     | in progress |
 |  6   | Removal of legacy code, docs, release     | to do       |
 
 ### Log
@@ -637,8 +637,117 @@ to `iwork`/`rwork`) are not compared in 4.3a; the test says so.
 
 ### Wave 5 — C API
 
-- **5.1** `daskr_capi.f90`, `c/include/daskr/daskr.h`, C tests and examples.
-- **5.2** Export lists and their check; a test with several threads, also under ThreadSanitizer.
+Goal: C programs, and later the Python bindings (through `ctypes` or `cffi`), use the solver
+through a stable C ABI: one header, `c/include/daskr/daskr.h`, and a shared library that exports
+only its functions. The C API is a thin layer over `daskr_solver`: same options, same status
+codes, same numbers bit by bit.
+
+#### Header
+
+```c
+typedef struct daskr_solver daskr_solver;          /* opaque */
+
+/* Callbacks: arrays of length neq unless stated, valid only during the call. Return 0,
+   > 0 recoverable (the solver retries with a smaller step), < 0 stop. */
+typedef int (*daskr_res_fn)(int neq, double t, const double *y, const double *ydot,
+                            double cj, double *delta, void *data);
+typedef int (*daskr_jac_fn)(int neq, double t, const double *y, const double *ydot,
+                            double cj, int ldpd, double *pd, void *data);
+typedef int (*daskr_psetup_fn)(int neq, double t, const double *y, const double *ydot,
+                               const double *savr, const double *rwt, double h, double cj,
+                               void *data);
+typedef int (*daskr_psolve_fn)(int neq, double t, const double *y, const double *ydot,
+                               const double *savr, const double *rwt, double cj,
+                               double epslin, double *b, void *data);
+typedef void (*daskr_roots_fn)(int neq, double t, const double *y, const double *ydot,
+                               int nroots, double *rval, void *data);
+
+typedef struct { daskr_res_fn res; daskr_jac_fn jac; daskr_psetup_fn psetup;
+                 daskr_psolve_fn psolve; daskr_roots_fn roots; } daskr_callbacks;
+
+typedef struct {                  /* daskr_config_defaults fills it; the solver copies it */
+    int ntol; const double *rtol; const double *atol;   /* ntol = 1 or neq; required */
+    int linear_solver; int ml, mu;                       /* DASKR_DENSE, _BANDED, _KRYLOV */
+    double hmax, h0; int max_order, max_steps;
+    int nonnegative; const int *constraints;             /* NULL, or neq values -2..2 */
+    int initial_conditions; const int *algebraic;        /* NULL, or neq values 0/1 */
+    int exclude_algebraic;
+    int initial_max_iterations, initial_max_jacobians, initial_max_h, initial_line_search;
+    double initial_newton_factor, initial_step_tolerance;
+    int krylov_max_dimension, krylov_orthogonalization, krylov_max_restarts;
+    double krylov_tolerance;
+    int preconditioner;               /* DASKR_PRECOND_USER, _BANDED, _ILU (Krylov only) */
+    int precond_ml, precond_mu;                          /* banded and ILU */
+    int ilu_method, ilu_lenpfac, ilu_lenplufac, ilu_lfil, ilu_reorder, ilu_row_norm,
+        ilu_norm_type, ilu_scale_columns; double ilu_tolilut, ilu_permtol;
+} daskr_config;
+
+typedef struct { int nst, nre, nje, netf, ncfn, ncfl, nni, nli, nps, nrte, nre_precond;
+                 double h_last, h_next, tn; int order_last, order_next; } daskr_statistics;
+
+int  daskr_abi_version(void);
+daskr_solver *daskr_create(void);                  /* NULL if out of memory */
+void daskr_destroy(daskr_solver *s);               /* NULL is ignored */
+void daskr_config_defaults(daskr_config *config);
+int  daskr_initialize(daskr_solver *s, int neq, int nroots, const daskr_callbacks *cb,
+                      void *data, const daskr_config *config);
+int  daskr_start(daskr_solver *s, double t0, const double *y0, const double *ydot0);
+int  daskr_correct_initial(daskr_solver *s, double tout, const double *tstop,
+                           double *y, double *ydot);        /* tstop, y, ydot may be NULL */
+int  daskr_solve(daskr_solver *s, double tout, const double *tstop, double *t, double *y,
+                 double *ydot, int *roots);                 /* roots: NULL if nroots = 0 */
+int  daskr_step(...same as daskr_solve...);
+int  daskr_set_max_step(daskr_solver *s, double hmax);
+int  daskr_set_max_order(daskr_solver *s, int max_order);
+int  daskr_get_statistics(const daskr_solver *s, daskr_statistics *stats);
+int  daskr_get_tolerances(const daskr_solver *s, double *rtol, double *atol);  /* ntol */
+int  daskr_status_detail(const daskr_solver *s);   /* reason of the last DASKR_ILLEGAL_INPUT */
+const char *daskr_message(const daskr_solver *s);  /* text of the last status; static if NULL */
+const char *daskr_status_string(int code);         /* short name of a code, static */
+```
+
+#### Decisions
+
+- **Same codes as Fortran.** The enumeration `daskr_status_code` has the values of `DASKR_*`
+  (the values of `idid`); `daskr_status_detail` gives the reason `illegal_*` of an illegal input,
+  as `enum daskr_illegal_reason`. C adds reasons from 50: a null handle, a null required pointer
+  (`rtol`, `y0`, ...), a call of the solver from one of its own callbacks.
+- **Arrays.** Indices from 0, matrices column-major: dense `pd[i + j*ldpd]`, banded
+  `pd[(i - j + ml + mu) + j*ldpd]` (LINPACK band storage, the first `ml` rows are work space).
+  Booleans are `int` (0 or 1). Pointer members of the configuration are copied by
+  `daskr_initialize`; the caller can release them afterwards.
+- **Built-in preconditioners.** The C program cannot hold a Fortran preconditioner type, so the
+  configuration can choose one: `DASKR_PRECOND_BANDED` or `DASKR_PRECOND_ILU`; the handle owns
+  the object and connects it to the Krylov method itself (then `psetup` and `psolve` must be
+  NULL). `DASKR_PRECOND_USER` uses the callbacks, if any. The reaction-based preconditioners
+  (`rbd`, `rbg`) are not offered: they need a Fortran routine for the blocks.
+- **No new numerics.** The handle holds a `daskr_solver` and a `callback_problem` whose Fortran
+  callbacks call the C pointers; `data` of the Fortran callbacks points to the handle. No module
+  variables: two handles can be used at the same time from different threads. The callbacks must
+  not call `daskr_*` on the same handle (detected: status `DASKR_ILLEGAL_INPUT`).
+- **Roots without status.** `roots_t` has no `ierr` (wave 4); to stop from a root function, a
+  binding sets a flag and returns `< 0` from the next `res`.
+- **ABI.** `DASKR_ABI_VERSION` in the header and `daskr_abi_version()` change whenever a function,
+  a structure or a value changes. The shared library exports only the `daskr_*` functions of
+  this header (version script on Linux, export list on macOS, `.def` on Windows), so that the
+  vendored BLAS does not clash with another one.
+- **Memory.** Allocation failures in `daskr_create` return NULL; elsewhere the Fortran code
+  allocates without `stat` (as the Fortran API): out of memory stops the program. Noted for
+  wave 6.
+
+#### Tasks
+
+| Task | Content | By | After |
+|------|---------|----|-------|
+| 5.0 | Tests for the open gaps of the review of wave 4 (see the log) | worker | |
+| 5.1a | `c/include/daskr/daskr.h`, documented; the `bind(C)` interfaces of the callbacks and the `bind(C)` types in `src/daskr_capi.f90` | orchestrator | |
+| 5.1b | `daskr_capi.f90` complete; meson (C, shared library); `test_capi.f90` (the C functions called from Fortran, compared bit by bit with `daskr_solver`); C tests of the life cycle and of the errors | worker | 5.1a |
+| 5.1c | C examples (Robertson dense with a root, heat with Krylov and the banded preconditioner, a problem with ILU), `c/README.md` | worker | 5.1b |
+| 5.2 | Export lists and their check; `c/test/test_threads.c` (several handles in several threads, results equal to one thread), under ThreadSanitizer (`-Db_sanitize=thread`) with gfortran | worker | 5.1b |
+| 5.3 | Independent review, mutation tests of the C layer, valgrind with both compilers | reviewer | 5.1c, 5.2 |
+
+Checks: as in wave 4, plus the C tests in `scripts/check.sh` (they run in the three
+configurations), the export check with `build_shared=true`, and the thread test under TSan.
 
 ### Wave 6 — Finish
 
