@@ -103,7 +103,8 @@ A program uses the module `daskr`. It describes the problem in a `daskr_callback
 a `daskr_config` (only the tolerances are required), then calls the methods of a
 `daskr_solver`: `initialize` (checks the options, allocates), `start` (the initial point),
 `solve` (or `step`) as often as needed, and, optionally, `correct_initial`. Each of them
-returns a `daskr_status`.
+returns a `daskr_status`. All reals are double precision, `real(real64)` with
+`real64` from `iso_fortran_env`; the module `daskr` exports no kind parameter.
 
 ```fortran
 module decay_problem

@@ -14,7 +14,7 @@ DASKR, whose results the tests reproduce.
 
 ### Added
 
-- **Fortran API.** One public module, `daskr`. A `daskr_solver` object, configured with a
+- **Fortran API.** One public module, `daskr`, with reals of kind `real64` (`iso_fortran_env`). A `daskr_solver` object, configured with a
   `daskr_config` and given the procedures of the problem in a `daskr_callbacks`
   (`res`, and optionally `jac`, `psetup`, `psolve`, `roots`, with user data). Its methods:
   `initialize`, `start`, `correct_initial`, `solve`, `step`, `set_max_step`,
