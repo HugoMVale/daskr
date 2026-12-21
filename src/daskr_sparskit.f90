@@ -7,8 +7,7 @@ module daskr_sparskit
 !! triangular solve with their factors, and a level-set (Cuthill-McKee) reordering.
 !!
 !! Sparse matrices are stored in compressed sparse row (CSR) format: `a(k)` and `ja(k)`
-!! are
-!! the value and the column index of the \(k\)-th stored element, and the elements of row
+!! are the value and the column index of the \(k\)-th stored element, and the elements of row
 !! \(i\) are those with `ia(i) <= k < ia(i+1)`.
 !!
 !! The incomplete factors are stored in modified sparse row (MSR) format, in the arrays
