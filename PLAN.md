@@ -22,6 +22,13 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: task 4.3b done: examples `heat`, `heatilu`, `web` and the tests `krdem1`,
+  `krdem2`, `interleaved`, `continue_before_step` use the new API; same numbers. Found by it
+  and fixed: after `correct_initial`, the next `solve` computed the initial values again
+  (DASKR documents `info(11) = 0` after `idid = 4`; `test_api` now does so on the legacy
+  side); `banded_preconditioner` counts its calls of `res` (`nre`), as the ILU one does.
+  Noted for later: `correct_initial` does not return `t`; scalar tolerances need
+  one-element arrays; `ilu_preconditioner%solve` needs `rwt`, the others do not.
 - 2026-12-21: task 4.1b done: `daskr_solver` and `daskr_config` (module `daskr_api`, file
   `src/daskr_api.f90`: a module cannot have the name of a type it contains); the statistics
   are `daskr_statistics` (module `daskr_stats`). `solver_state%configure` sets up the linear

@@ -89,20 +89,21 @@ module daskr_banpre
    !! (recoverable: DASKR tries a smaller step); the nonzero `ierr` set by `res` (positive
    !! recoverable, negative stop), as it is, without further calls of `res`; `-99` the
    !! object is not initialized or `neq` differs from the size given to `init`.
-      private
-      integer :: neq = 0
-      integer :: ml = 0
-      integer :: mu = 0
-      real(dp), allocatable :: p(:)
+      integer, public :: nre = 0
+         !! Number of calls of `res` made by `setup`, since `init`.
+      integer, private :: neq = 0
+      integer, private :: ml = 0
+      integer, private :: mu = 0
+      real(dp), allocatable, private :: p(:)
          !! Band storage of LINPACK of the matrix, then of its LU factors.
-      real(dp), allocatable :: ysave(:)
-      real(dp), allocatable :: ydsave(:)
-      real(dp), allocatable :: yw(:)
+      real(dp), allocatable, private :: ysave(:)
+      real(dp), allocatable, private :: ydsave(:)
+      real(dp), allocatable, private :: yw(:)
          !! Copy of `y`, which is perturbed.
-      real(dp), allocatable :: ydw(:)
+      real(dp), allocatable, private :: ydw(:)
          !! Copy of `ydot`, which is perturbed.
-      real(dp), allocatable :: wk(:)
-      integer, allocatable :: ipvt(:)
+      real(dp), allocatable, private :: wk(:)
+      integer, allocatable, private :: ipvt(:)
    contains
       procedure :: init => banded_preconditioner_init
       procedure :: setup => banded_preconditioner_setup
@@ -350,6 +351,7 @@ contains
       if (ierr /= 0) return
 
       self%neq = neq
+      self%nre = 0
       self%ml = ml
       self%mu = mu
       if (allocated(self%p)) deallocate (self%p, self%ysave, self%ydsave, self%yw, &
@@ -412,6 +414,7 @@ contains
                           self%ysave, self%ydsave)
          ierr = 0
          call res(neq, t, self%yw, self%ydw, cj, self%wk, ierr, data)
+         self%nre = self%nre + 1
          if (ierr /= 0) return
          call ban_difference(j, neq, ml, mu, h, rwt, self%wk, savr, self%yw, self%ydw, &
                              self%ysave, self%ydsave, self%p)

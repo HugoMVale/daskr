@@ -114,6 +114,9 @@ module daskr_api
       logical :: started = .false.
       logical :: first_call = .true.
          !! The next call of the solver is a first call (not a continuation).
+      logical :: ic_done = .false.
+         !! `correct_initial` computed the initial values: the next first call does not
+         !! compute them again (DASKR: `info(11) = 0` after `idid = 4`).
       integer :: neq = 0
       integer :: nroots = 0
       type(solver_state) :: state
@@ -492,6 +495,7 @@ contains
       self%atol = self%atol0
       self%jroot = 0
       self%first_call = .true.
+      self%ic_done = .false.
       self%started = .true.
       status = daskr_status()
    end function daskr_solver_start
@@ -500,7 +504,8 @@ contains
    !! Computes the consistent initial values (a first call that returns after the
    !! calculation). Needs `initial_conditions /= DASKR_IC_NONE`, and no step taken.
    !! Returns `DASKR_INITIAL_CONDITIONS` on success; the next `solve` or `step` is a
-   !! first call again, as in DASKR.
+   !! first call again, without the calculation of the initial values, as DASKR does
+   !! with `info(11) = 0` after `idid = 4`. Calling it again computes them again.
       class(daskr_solver), intent(inout) :: self
       real(dp), intent(in) :: tout
          !! Point towards which the integration will go: gives the direction.
@@ -527,6 +532,7 @@ contains
          status = illegal(illegal_ic_after_step)
          return
       end if
+      self%ic_done = .false.
       status = advance(self, tout, .false., zero, .false., .true.)
       if (present(y)) y = self%y
       if (present(ydot)) ydot = self%ydot
@@ -640,6 +646,8 @@ contains
          c%stop_after_ic = ic_only
 
          if (self%first_call) then
+            c%ic_mode = self%options%ic_mode
+            if (self%ic_done) c%ic_mode = DASKR_IC_NONE
             ! Checks of the first call that need `t`, `tout` and `y`
             if (c%icnflg == 1) then
                call dcnst0(self%neq, self%y, c%icnstr, iret)
@@ -682,6 +690,7 @@ contains
       ! After the initial conditions, the next call is a first call; else a continuation,
       ! also after a failure.
       self%first_call = idid == DASKR_INITIAL_CONDITIONS
+      self%ic_done = self%first_call
    end function advance
 
    function daskr_solver_set_max_step(self, hmax) result(status)

@@ -734,7 +734,7 @@ program example_web
    use daskr_kinds, only: dp, zero, one
    use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, DASKR_BANDED, DASKR_KRYLOV, DASKR_IC_ALGEBRAIC, &
-                    DASKR_IC_NONE, DASKR_ROOT_FOUND
+                    DASKR_ROOT_FOUND
    use web_par, only: aa, alpha, bb, beta, dpred, dprey, ee, gg, mx, my, mxns, np, ns, setpar
    use web_m, only: web_data, set_algebraic, cinit, output, res, psetup, psolve, root, &
                     c1_average
@@ -892,9 +892,8 @@ program example_web
       ! Loop over output times and call the solver. At each output time, print average c1
       ! value and performance data.
       ! The first pass, with IOUT = 0, is to calculate initial values only
-      ! (`correct_initial`). After it, the solver is initialized again without the
-      ! initial condition calculation, and started from the computed values, with the
-      ! initial TOUT.
+      ! (`correct_initial`). The integration then starts from the computed values, with
+      ! the initial TOUT; it does not compute them again.
       ! If a root was found, we flag this, and call the solver again.
       do iout = 0, nout
 
@@ -944,11 +943,6 @@ program example_web
          end if
 
          if (iout == 0) then
-            config%initial_conditions = DASKR_IC_NONE
-            status = solver%initialize(callbacks, neq, config, nroots=nrt)
-            if (.not. status%ok()) error stop trim(status%message())
-            status = solver%start(t, c, cdot)
-            if (.not. status%ok()) error stop trim(status%message())
             tout = 1.0e-8_dp
             nli = 0
             nni = 0

@@ -510,6 +510,8 @@ contains
          p%info(4) = merge(1, 0, use_tstop)
          p%rwork(1) = tstop
          p%info(14) = merge(1, 0, ic_only)
+         ! `correct_initial` computes the initial values again, if called again
+         if (ic_only) p%info(11) = c%ic
          idid = 0
          if (c%linear == DASKR_KRYLOV) then
             if (c%use_psetup) then
@@ -527,6 +529,8 @@ contains
                         leg_psol_null, leg_rt, c%nrt, p%jroot)
          end if
          if (idid /= DASKR_ILLEGAL_INPUT) p%first = idid == DASKR_INITIAL_CONDITIONS
+         ! As DASKR documents: after `idid = 4`, reset `info(11) = 0` and call again
+         if (idid == DASKR_INITIAL_CONDITIONS) p%info(11) = 0
       end associate
    end subroutine call_legacy
 

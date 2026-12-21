@@ -353,8 +353,9 @@ program example_heat
    ! Display some final statistics for the problem.
    ! The ratio NLI/NNI is the average dimension of the Krylov subspace involved in the
    ! Krylov linear iterative method.
+   ! The residual evaluations include those of the preconditioner setup.
    stats = solver%statistics()
-   nre = stats%nre + stats%nje*(ml + mu + 1)
+   nre = stats%nre + d%pre%nre
    avdim = zero
    if (stats%nni /= 0) avdim = real(stats%nli)/real(stats%nni)
 
