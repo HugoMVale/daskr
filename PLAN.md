@@ -13,7 +13,7 @@ To resume the work, read [Status](#status), then the section of the current wave
 |  0   | Safety net: reference tests, known errors | done        |
 |  1   | Complete the translation to free form     | done        |
 |  2   | Remove `goto` and messages                | done        |
-|  3   | State types instead of `rwork`/`iwork`    | in progress |
+|  3   | State types instead of `rwork`/`iwork`    | review      |
 |  4   | Fortran API                               | to do       |
 |  5   | C API                                     | to do       |
 |  6   | Removal of legacy code, docs, release     | to do       |
@@ -435,15 +435,98 @@ with random problems of wave 2, compared with the code before the wave.
 
 ### Wave 4 — Fortran API
 
-The details of the draft above may still change; show the maintainer any significant change.
+Goal: programs use `daskr_solver`; the legacy driver `ddaskr` disappears at the end of the wave.
+The results of the new API are equal bit by bit to those of the legacy driver for the same
+options. This design refines the draft above; the differences are marked *(changed)*.
 
-- **4.1** `daskr_status_codes`, `daskr_problem`, `daskr_solver`.
-- **4.2** Preconditioners as types that own their data.
-- **4.3** Port the reference tests (same data) and the examples; add tests of the life cycle,
-  argument checks, and interleaved solvers.
-- **4.4** Port the example `webilu`, which was never translated.
-- **4.5** Remove the legacy driver `ddaskr` (decided by the maintainer), with `daskr_workspace` and
-  `legacy_problem`.
+#### Types and procedures
+
+```fortran
+use daskr, only: dp, daskr_solver, daskr_callbacks, daskr_config, daskr_status, &
+                 daskr_statistics, DASKR_DENSE, DASKR_ROOT_FOUND, ...
+
+type(daskr_callbacks) :: cb
+cb%res => my_res                ! required
+cb%jac => my_jac                ! optional, direct methods
+cb%psetup => my_psetup          ! optional, Krylov method
+cb%psolve => my_psolve          ! Krylov method: optional, no preconditioning if absent
+cb%roots => my_roots            ! required if nroots > 0
+cb%data = c_loc(my_data)
+
+config%rtol = [1e-6_dp]         ! required: one value or neq values
+config%atol = [1e-8_dp]
+config%linear_solver = DASKR_BANDED; config%ml = 2; config%mu = 2
+
+status = solver%initialize(cb, neq, config, nroots=2)   ! checks, allocates
+status = solver%start(t0, y0, ydot0)                    ! begin an integration
+status = solver%correct_initial(tout1)                  ! optional: initial conditions only
+status = solver%solve(tout, t, y, ydot [, tstop] [, roots])  ! to tout, tstop or a root
+status = solver%step(tout, t, y, ydot [, tstop] [, roots])   ! one step towards tout
+status = solver%set_max_step(hmax); status = solver%set_max_order(maxord)   ! between calls
+stats = solver%statistics()     ! counters, step sizes, orders, tn
+call solver%tolerances(rtol, atol)   ! current values (DASKR raises them: TOO_MUCH_ACCURACY)
+if (.not. status%ok()) print *, trim(status%message())
+```
+
+- **Callbacks** *(as the draft, details added)*: `nopass` procedure pointers and `type(c_ptr) :: data`,
+  as in hompack. `ierr` is `0` on entry; `> 0` recoverable (the step is retried with a smaller
+  size: `ires = -1`, or `ier /= 0` of a preconditioner), `< 0` stop (`ires = -2`).
+  ```fortran
+  res_t(neq, t, y, ydot, cj, delta, ierr, data)
+  jac_t(neq, t, y, ydot, cj, ldpd, pd, ierr, data)   ! pd(ldpd, neq): dense, or the band
+                                                     ! storage of LINPACK, ldpd = 2*ml + mu + 1
+  psetup_t(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)   ! rwt: reciprocal weights
+  psolve_t(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)   ! b: rhs in, solution out
+  roots_t(neq, t, y, ydot, nroots, rval, data)
+  ```
+  *(changed)* `jac` gets `ierr`, which DASKR does not have; with the legacy driver it stays `0`, so
+  nothing changes there. `roots` has none, as in DASKR. No work array `wk` and no `rwp`/`iwp`: the
+  data of a preconditioner are in `data`. `y`, `ydot` are `intent(in)` everywhere.
+- **The solver owns `y` and `ydot`** *(changed)*: `start` copies them, `solve` and `step` copy the
+  result to the arguments. The draft returned a result object; with many output points that is an
+  allocation per call, and the arrays would be copied anyway. The roots found (`jroot`) are the
+  optional argument `roots(nroots)`.
+- **Status** *(as the draft)*: `daskr_status` (`code`, `detail`, `ok()`, `message()` with a result of
+  fixed length). The codes keep the values of `idid` (`DASKR_STEP_TAKEN = 1` ...
+  `DASKR_KRYLOV_FAILED = -14`); illegal input is `DASKR_ILLEGAL_INPUT = -33`, with the reason
+  (the codes `illegal_*` of today) in `detail`. New reasons: not initialized, not started, a
+  missing callback, a wrong size of an array.
+- **Configuration**: the table of the draft; `0` means "default" for the numerical controls, so that
+  a configuration with the defaults behaves as DASKR with `info(17) = 0`. `config%id` *(changed)*
+  is `logical, allocatable :: algebraic(:)`; `config%constraints(:)` keeps the values `-2..2` of
+  `iwork(41:)`; `config%initial_conditions` is `DASKR_IC_NONE`, `DASKR_IC_ALGEBRAIC`
+  (`info(11) = 1`) or `DASKR_IC_Y` (`info(11) = 2`). `correct_initial` is a first call with
+  `info(14) = 1`; a `solve` after `start` with `initial_conditions /= DASKR_IC_NONE` is a first call
+  with `info(14) = 0`. The internal type of wave 3 becomes `solver_options`.
+- **Statistics**: `daskr_statistics` (the type of wave 3, public), plus `h_last`, `h_next`, `tn`,
+  `order_last`, `order_next` (`rwork(7)`, `rwork(3)`, `rwork(4)`, `iwork(8)`, `iwork(7)`).
+- **Preconditioners** *(changed)*: concrete types that own their data (`banded_preconditioner`,
+  `ilu_preconditioner`, `rbd_preconditioner`, `rbg_preconditioner`), with `init`, `setup`, `solve`.
+  The program calls them from its `psetup` and `psolve`; `setup` takes the `res` and `data` that
+  the finite differences need. No abstract type: the solver does not hold them (no polymorphic
+  components), so the abstract type would serve nobody.
+- **One code for both APIs.** `daskr_solver` holds a `solver_state` and a `callback_problem`
+  (extends `dae_problem`); the checks of `config` reuse the codes and the logic of the driver.
+  Until 4.5, the two APIs coexist; the legacy interfaces `res_t`, ... are renamed
+  `ddaskr_res_t`, ... to free the names.
+
+#### Tasks
+
+| Task | Content | By | After |
+|------|---------|----|-------|
+| 4.1a | Public interfaces: callbacks, `daskr_status`, `daskr_config`, the skeleton of `daskr_solver`; `callback_problem`; renames; `ierr` of `jac` | orchestrator | |
+| 4.1b | `daskr_solver`: checks, life cycle, `solve`/`step`; tests of the life cycle and of the checks | worker | 4.1a |
+| 4.2 | Preconditioner types, with unit tests equal bit by bit to the legacy procedures; the module variables of `rbdpre`/`rbgpre` disappear | worker, in parallel with 4.1b | 4.1a |
+| 4.3a | `test_reference` through the new API (the same data): a translation of `info`, `iwork` and `rwork` to `daskr_config` in the test | worker | 4.1b, 4.2 |
+| 4.3b | The examples, `krdem1`, `krdem2`, `interleaved` with the new API | worker, in parallel with 4.3a | 4.1b, 4.2 |
+| 4.4 | Port the example `webilu`, which was never translated | worker | 4.3b |
+| 4.5 | Remove `ddaskr`, `daskr_driver`, `daskr_workspace`, `legacy_problem`, the legacy preconditioner procedures | orchestrator | 4.3, 4.4 |
+| 4.6 | Independent review, mutation tests, memory check with both compilers | reviewer | 4.5 |
+
+Checks: as in wave 3. Until 4.5, the programs with random problems call both APIs and compare
+them; after 4.5 they compare the new API with the build of 4.4. Fields that the new API does not
+have (`lenrw`, `leniw`, the controls of the initial condition calculation that DASKR writes back
+to `iwork`/`rwork`) are not compared in 4.3a; the test says so.
 
 ### Wave 5 — C API
 
