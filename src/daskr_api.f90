@@ -548,19 +548,20 @@ contains
 
    impure function daskr_solver_solve(self, tout, t, y, ydot, tstop, roots) result(status)
    !! Integrates towards `tout`, and returns at `tout`, at `tstop`, or when a root is
-   !! found (see the code of the status).
+   !! found (see the code of the status). On `DASKR_ILLEGAL_INPUT`, `t` is `0`, and `y`,
+   !! `ydot` and `roots` are unchanged.
       class(daskr_solver), intent(inout) :: self
       real(dp), intent(in) :: tout
          !! Point where the solution is wanted.
       real(dp), intent(out) :: t
          !! Point reached.
-      real(dp), intent(out) :: y(:)
-         !! Solution at `t`, `neq` elements.
-      real(dp), intent(out) :: ydot(:)
-         !! Derivative at `t`, `neq` elements.
+      real(dp), intent(inout) :: y(:)
+         !! Solution at `t`, `neq` elements (`intent(inout)`: unchanged on illegal input).
+      real(dp), intent(inout) :: ydot(:)
+         !! Derivative at `t`, `neq` elements (unchanged on illegal input).
       real(dp), intent(in), optional :: tstop
          !! The integration must not pass this point.
-      integer, intent(out), optional :: roots(:)
+      integer, intent(inout), optional :: roots(:)
          !! The roots found (`jroot`), `nroots` elements.
       type(daskr_status) :: status
 
@@ -575,13 +576,13 @@ contains
          !! Point towards which the integration goes.
       real(dp), intent(out) :: t
          !! Point reached.
-      real(dp), intent(out) :: y(:)
-         !! Solution at `t`, `neq` elements.
-      real(dp), intent(out) :: ydot(:)
-         !! Derivative at `t`, `neq` elements.
+      real(dp), intent(inout) :: y(:)
+         !! Solution at `t`, `neq` elements (`intent(inout)`: unchanged on illegal input).
+      real(dp), intent(inout) :: ydot(:)
+         !! Derivative at `t`, `neq` elements (unchanged on illegal input).
       real(dp), intent(in), optional :: tstop
          !! The integration must not pass this point.
-      integer, intent(out), optional :: roots(:)
+      integer, intent(inout), optional :: roots(:)
          !! The roots found (`jroot`), `nroots` elements.
       type(daskr_status) :: status
 
@@ -609,9 +610,9 @@ contains
       logical, intent(in) :: intermediate
       real(dp), intent(in) :: tout
       real(dp), intent(out) :: t
-      real(dp), intent(out) :: y(:), ydot(:)
+      real(dp), intent(inout) :: y(:), ydot(:)
       real(dp), intent(in), optional :: tstop
-      integer, intent(out), optional :: roots(:)
+      integer, intent(inout), optional :: roots(:)
       type(daskr_status) :: status
 
       real(dp) :: tstop_value

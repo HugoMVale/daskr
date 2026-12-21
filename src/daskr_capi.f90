@@ -913,8 +913,8 @@ contains
       logical, intent(in) :: intermediate
       real(dp), intent(in) :: tout
       real(dp), intent(out) :: t
-      real(dp), intent(out) :: y(:)
-      real(dp), intent(out) :: ydot(:)
+      real(dp), intent(inout) :: y(:)
+      real(dp), intent(inout) :: ydot(:)
       type(daskr_status), intent(out) :: status
       real(dp), intent(in), optional :: tstop
 

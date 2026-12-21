@@ -494,6 +494,7 @@ DASKR_EXTERN int daskr_correct_initial(daskr_solver *s, double tout, const doubl
  *               root function `i` has a zero and increases, -1 if it decreases, 0 if it has
  *               no zero; else all 0.
  * @return DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, DASKR_ROOT_FOUND, or a negative code.
+ *         On DASKR_ILLEGAL_INPUT, `t`, `y`, `ydot` and `roots` are unchanged.
  */
 DASKR_EXTERN int daskr_solve(daskr_solver *s, double tout, const double *tstop, double *t,
                              double *y, double *ydot, int *roots);
