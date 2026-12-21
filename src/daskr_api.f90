@@ -500,7 +500,7 @@ contains
       status = daskr_status()
    end function daskr_solver_start
 
-   function daskr_solver_correct_initial(self, tout, y, ydot) result(status)
+   function daskr_solver_correct_initial(self, tout, y, ydot, tstop) result(status)
    !! Computes the consistent initial values (a first call that returns after the
    !! calculation). Needs `initial_conditions /= DASKR_IC_NONE`, and no step taken.
    !! Returns `DASKR_INITIAL_CONDITIONS` on success; the next `solve` or `step` is a
@@ -513,7 +513,12 @@ contains
          !! The computed `y`, `neq` elements.
       real(dp), intent(out), optional :: ydot(:)
          !! The computed `ydot`, `neq` elements.
+      real(dp), intent(in), optional :: tstop
+         !! Point that the integration must not pass, as in `solve`: it bounds the first
+         !! step size, which the calculation uses (`info(4) = 1` of DASKR).
       type(daskr_status) :: status
+
+      real(dp) :: tstop_
 
       status = check_ready(self)
       if (status%code /= 0) return
@@ -533,7 +538,9 @@ contains
          return
       end if
       self%ic_done = .false.
-      status = advance(self, tout, .false., zero, .false., .true.)
+      tstop_ = zero
+      if (present(tstop)) tstop_ = tstop
+      status = advance(self, tout, present(tstop), tstop_, .false., .true.)
       if (present(y)) y = self%y
       if (present(ydot)) ydot = self%ydot
    end function daskr_solver_correct_initial

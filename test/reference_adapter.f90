@@ -281,7 +281,11 @@ contains
 
       if (info(14) == 1 .and. info(11) > 0) then
          ! (`t` does not change; `info(14)` is ignored if `info(11) = 0`)
-         status = solver%correct_initial(tout, y, ydot)
+         if (info(4) == 1) then
+            status = solver%correct_initial(tout, y, ydot, tstop=rwork(1))
+         else
+            status = solver%correct_initial(tout, y, ydot)
+         end if
       else
          call advance(neq, t, y, ydot, tout, info, rwork, jr, status)
       end if

@@ -635,15 +635,22 @@ contains
       call finish(p, name, status, idid, t, y, ydot, roots)
    end function step_pair
 
-   function ic_pair(p, name, tout) result(status)
+   function ic_pair(p, name, tout, tstop) result(status)
       type(pair_t), intent(inout) :: p
       character(len=*), intent(in) :: name
       real(dp), intent(in) :: tout
+      real(dp), intent(in), optional :: tstop
       type(daskr_status) :: status
-      real(dp) :: y(p%neq), ydot(p%neq)
+      real(dp) :: y(p%neq), ydot(p%neq), ts
       integer :: idid
-      call call_legacy(p, tout, .false., .false., 0.0_dp, .true., idid)
-      status = p%s%correct_initial(tout, y, ydot)
+      ts = 0
+      if (present(tstop)) ts = tstop
+      call call_legacy(p, tout, .false., present(tstop), ts, .true., idid)
+      if (present(tstop)) then
+         status = p%s%correct_initial(tout, y, ydot, tstop=tstop)
+      else
+         status = p%s%correct_initial(tout, y, ydot)
+      end if
       call compare(p, name, status, idid)
       if (status%code /= DASKR_ILLEGAL_INPUT) then
          if (any(y /= p%y(1:p%neq)) .or. any(ydot /= p%yp(1:p%neq))) &
@@ -1147,6 +1154,15 @@ contains
       if (st%code /= DASKR_INITIAL_CONDITIONS) call fail('ic algebraic: not computed')
       st = solve_pair(p, 'ic algebraic: solve', 1.0_dp)
       st = solve_pair(p, 'ic algebraic: solve 2', 2.0_dp)
+      deallocate (p)
+
+      ! Same, with a `tstop` that bounds the first step size, and one behind `tout`
+      allocate (p)
+      p%c = c
+      call setup_pair(p, 'ic tstop', st)
+      st = ic_pair(p, 'ic tstop: correct_initial', 1.0_dp, tstop=1.0e-6_dp)
+      st = ic_pair(p, 'ic tstop: behind tout', 1.0_dp, tstop=-1.0_dp)
+      st = solve_pair(p, 'ic tstop: solve', 1.0_dp)
       deallocate (p)
 
       ! Same, computed by the first solve

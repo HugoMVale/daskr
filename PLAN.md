@@ -22,6 +22,16 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: API against the legacy driver with the fuzz harness (40000 random call
+  sequences, 34894 run; outside the repository): `correct_initial` gets an optional `tstop`,
+  which DASKR checks and uses to bound the step of the IC calculation (`info(4) = 1` with
+  `info(14) = 1`); `test_api` compares it. After that, all cases are identical except
+  for inputs that the API cannot express (0 means the default: `h0`, `maxl`, `kmp`, the IC
+  controls; `id` other than ±1) and three side effects of the legacy workspace, accepted:
+  after `idid = 4` with `info(8) = 1` the next first call reads the step of the IC
+  calculation back from `rwork(3)` as `h0` (the API keeps `h0`, as the one-call path does);
+  `jroot` keeps old values when `idid /= 5`; `rwork(7)` and `iwork(8)` keep the values of the
+  previous integration when the IC calculation of a new first call fails.
 - 2026-12-21: task 4.3a done: `test_reference` runs the reference cases through the new API
   (`test/reference_adapter.f90`: the calling sequences of `procs_t`, implemented with
   `daskr_solver` and the preconditioner types; no legacy code). All cases pass at the strict
