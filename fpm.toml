@@ -17,8 +17,9 @@ library = false
 
 [fortran]
 implicit-typing = false
-# Remains true until wave 3: with false, fpm adds -Werror=implicit-interface, which fails for
-# the calls of the dummy procedures `nls` and `nlsic` (two possible interfaces), and for the
-# procedure pointers with implicit interface of `test/reference_cases.f90`
+# The library and the examples need no implicit interface. The reference tests do: the
+# procedure pointers of `procs_t` (`test/reference_cases.f90`) hold the calling sequences of
+# the original DASKR, which also compiles that file (`scripts/make_reference.sh`). With false,
+# fpm adds -Werror=implicit-interface.
 implicit-external = true
 source-form = "default"

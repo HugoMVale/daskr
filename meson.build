@@ -16,7 +16,8 @@ os = host_machine.system()
 
 # Compiler flags
 if fc.get_id() == 'gcc'
-  # The unused dummy arguments (`dum*`) disappear in wave 3
+  # Procedures that implement a common interface (callbacks, the bindings of the linear
+  # solvers and of `dae_problem`) need not use all its arguments
   add_project_arguments('-std=f2018', '-Wno-unused-dummy-argument', language: ['fortran'])
 elif fc.get_id() == 'llvm-flang'
   add_project_arguments('', language: ['fortran'])
