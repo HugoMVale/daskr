@@ -143,6 +143,7 @@ program test_preconditioners
 !! equal bit by bit), the error flags, and two objects of the same type used alternately.
 
    use, intrinsic :: iso_c_binding, only: c_loc
+   use, intrinsic :: iso_fortran_env, only: int64
    use preconditioners_m
    use daskr, only: dp, banded_preconditioner, ilu_options, ilu_preconditioner, &
                     rbd_preconditioner, rbg_preconditioner, ILU_METHOD_ILUT, &
@@ -167,7 +168,7 @@ program test_preconditioners
 
 contains
 
-   subroutine banded_legacy(neq, ml, mu, x, ierr, sol)
+   subroutine banded_legacy_run(neq, ml, mu, x, ierr, sol)
    !! Solutions of the legacy preconditioner for all the right-hand sides.
       integer, intent(in) :: neq, ml, mu
       real(dp), intent(in) :: x(:, :)
@@ -192,7 +193,7 @@ contains
                           1e-3_dp, ires, rpar, ipar)
          sol(:, k) = b
       end do
-   end subroutine banded_legacy
+   end subroutine banded_legacy_run
 
    subroutine banded_new(neq, ml, mu, x, ierr, sol, pre, fail)
       integer, intent(in) :: neq, ml, mu
@@ -265,7 +266,7 @@ contains
       call check(ie2 == -2, 'banded: res ierr < 0')
    end subroutine test_banded
 
-   subroutine ilu_legacy(neq, mx, o, x, ierr, sol, nre)
+   subroutine ilu_legacy_run(neq, mx, o, x, ierr, sol, nre)
       integer, intent(in) :: neq, mx
       type(ilu_options), intent(in) :: o
       real(dp), intent(in) :: x(:, :)
@@ -300,7 +301,7 @@ contains
                           1e-3_dp, ires, rpar, ipar)
          sol(:, k) = b
       end do
-   end subroutine ilu_legacy
+   end subroutine ilu_legacy_run
 
    subroutine ilu_new(neq, mx, o, x, ierr, sol, pre, nre)
       integer, intent(in) :: neq, mx
@@ -380,7 +381,7 @@ contains
       call check(ie1 /= 0 .and. ie2 == -1, 'ilu: storage of J exceeded')
    end subroutine test_ilu
 
-   subroutine rb_legacy(grouped, mx, my, ns, nsd, nxg, nyg, x, ierr, sol)
+   subroutine rb_legacy_run(grouped, mx, my, ns, nsd, nxg, nyg, x, ierr, sol)
       logical, intent(in) :: grouped
       integer, intent(in) :: mx, my, ns, nsd, nxg, nyg
       real(dp), intent(in) :: x(:, :)
@@ -414,7 +415,59 @@ contains
          end if
          sol(:, k) = b
       end do
+   end subroutine rb_legacy_run
+
+   subroutine banded_legacy(neq, ml, mu, x, ierr, sol)
+      integer, intent(in) :: neq, ml, mu
+      real(dp), intent(in) :: x(:, :)
+      integer, intent(out) :: ierr
+      real(dp), intent(out) :: sol(:, :)
+      integer :: nre
+      call banded_legacy_run(neq, ml, mu, x, ierr, sol)
+      nre = 0
+      call legacy_result('banded', ierr, nre, sol)
+   end subroutine banded_legacy
+
+   subroutine ilu_legacy(neq, mx, o, x, ierr, sol, nre)
+      integer, intent(in) :: neq, mx
+      type(ilu_options), intent(in) :: o
+      real(dp), intent(in) :: x(:, :)
+      integer, intent(out) :: ierr, nre
+      real(dp), intent(out) :: sol(:, :)
+      call ilu_legacy_run(neq, mx, o, x, ierr, sol, nre)
+      call legacy_result('ilu', ierr, nre, sol)
+   end subroutine ilu_legacy
+
+   subroutine rb_legacy(grouped, mx, my, ns, nsd, nxg, nyg, x, ierr, sol)
+      logical, intent(in) :: grouped
+      integer, intent(in) :: mx, my, ns, nsd, nxg, nyg
+      real(dp), intent(in) :: x(:, :)
+      integer, intent(out) :: ierr
+      real(dp), intent(out) :: sol(:, :)
+      integer :: nre
+      call rb_legacy_run(grouped, mx, my, ns, nsd, nxg, nyg, x, ierr, sol)
+      nre = 0
+      call legacy_result(merge('rbg', 'rbd', grouped), ierr, nre, sol)
    end subroutine rb_legacy
+
+   subroutine legacy_result(tag, ierr, nre, sol)
+   !! Writes the result, if `DASKR_PRE_RECORD` names a file.
+      character(len=*), intent(in) :: tag
+      integer, intent(in) :: ierr, nre
+      real(dp), intent(in) :: sol(:, :)
+      character(len=256) :: fname
+      integer :: flen
+      integer, save :: unit = 0
+      logical, save :: opened = .false.
+      call get_environment_variable('DASKR_PRE_RECORD', fname, flen)
+      if (flen == 0) return
+      if (.not. opened) open (newunit=unit, file=fname(1:flen), status='replace', &
+                              action='write')
+      opened = .true.
+      write (unit, '(a,1x,*(i0,1x))') tag, ierr, nre, size(sol, 1), size(sol, 2)
+      write (unit, '(*(z16.16,1x))') transfer(sol, 0_int64, size(sol))
+      flush (unit)
+   end subroutine legacy_result
 
    subroutine rbd_new(mx, my, ns, nsd, x, ierr, sol, pre)
       integer, intent(in) :: mx, my, ns, nsd

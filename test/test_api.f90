@@ -268,6 +268,7 @@ module api_pair
 !! compares everything that both have.
 
    use, intrinsic :: iso_c_binding, only: c_loc
+   use, intrinsic :: iso_fortran_env, only: int64
    use daskr_kinds, only: dp
    use daskr, only: ddaskr, daskr_solver, daskr_config, daskr_callbacks, daskr_status, &
       daskr_statistics, DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV, &
@@ -543,6 +544,7 @@ contains
       type(daskr_statistics) :: st
       real(dp), allocatable :: rtol(:), atol(:)
 
+      call record(p, name, idid)
       if (status%code /= idid) then
          call fail(name//': status differs from idid')
          return
@@ -572,6 +574,34 @@ contains
          call fail(name//': tolerances differ')
       end if
    end subroutine compare
+
+   subroutine record(p, name, idid)
+   !! Writes what the legacy driver returned, if `DASKR_API_RECORD` names a file.
+      type(pair_t), intent(in) :: p
+      character(len=*), intent(in) :: name
+      integer, intent(in) :: idid
+      character(len=256) :: fname
+      integer :: flen
+      integer, save :: unit = 0
+      logical, save :: opened = .false.
+      integer(int64) :: r(5 + size(p%rtol) + size(p%atol) + 2*p%neq)
+      call get_environment_variable('DASKR_API_RECORD', fname, flen)
+      if (flen == 0) return
+      if (.not. opened) open (newunit=unit, file=fname(1:flen), status='replace', &
+                              action='write')
+      opened = .true.
+      write (unit, '(a)') name
+      write (unit, '(*(i0,1x))') idid, p%iwork(iwloc_ierr), p%iwork(iwloc_nst), &
+         p%iwork(iwloc_nre), p%iwork(iwloc_nje), p%iwork(iwloc_netf), p%iwork(iwloc_ncfn), &
+         p%iwork(iwloc_ncfl), p%iwork(iwloc_nni), p%iwork(iwloc_nli), p%iwork(iwloc_nps), &
+         p%iwork(iwloc_nrtfn), p%iwork(iwloc_k), p%iwork(iwloc_kold), size(p%rtol), &
+         size(p%atol), p%neq, p%c%nrt, p%jroot(1:p%c%nrt)
+      r(1:5) = transfer([p%rwork(rwloc_h), p%rwork(rwloc_tn), p%rwork(rwloc_hold), p%t, &
+                         0.0_dp], 0_int64, 5)
+      r(6:) = transfer([p%rtol, p%atol, p%y(1:p%neq), p%yp(1:p%neq)], 0_int64, size(r) - 5)
+      write (unit, '(*(z16.16,1x))') r
+      flush (unit)
+   end subroutine record
 
    subroutine finish(p, name, status, idid, t, y, ydot, roots)
       type(pair_t), intent(in) :: p
