@@ -186,6 +186,12 @@ endif
 
 install_headers('c/include/daskr/daskr.h', subdir: 'daskr')
 install_data('LICENSE', install_dir: get_option('datadir') / 'licenses' / 'daskr')
+# Clause 2 of the license of DASKR: binary distributions reproduce its notice
+install_data(
+  'original/LICENSE',
+  install_dir: get_option('datadir') / 'licenses' / 'daskr',
+  rename: 'LICENSE-DASKR',
+)
 
 # Fortran modules
 python_install = find_program('python3', 'python', required: false)

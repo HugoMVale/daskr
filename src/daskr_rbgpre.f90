@@ -329,7 +329,8 @@ contains
       integer, intent(out) :: ierr
          !! `0` success; `1` to `6`: illegal `mx`, `my`, `ns`, `nsd`, `nxg`, `nyg`; `7`:
          !! out of memory (or an array with more than `huge(0)` elements). The object is
-         !! unusable after an error, and holds no memory.
+         !! unusable after an error; after
+         !! out of memory it holds no memory.
 
       integer :: maxm
       integer, allocatable :: jgx(:), jgy(:)

@@ -46,11 +46,11 @@ module daskr_capi
    integer, parameter :: illegal_reentrant_call = 52
       !! A callback called a function of the C API on its own handle.
    integer, parameter :: illegal_preconditioner = 53
+      !! An option of the built-in preconditioner is illegal.
 
    ! Error flags of `init` of the built-in preconditioners that mean out of memory
    integer, parameter :: oom_banded = 4
    integer, parameter :: oom_ilu = 41
-      !! An option of the built-in preconditioner is illegal.
 
    ! Preconditioners of the configuration (`enum daskr_preconditioner`)
    integer, parameter :: DASKR_PRECOND_USER = 0

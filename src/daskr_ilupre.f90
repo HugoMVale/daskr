@@ -550,7 +550,8 @@ contains
          !! `lenplufac`, `method`, `lfil`, `norm_type`; `21` illegal `tolilut`; `22`
          !! illegal `permtol` (only for `ILUTP`); `40` illegal `neq` (`< 1`); `41` out of
          !! memory (or an array with more than `huge(0)` elements). The object is
-         !! unusable after an error, and holds no memory.
+         !! unusable after an error; after
+         !! out of memory it holds no memory.
 
       integer :: nnzmx, lenplumx, nnorm, nperm, niperm
 

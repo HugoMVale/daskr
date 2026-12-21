@@ -178,7 +178,8 @@ contains
       integer, intent(out) :: ierr
          !! `0` success; `1` illegal `neq` (`< 1`); `2` illegal `ml`; `3` illegal `mu`;
          !! `4` out of memory (or an array with more than `huge(0)` elements). The object
-         !! is unusable after an error, and holds no memory.
+         !! is unusable after an error; after
+         !! out of memory it holds no memory.
 
       integer :: nsave
       self%neq = 0

@@ -5,7 +5,7 @@
 [![Language](https://img.shields.io/badge/-Fortran-734f96?logo=fortran&logoColor=white)](https://github.com/topics/fortran)
 
 <p align="center">
-  <img src="./example/example_heat_c.gif" width="500" alt="Solution of food web problem">
+  <img src="./example/example_heat_c.gif" width="500" alt="Solution of the heat problem">
 </p>
 
 ## Description
@@ -70,7 +70,7 @@ The options (`meson configure builddir` lists them all):
 | `build_examples`   | `true`, `false`                       | `false` | Build the examples (Fortran, and C as tests of the suite `example`). |
 | `valgrind_tests`   | `true`, `false`                       | `false` | Run the tests under Valgrind (needs `valgrind`). |
 
-Installation puts the library in `lib`, the header in `include/daskr/daskr.h`, the Fortran
+Installation puts the library in the library directory of meson (`lib` or `lib64`), the header in `include/daskr/daskr.h`, the Fortran
 module files in `include/daskr`, and the licenses in `share/licenses/daskr`.
 
 **Static and shared library.** By default the library is static, and it is the library for
@@ -285,7 +285,8 @@ LINPACK, and the incomplete LU factorization is that of SPARSKIT, as in DASKR.
 DASKR was written by Peter N. Brown, Alan C. Hindmarsh and Linda R. Petzold, at the Lawrence
 Livermore National Laboratory (University of California). `daskr` is a derived work.
 
-* The original DASKR code is covered by this [license](./original/LICENSE) (BSD-type).
+* The original DASKR code is covered by this [license](./original/LICENSE) (BSD-type),
+  which is installed with the library as `LICENSE-DASKR`.
   The modifications introduced in this project are covered by the [MIT license](./LICENSE).
 * The included reference BLAS routines (`external/`) have their own
   [license](./external/LICENSE), which is installed with the library.

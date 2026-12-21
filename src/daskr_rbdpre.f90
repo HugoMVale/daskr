@@ -257,7 +257,8 @@ contains
       integer, intent(out) :: ierr
          !! `0` success; `1`, `2`, `3`, `4`: illegal `mx`, `my`, `ns`, `nsd`; `5`: out of
          !! memory (or an array with more than `huge(0)` elements). The object is
-         !! unusable after an error, and holds no memory.
+         !! unusable after an error; after
+         !! out of memory it holds no memory.
 
       self%ns = 0
       self%factored = .false.
