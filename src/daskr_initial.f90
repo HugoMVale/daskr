@@ -5,7 +5,7 @@ module daskr_initial
    use daskr_blas_interfaces, only: dcopy
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
-   use daskr_norms, only: check_constraints, ddwnrm
+   use daskr_norms, only: check_constraints, weighted_rms_norm
    use daskr_linear_solver, only: linear_solver
    implicit none
    private
@@ -525,7 +525,7 @@ contains
          ! Compute a new step vector DELTA by back-substitution. Get norm of DELTA.
          call solver%solve(problem, stats, t, y, ydot, savr, delta, wt, cj, epslin, &
                            ires, iersl)
-         deltanorm = ddwnrm(neq, delta, wt)
+         deltanorm = weighted_rms_norm(neq, delta, wt)
          fnorm = deltanorm
          if (tscale > zero) fnorm = fnorm*tscale*abs(cj)
       end if
@@ -552,7 +552,7 @@ contains
             end if
 
             ! Get norm of DELTA. Return now if DELTA is zero.
-            deltanorm = ddwnrm(neq, delta, wt)
+            deltanorm = weighted_rms_norm(neq, delta, wt)
             if (deltanorm == zero) exit
          end if
 
@@ -851,7 +851,7 @@ contains
       if (ierr /= 0) return
 
       ! Calculate norm of R.
-      rnorm = ddwnrm(neq, r, wt)
+      rnorm = weighted_rms_norm(neq, r, wt)
       if (tscale > zero) rnorm = rnorm*tscale*abs(cj)
 
    end subroutine ic_residual_norm

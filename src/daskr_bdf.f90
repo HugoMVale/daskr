@@ -5,7 +5,7 @@ module daskr_bdf
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_linear_solver, only: linear_solver
-   use daskr_norms, only: ddwnrm
+   use daskr_norms, only: weighted_rms_norm
    use daskr_nonlinear, only: newton_state, nonlinear_solve
    implicit none
    private
@@ -424,9 +424,9 @@ contains
          real(dp), intent(in) :: v(neq)
 
          if (present(vt)) then
-            vnorm = ddwnrm(neq, v, vt)
+            vnorm = weighted_rms_norm(neq, v, vt)
          else
-            vnorm = ddwnrm(neq, v, wt)
+            vnorm = weighted_rms_norm(neq, v, wt)
          end if
       end function vnorm
 

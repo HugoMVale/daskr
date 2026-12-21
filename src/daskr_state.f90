@@ -14,7 +14,7 @@ module daskr_state
       illegal_roots_too_close, illegal_tout_behind_t, illegal_tout_equal_t, &
       illegal_tout_too_close, illegal_tstop_behind_t, illegal_tstop_behind_tout, &
       illegal_weight
-   use daskr_norms, only: error_weights, ddwnrm, invert_weights
+   use daskr_norms, only: error_weights, weighted_rms_norm, invert_weights
    use daskr_bdf, only: bdf_init, bdf_state, bdf_interpolate, bdf_step
    use daskr_nonlinear, only: newton_init, newton_state
    use daskr_linear_solver, only: linear_solver, direct_solver
@@ -596,9 +596,9 @@ contains
 
       h0 = 0.001_dp*tdist
       if (allocated(state%vt)) then
-         ypnorm = ddwnrm(state%neq, ydot, state%vt)
+         ypnorm = weighted_rms_norm(state%neq, ydot, state%vt)
       else
-         ypnorm = ddwnrm(state%neq, ydot, state%wt)
+         ypnorm = weighted_rms_norm(state%neq, ydot, state%wt)
       end if
       if (ypnorm > 0.5_dp/h0) h0 = 0.5_dp/ypnorm
       h0 = sign(h0, tout - t)
@@ -855,7 +855,8 @@ contains
       integer :: i
       real(dp) :: r
 
-      r = ddwnrm(state%neq, state%bdf%phi(:, 1), state%wt)*100.0_dp*state%uround
+      r = weighted_rms_norm(state%neq, state%bdf%phi(:, 1), state%wt)*100.0_dp* &
+          state%uround
       ok = r <= one
       if (ok) return
       if (state%config%tolerance_kind == 1) then

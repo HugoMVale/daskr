@@ -5,7 +5,7 @@ module daskr_nonlinear
    use daskr_kinds, only: dp, zero, one
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
-   use daskr_norms, only: ddwnrm
+   use daskr_norms, only: weighted_rms_norm
    use daskr_linear_solver, only: linear_solver
    implicit none
    private
@@ -184,7 +184,7 @@ contains
             tolnew = epslin
          else
             epslin = zero
-            pnorm = ddwnrm(neq, y, wt)
+            pnorm = weighted_rms_norm(neq, y, wt)
             tolnew = 100*uround*pnorm
          end if
 
@@ -239,7 +239,7 @@ contains
       ! change is too large, then consider the corrector iteration to have failed.
       if (nonneg /= 0) then
          newton%delta = min(y, zero)
-         deltanorm = ddwnrm(neq, newton%delta, wt)
+         deltanorm = weighted_rms_norm(neq, newton%delta, wt)
          if (deltanorm > epscon) then
             call nonlinear_failure(solver%iterative, ires, ierj, iersl, idid, iernls, &
                                    newton%jcalc)
@@ -378,7 +378,7 @@ contains
          ydot = ydot - cj*newton%delta
 
          ! Test for convergence of the iteration.
-         deltanorm = ddwnrm(neq, newton%delta, wt)
+         deltanorm = weighted_rms_norm(neq, newton%delta, wt)
          if (m == 0) then
             oldnorm = deltanorm
             if (deltanorm <= tolnew) then

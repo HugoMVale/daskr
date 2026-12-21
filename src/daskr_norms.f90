@@ -5,7 +5,7 @@ module daskr_norms
    implicit none
    private
 
-   public :: error_weights, invert_weights, ddwnrm, check_constraints
+   public :: error_weights, invert_weights, weighted_rms_norm, check_constraints
    public :: check_initial_constraints
 
 contains
@@ -74,12 +74,13 @@ contains
 
    end subroutine invert_weights
 
-   real(dp) pure function ddwnrm(neq, v, rwt)
+   pure real(dp) function weighted_rms_norm(neq, v, rwt)
    !! This function computes the weighted root-mean-square norm of the vector `v` with
    !! reciprocal weights `rwt`:
    !!
    !! $$ \sqrt{ \frac{1}{N} \sum_{i=1}^N \left( v_i \cdot w_i \right)^2 } $$
-
+   !!
+   !! In DASKR: `DDWNRM`.
 
       integer, intent(in) :: neq
          !! Vector length.
@@ -91,7 +92,7 @@ contains
       integer :: i
       real(dp) :: accum, vmax
 
-      ddwnrm = zero
+      weighted_rms_norm = zero
       vmax = zero
       do i = 1, neq
          if (abs(v(i)*rwt(i)) .gt. vmax) then
@@ -106,9 +107,9 @@ contains
          accum = accum + ((v(i)*rwt(i))/vmax)**2
       end do
 
-      ddwnrm = vmax*sqrt(accum/neq)
+      weighted_rms_norm = vmax*sqrt(accum/neq)
 
-   end function ddwnrm
+   end function weighted_rms_norm
 
    pure subroutine check_constraints(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
    !! This subroutine checks for constraint violations in the proposed new approximate

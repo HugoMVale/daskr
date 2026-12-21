@@ -14,6 +14,9 @@ module direct_solver_problem
    type, extends(dae_problem) :: test_problem
       integer :: lo = 0, up = 0
          !! Half-bandwidths of the coupling (`neq - 1` for a dense coupling).
+      integer :: clo = -1, cup = -1
+         !! If not negative, half-bandwidths of the coupling in `jacobian`, instead of
+         !! `lo` and `up`, which then only define the banded storage.
       integer :: ldab = 0
          !! Leading dimension of the Jacobian: `neq` (dense) or `2*lo + up + 1` (banded).
       logical :: packed = .false.
@@ -73,16 +76,18 @@ contains
       real(dp), intent(inout) :: pd(npd)
       integer, intent(inout) :: ires
 
-      integer :: i, j, k
+      integer :: i, j, k, lo, up
       real(dp) :: a(self%neq, self%neq)
 
       if (self%mode == singular) return
+      lo = merge(self%clo, self%lo, self%clo >= 0)
+      up = merge(self%cup, self%up, self%cup >= 0)
       a = zero
       do i = 1, self%neq
-         k = min(self%neq, i + self%up)
+         k = min(self%neq, i + up)
          a(i, i) = a(i, i) + 0.1_dp*ydot(i) + 0.1_dp*y(k) + cj*(1 + 0.1_dp*y(i))
          a(i, k) = a(i, k) + 0.1_dp*y(i)
-         do j = max(1, i - self%lo), min(self%neq, i + self%up)
+         do j = max(1, i - lo), min(self%neq, i + up)
             a(i, j) = a(i, j) + coef(i, j)
          end do
       end do
@@ -258,17 +263,17 @@ contains
    end subroutine reference_solve
 
    impure subroutine run_stale(neq, banded, ml, mu)
-   !! Two setups with a user Jacobian that writes only its nonzero entries, on a matrix
-   !! that is not zero (the factors of the first before the second), against a new
-   !! solver with one setup at the same point: the solutions must be identical, which
-   !! they are only if the setup zeroes the matrix. The coupling is banded (`ml`, `mu`),
-   !! also if the storage is dense, so that there are zero entries in the Jacobian, and
-   !! fill-in in the factors. The matrix of the second point is also compared with the
-   !! independent matrix.
+   !! Two setups with a user Jacobian that writes only its nonzero entries, on the same
+   !! solver: the first with a wide coupling (full for dense storage, `ml`, `mu` for
+   !! banded storage), the second with a diagonal coupling, so that the first leaves
+   !! nonzero factors where the second Jacobian is zero. The solution after the second
+   !! setup must be identical to the one of a new solver that has only the second setup,
+   !! and to the one of the independent matrix and solve: they are only if the setup
+   !! zeroes the matrix before calling the user Jacobian.
       integer, intent(in) :: neq, ml, mu
       logical, intent(in) :: banded
 
-      type(test_problem) :: p1, p2, p3
+      type(test_problem) :: pw, pn
       type(direct_solver) :: ds, fresh
       type(daskr_statistics) :: st
       real(dp), allocatable :: a(:), y(:), yd(:), d(:), wt(:), e(:), b1(:), b2(:), b3(:)
@@ -282,22 +287,28 @@ contains
       write (name, '(a,l1,a,i0,a,i0)') 'stale matrix: banded=', banded, ' ml=', ml, &
          ' mu=', mu
 
-      p1%neq = neq
-      p1%lo = ml
-      p1%up = mu
-      p1%packed = banded
-      p1%ldab = merge(2*ml + mu + 1, neq, banded)
-      p2 = p1
-      p3 = p1
+      pw%neq = neq
+      pw%lo = ml
+      pw%up = mu
+      pw%packed = banded
+      pw%ldab = merge(2*ml + mu + 1, neq, banded)
+      if (.not. banded) then
+         pw%clo = neq - 1
+         pw%cup = neq - 1
+      end if
+      pn = pw
+      pn%clo = 0
+      pn%cup = 0
 
       call ds%init(neq, banded, .true., ml, mu, ierr_init)
-      call check(ierr_init == 0, 'init', 'init failed')
-      call fresh%init(neq, banded, .true., ml, mu, ierr_init)
       call check(ierr_init == 0, 'init', 'init failed')
       allocate (y(neq), yd(neq), d(neq), wt(neq), e(neq), b1(neq), b2(neq), b3(neq), &
                 s(neq), piv(neq))
       uround = epsilon(1.0_dp)
       s = zero
+      d = zero
+      e = zero
+      ires = 0
 
       do k = 1, 2
          do i = 1, neq
@@ -308,24 +319,41 @@ contains
          end do
          b2 = b1
          b3 = b1
-         d = zero
-         e = zero
          cj = 0.7_dp*k
-         ires = 0
-         call ds%setup(p2, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, ires, ierr)
+
+         ! k=1: wide coupling; k=2: diagonal coupling, on the same solver.
+         if (k == 1) then
+            call ds%setup(pw, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, ires, &
+                          ierr)
+         else
+            call ds%setup(pn, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, ires, &
+                          ierr)
+         end if
          call check(ierr == 0 .and. ires == 0, name, 'setup flags')
-         call ds%solve(p2, st, 0.1_dp, y, yd, s, b1, wt, cj, 0.05_dp, ires, ierr)
+         call ds%solve(pn, st, 0.1_dp, y, yd, s, b1, wt, cj, 0.05_dp, ires, ierr)
          call check(ierr == 0, name, 'solve')
 
-         ! A new solver, one setup.
-         call fresh%setup(p3, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, ires, &
-                          ierr)
-         call fresh%solve(p3, st, 0.1_dp, y, yd, s, b2, wt, cj, 0.05_dp, ires, ierr)
+         ! A really new solver, one setup with the same Jacobian.
+         call fresh%init(neq, banded, .true., ml, mu, ierr_init)
+         call check(ierr_init == 0, 'init', 'init failed')
+         if (k == 1) then
+            call fresh%setup(pw, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, &
+                             ires, ierr)
+         else
+            call fresh%setup(pn, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, &
+                             ires, ierr)
+         end if
+         call fresh%solve(pn, st, 0.1_dp, y, yd, s, b2, wt, cj, 0.05_dp, ires, ierr)
          call check(all(b1 == b2), name, 'matrix zeroed by setup')
 
          ! Independent computation.
-         call reference_matrix(p3, neq, banded, .true., ml, mu, 0.1_dp, y, yd, d, wt, &
-                               cj, 0.0123_dp, uround, a, piv, ierr_ref)
+         if (k == 1) then
+            call reference_matrix(pw, neq, banded, .true., ml, mu, 0.1_dp, y, yd, d, wt, &
+                                  cj, 0.0123_dp, uround, a, piv, ierr_ref)
+         else
+            call reference_matrix(pn, neq, banded, .true., ml, mu, 0.1_dp, y, yd, d, wt, &
+                                  cj, 0.0123_dp, uround, a, piv, ierr_ref)
+         end if
          call check(ierr_ref == 0, name, 'reference factorization')
          call reference_solve(a, piv, neq, banded, ml, mu, b3)
          call check(all(b1 == b3), name, 'solution')
