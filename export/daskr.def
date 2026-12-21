@@ -1,0 +1,18 @@
+; Exports of the DLL on Windows; see 'daskr.map'.
+EXPORTS
+    daskr_abi_version
+    daskr_create
+    daskr_destroy
+    daskr_config_defaults
+    daskr_initialize
+    daskr_start
+    daskr_correct_initial
+    daskr_solve
+    daskr_step
+    daskr_set_max_step
+    daskr_set_max_order
+    daskr_get_statistics
+    daskr_get_tolerances
+    daskr_status_detail
+    daskr_message
+    daskr_status_string

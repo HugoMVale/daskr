@@ -1,0 +1,17 @@
+# Exported symbols of the shared library on macOS; see 'daskr.map'.
+_daskr_abi_version
+_daskr_create
+_daskr_destroy
+_daskr_config_defaults
+_daskr_initialize
+_daskr_start
+_daskr_correct_initial
+_daskr_solve
+_daskr_step
+_daskr_set_max_step
+_daskr_set_max_order
+_daskr_get_statistics
+_daskr_get_tolerances
+_daskr_status_detail
+_daskr_message
+_daskr_status_string

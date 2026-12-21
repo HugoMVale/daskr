@@ -144,13 +144,34 @@ endif
 
 # Library
 if get_option('build_shared')
+  # The shared library exports only the functions of the C API, so that the vendored BLAS
+  # routines do not enter the symbol namespace of a host process, where they could replace
+  # those of another BLAS. Linux: version script; macOS: list of exported symbols; Windows:
+  # module definition file.
+  export_dir = meson.project_source_root() / 'export'
+  export_args = []
+  export_files = files()
+  export_kwargs = {}
+  if os in ['linux', 'freebsd', 'netbsd', 'openbsd', 'dragonfly']
+    export_args = ['-Wl,--version-script=' + export_dir / 'daskr.map']
+    export_files = files('export/daskr.map')
+  elif os == 'darwin'
+    export_args = ['-Wl,-exported_symbols_list,' + export_dir / 'daskr.exports']
+    export_files = files('export/daskr.exports')
+  elif os == 'windows'
+    export_kwargs = {'vs_module_defs': files('export/daskr.def')[0]}
+  endif
+
   daskr_lib = shared_library(
     meson.project_name(),
     sources: daskr_source,
     link_whole: blas_libs,
     dependencies: blas_deps,
     version: meson.project_version(),
+    link_args: export_args,
+    link_depends: export_files,
     install: true,
+    kwargs: export_kwargs,
   )
 else
   daskr_lib = static_library(

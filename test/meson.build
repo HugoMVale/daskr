@@ -1,3 +1,15 @@
+# The Fortran tests use the Fortran API. The shared library exports only the C API, so they
+# link the objects of the library (the same that went into it) instead of the library.
+if get_option('build_shared')
+  fortran_test_link = {
+    'objects': daskr_lib.extract_all_objects(recursive: true),
+    'link_with': blas_libs,
+    'dependencies': blas_deps,
+  }
+else
+  fortran_test_link = {'link_with': daskr_lib}
+endif
+
 tests = [
   'krdem1',
   'krdem2',
@@ -15,7 +27,7 @@ foreach t : tests
   exe = executable(
     'test-@0@'.format(t),
     sources: files('test_@0@.f90'.format(t.underscorify())),
-    link_with: daskr_lib,
+    kwargs: fortran_test_link,
   )
   # From the root of the repository: `test_api` reads `test/api_expected.txt`
   if use_valgrind
@@ -37,7 +49,7 @@ reference_cases = fs.read('reference/cases.txt').strip().split('\n')
 reference_exe = executable(
   'test-reference',
   sources: files('reference_cases.f90', 'reference_adapter.f90', 'test_reference.f90'),
-  link_with: daskr_lib,
+  kwargs: fortran_test_link,
 )
 
 foreach c : reference_cases
@@ -76,3 +88,39 @@ foreach t : c_tests
     test('c_' + t, exe, suite: 'unit', workdir: meson.project_source_root())
   endif
 endforeach
+
+# Concurrent use of independent handles
+threads_dep = dependency('threads', required: false)
+if threads_dep.found() and cc.has_header('pthread.h')
+  exe = executable(
+    'test-c-threads',
+    sources: files('../c/test/test_threads.c'),
+    c_args: ['-std=gnu99', '-Wall', '-Wextra', '-pedantic'],
+    include_directories: c_inc,
+    dependencies: [threads_dep, cc.find_library('m', required: false)],
+    link_language: 'fortran',
+    link_with: daskr_lib,
+  )
+  if use_valgrind
+    test(
+      'c_threads', valgrind, args: valgrind_args + [exe], suite: 'unit', timeout: 300,
+      workdir: meson.project_source_root(),
+    )
+  else
+    test('c_threads', exe, suite: 'unit', timeout: 300, workdir: meson.project_source_root())
+  endif
+endif
+
+# The shared library exports exactly the functions of the C API
+python = find_program('python3', 'python', required: false)
+nm = find_program('nm', required: false)
+objdump = find_program('objdump', 'x86_64-w64-mingw32-objdump', required: false)
+export_tool = os == 'windows' ? objdump : nm
+if get_option('build_shared') and python.found() and export_tool.found() and os in ['linux', 'darwin', 'windows']
+  test(
+    'exports',
+    python,
+    args: [files('../export/check_exports.py'), daskr_lib, export_tool.full_path()],
+    suite: 'unit',
+  )
+endif

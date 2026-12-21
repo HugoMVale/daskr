@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Builds and tests three configurations at the same time, each in its own directory under
+# Builds and tests four configurations at the same time, each in its own directory under
 # build/check/:
 #   gf-debug-refblas   gfortran, debug, reference BLAS, bounds checking, examples,
 #                      DASKR_STRICT=1
 #   gf-release         gfortran, release, default BLAS
 #   flang-debug-refblas  flang, debug, reference BLAS
+#   gf-shared          gfortran, debug, reference BLAS, shared library (tests the export list)
 # Run it from anywhere. It prints a short summary, and the end of the log of what failed.
 # The exit status is nonzero if any configuration failed.
 #
@@ -24,6 +25,7 @@ configs=(
    "gf-debug-refblas|gfortran|debug|refblas|-Dbuild_examples=true -Dfortran_args=-fcheck=bounds|1"
    "gf-release|gfortran|release|auto||0"
    "flang-debug-refblas|flang|debug|refblas||0"
+   "gf-shared|gfortran|debug|refblas|-Dbuild_shared=true|0"
 )
 
 run_config() {
