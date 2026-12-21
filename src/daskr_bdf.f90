@@ -49,7 +49,7 @@ module daskr_bdf
 
 contains
 
-   subroutine bdf_init(bdf, neq, ncphi)
+   pure subroutine bdf_init(bdf, neq, ncphi)
    !! Allocates the arrays of `bdf` for a problem of size `neq`, and sets all values to
    !! zero (the maximum order to 5).
       type(bdf_state), intent(out) :: bdf
@@ -69,9 +69,8 @@ contains
       bdf%sigma = zero
    end subroutine bdf_init
 
-   subroutine ddstp( &
-      t, y, ydot, neq, problem, stats, solver, h, wt, vt, &
-      jstart, idid, bdf, newton, hmin, uround, epli, epscon, nonneg)
+   impure subroutine ddstp(t, y, ydot, neq, problem, stats, solver, h, wt, vt, jstart, &
+                           idid, bdf, newton, hmin, uround, epli, epscon, nonneg)
 
    !! This routine solves a system of differential/algebraic equations of the form:
    !!
@@ -389,7 +388,7 @@ contains
 
    contains
 
-      real(dp) function vnorm(v)
+      pure real(dp) function vnorm(v)
       !! Weighted norm with `vt`, or with `wt` if `vt` is absent.
          real(dp), intent(in) :: v(neq)
 

@@ -133,7 +133,7 @@ module daskr_capi
 
    abstract interface
 
-      function res_c(neq, t, y, ydot, cj, delta, data) result(ierr) bind(C)
+      impure function res_c(neq, t, y, ydot, cj, delta, data) result(ierr) bind(C)
       !! `daskr_res_fn`.
          import :: c_double, c_int, c_ptr
          integer(c_int), value :: neq
@@ -146,7 +146,7 @@ module daskr_capi
          integer(c_int) :: ierr
       end function res_c
 
-      function jac_c(neq, t, y, ydot, cj, ldpd, pd, data) result(ierr) bind(C)
+      impure function jac_c(neq, t, y, ydot, cj, ldpd, pd, data) result(ierr) bind(C)
       !! `daskr_jac_fn`.
          import :: c_double, c_int, c_ptr
          integer(c_int), value :: neq
@@ -160,7 +160,8 @@ module daskr_capi
          integer(c_int) :: ierr
       end function jac_c
 
-      function psetup_c(neq, t, y, ydot, savr, rwt, h, cj, data) result(ierr) bind(C)
+      impure function psetup_c(neq, t, y, ydot, savr, rwt, h, cj, data) &
+         result(ierr) bind(C)
       !! `daskr_psetup_fn`.
          import :: c_double, c_int, c_ptr
          integer(c_int), value :: neq
@@ -175,8 +176,8 @@ module daskr_capi
          integer(c_int) :: ierr
       end function psetup_c
 
-      function psolve_c(neq, t, y, ydot, savr, rwt, cj, epslin, b, data) result(ierr) &
-         bind(C)
+      impure function psolve_c(neq, t, y, ydot, savr, rwt, cj, epslin, b, data) &
+         result(ierr) bind(C)
       !! `daskr_psolve_fn`.
          import :: c_double, c_int, c_ptr
          integer(c_int), value :: neq
@@ -192,7 +193,7 @@ module daskr_capi
          integer(c_int) :: ierr
       end function psolve_c
 
-      subroutine roots_c(neq, t, y, ydot, nroots, rval, data) bind(C)
+      impure subroutine roots_c(neq, t, y, ydot, nroots, rval, data) bind(C)
       !! `daskr_roots_fn`.
          import :: c_double, c_int, c_ptr
          integer(c_int), value :: neq
@@ -280,7 +281,7 @@ contains
    ! C functions of the user. The solver gets `data = c_loc(context)`.
    ! ---------------------------------------------------------------------------------
 
-   subroutine ctx_res(neq, t, y, ydot, cj, delta, ierr, data)
+   impure subroutine ctx_res(neq, t, y, ydot, cj, delta, ierr, data)
    !! `res_t` that calls the `res` of the user.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
@@ -299,7 +300,7 @@ contains
       ierr = f(int(neq, c_int), t, y, ydot, cj, delta, ctx%data)
    end subroutine ctx_res
 
-   subroutine ctx_jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
+   impure subroutine ctx_jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
    !! `jac_t` that calls the `jac` of the user.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
@@ -319,7 +320,7 @@ contains
       ierr = f(int(neq, c_int), t, y, ydot, cj, int(ldpd, c_int), pd, ctx%data)
    end subroutine ctx_jac
 
-   subroutine ctx_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
+   impure subroutine ctx_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
    !! `psetup_t` that calls the `psetup` of the user, or the setup of the built-in
    !! preconditioner.
       integer, intent(in) :: neq
@@ -348,7 +349,7 @@ contains
       end select
    end subroutine ctx_psetup
 
-   subroutine ctx_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
+   impure subroutine ctx_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
    !! `psolve_t` that calls the `psolve` of the user, or the solve of the built-in
    !! preconditioner.
       integer, intent(in) :: neq
@@ -378,7 +379,7 @@ contains
       end select
    end subroutine ctx_psolve
 
-   subroutine ctx_roots(neq, t, y, ydot, nroots, rval, data)
+   impure subroutine ctx_roots(neq, t, y, ydot, nroots, rval, data)
    !! `roots_t` that calls the `roots` of the user.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
@@ -400,7 +401,7 @@ contains
    ! State of the handle
    ! ---------------------------------------------------------------------------------
 
-   subroutine set_message(ctx, text)
+   pure subroutine set_message(ctx, text)
    !! Copies `text` (at most `DASKR_MESSAGE_LEN` characters) to the message buffer.
       type(capi_context), intent(inout) :: ctx
       character(len=*), intent(in) :: text
@@ -408,44 +409,44 @@ contains
       ctx%message = trim(text)//c_null_char
    end subroutine set_message
 
-   function store(ctx, status) result(code)
-   !! Stores the status of a call of the Fortran API in the handle; returns its code.
+   pure subroutine store(ctx, status, code)
+   !! Stores the status of a call of the Fortran API in the handle; `code` is its code.
       type(capi_context), intent(inout) :: ctx
       type(daskr_status), intent(in) :: status
-      integer(c_int) :: code
+      integer(c_int), intent(out) :: code
 
       ctx%last_code = status%code
       ctx%last_detail = status%detail
       call set_message(ctx, status%message())
       code = int(status%code, c_int)
-   end function store
+   end subroutine store
 
-   function reject(ctx, reason, text) result(code)
-   !! Stores an illegal input of the C API (`reason` >= 50, with its `text`); returns
+   pure subroutine reject(ctx, reason, text, code)
+   !! Stores an illegal input of the C API (`reason` >= 50, with its `text`); `code` is
    !! `DASKR_ILLEGAL_INPUT`. A call that is rejected because the handle is busy also
    !! comes here: it stores only the code, the reason and the text, which the running call
    !! overwrites when it returns; nothing else of the handle is touched.
       type(capi_context), intent(inout) :: ctx
       integer, intent(in) :: reason
       character(len=*), intent(in) :: text
-      integer(c_int) :: code
+      integer(c_int), intent(out) :: code
 
       ctx%last_code = DASKR_ILLEGAL_INPUT
       ctx%last_detail = reason
       call set_message(ctx, 'illegal input: '//text)
       code = int(DASKR_ILLEGAL_INPUT, c_int)
-   end function reject
+   end subroutine reject
 
-   function null_pointer(ctx, name) result(code)
+   pure subroutine null_pointer(ctx, name, code)
    !! `reject` for the NULL pointer argument `name`.
       type(capi_context), intent(inout) :: ctx
       character(len=*), intent(in) :: name
-      integer(c_int) :: code
+      integer(c_int), intent(out) :: code
 
-      code = reject(ctx, illegal_null_pointer, name//' is NULL')
-   end function null_pointer
+      call reject(ctx, illegal_null_pointer, name//' is NULL', code)
+   end subroutine null_pointer
 
-   function enter(s, ctx, code) result(ok)
+   impure function enter(s, ctx, code) result(ok)
    !! Converts the handle `s`. `ok` is false, with the `code` to return, if the handle is
    !! NULL or busy.
       type(c_ptr), intent(in) :: s
@@ -459,37 +460,38 @@ contains
       if (.not. c_associated(s)) return
       call c_f_pointer(s, ctx)
       if (ctx%busy) then
-         code = reject(ctx, illegal_reentrant_call, &
-                       'a callback called a function of the C API on its own handle')
+         call reject(ctx, illegal_reentrant_call, &
+                     'a callback called a function of the C API on its own handle', &
+                     code)
          return
       end if
       ok = .true.
    end function enter
 
-   function ready(ctx, code) result(ok)
+   pure subroutine ready(ctx, code, ok)
    !! `ok` is false, with the `code` to return, if the handle is not initialized.
       type(capi_context), intent(inout) :: ctx
       integer(c_int), intent(out) :: code
-      logical :: ok
+      logical, intent(out) :: ok
 
       ok = ctx%initialized
       code = 0
-      if (.not. ok) code = store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, &
-                                                   illegal_not_initialized))
-   end function ready
+      if (.not. ok) call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, &
+                                                 illegal_not_initialized), code)
+   end subroutine ready
 
    ! ---------------------------------------------------------------------------------
    ! Functions of the header
    ! ---------------------------------------------------------------------------------
 
-   function daskr_abi_version() result(version) bind(C, name='daskr_abi_version')
+   pure function daskr_abi_version() result(version) bind(C, name='daskr_abi_version')
    !! `daskr_abi_version`.
       integer(c_int) :: version
 
       version = ABI_VERSION
    end function daskr_abi_version
 
-   function daskr_create() result(s) bind(C, name='daskr_create')
+   pure function daskr_create() result(s) bind(C, name='daskr_create')
    !! `daskr_create`: NULL if memory runs out.
       type(c_ptr) :: s
 
@@ -502,7 +504,7 @@ contains
       s = c_loc(ctx)
    end function daskr_create
 
-   subroutine daskr_destroy(s) bind(C, name='daskr_destroy')
+   impure subroutine daskr_destroy(s) bind(C, name='daskr_destroy')
    !! `daskr_destroy`: NULL, and a handle whose call is running, are ignored.
       type(c_ptr), value :: s
 
@@ -514,7 +516,7 @@ contains
       deallocate (ctx)
    end subroutine daskr_destroy
 
-   subroutine daskr_config_defaults(config) bind(C, name='daskr_config_defaults')
+   impure subroutine daskr_config_defaults(config) bind(C, name='daskr_config_defaults')
    !! `daskr_config_defaults`: the defaults of [[daskr_config]] (Fortran), `ntol = 0`.
       type(c_ptr), value :: config
 
@@ -525,8 +527,8 @@ contains
       c = config_c()
    end subroutine daskr_config_defaults
 
-   function daskr_initialize(s, neq, nroots, cb, data, config) result(code) &
-      bind(C, name='daskr_initialize')
+   impure function daskr_initialize(s, neq, nroots, cb, data, config) &
+      result(code) bind(C, name='daskr_initialize')
    !! `daskr_initialize`.
       type(c_ptr), value :: s
       integer(c_int), value :: neq
@@ -537,6 +539,7 @@ contains
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
+      logical :: ok
       type(callbacks_c), pointer :: cbf
       type(config_c), pointer :: cfg
       type(daskr_callbacks) :: fcb
@@ -548,11 +551,11 @@ contains
       if (.not. enter(s, ctx, code)) return
       ctx%initialized = .false.
       if (.not. c_associated(cb)) then
-         code = null_pointer(ctx, 'the argument cb')
+         call null_pointer(ctx, 'the argument cb', code)
          return
       end if
       if (.not. c_associated(config)) then
-         code = null_pointer(ctx, 'the argument config')
+         call null_pointer(ctx, 'the argument config', code)
          return
       end if
       call c_f_pointer(cb, cbf)
@@ -562,36 +565,37 @@ contains
       ! Checks that the Fortran API makes first, in its order, before it can read the
       ! configuration
       if (n <= 0) then
-         code = store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_neq))
+         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_neq), code)
          return
       end if
       if (nroots < 0) then
-         code = store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_nrt))
+         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_nrt), code)
          return
       end if
       if (.not. c_associated(cbf%res)) then
-         code = store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_callback))
+         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_callback), code)
          return
       end if
       if (nroots > 0 .and. .not. c_associated(cbf%roots)) then
-         code = store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_callback))
+         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_callback), code)
          return
       end if
 
       ! What the Fortran API cannot see
       if (.not. c_associated(cfg%rtol)) then
-         code = null_pointer(ctx, 'config->rtol')
+         call null_pointer(ctx, 'config->rtol', code)
          return
       end if
       if (.not. c_associated(cfg%atol)) then
-         code = null_pointer(ctx, 'config->atol')
+         call null_pointer(ctx, 'config->atol', code)
          return
       end if
       if (cfg%ntol /= 1 .and. cfg%ntol /= n) then
-         code = store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_size))
+         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_size), code)
          return
       end if
-      if (.not. check_precond(ctx, cfg, cbf, code)) return
+      call check_precond(ctx, cfg, cbf, code, ok)
+      if (.not. ok) return
 
       call to_fortran_config(cfg, n, fc)
       fcb%res => ctx_res
@@ -611,7 +615,7 @@ contains
       ctx%precond = DASKR_PRECOND_USER
       status = ctx%solver%initialize(fcb, n, fc, nroots=int(nroots))
       if (status%code /= DASKR_SUCCESS) then
-         code = store(ctx, status)
+         call store(ctx, status, code)
          return
       end if
 
@@ -627,7 +631,7 @@ contains
          name = ilu_option_name(ierr)
       end select
       if (ierr /= 0) then
-         code = reject(ctx, illegal_preconditioner, 'illegal '//trim(name))
+         call reject(ctx, illegal_preconditioner, 'illegal '//trim(name), code)
          return
       end if
 
@@ -639,38 +643,38 @@ contains
       allocate (ctx%jroot(nroots))
       ctx%jroot = 0
       ctx%initialized = .true.
-      code = store(ctx, status)
+      call store(ctx, status, code)
    end function daskr_initialize
 
-   function check_precond(ctx, cfg, cbf, code) result(ok)
+   pure subroutine check_precond(ctx, cfg, cbf, code, ok)
    !! Checks the choice of the preconditioner, and the callbacks that go with it.
       type(capi_context), intent(inout) :: ctx
       type(config_c), intent(in) :: cfg
       type(callbacks_c), intent(in) :: cbf
       integer(c_int), intent(out) :: code
-      logical :: ok
+      logical, intent(out) :: ok
 
       ok = .false.
       code = 0
       if (cfg%preconditioner < DASKR_PRECOND_USER .or. &
           cfg%preconditioner > DASKR_PRECOND_ILU) then
-         code = store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_option))
+         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_option), code)
          return
       end if
       if (cfg%preconditioner /= DASKR_PRECOND_USER) then
          if (cfg%linear_solver /= DASKR_KRYLOV) then
-            code = store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_option))
+            call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_option), code)
             return
          end if
          if (c_associated(cbf%psetup) .or. c_associated(cbf%psolve)) then
-            code = store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_callback))
+            call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_callback), code)
             return
          end if
       end if
       ok = .true.
-   end function check_precond
+   end subroutine check_precond
 
-   subroutine to_fortran_config(cfg, neq, fc)
+   impure subroutine to_fortran_config(cfg, neq, fc)
    !! The configuration of the Fortran API for `cfg`, whose pointers are checked.
       type(config_c), intent(in) :: cfg
       integer, intent(in) :: neq
@@ -713,7 +717,7 @@ contains
       fc%krylov_tolerance = cfg%krylov_tolerance
    end subroutine to_fortran_config
 
-   function to_ilu_options(cfg) result(o)
+   pure function to_ilu_options(cfg) result(o)
    !! Options of the ILU preconditioner.
       type(config_c), intent(in) :: cfg
       type(ilu_options) :: o
@@ -776,7 +780,7 @@ contains
       end select
    end function ilu_option_name
 
-   function daskr_start(s, t0, y0, ydot0) result(code) bind(C, name='daskr_start')
+   impure function daskr_start(s, t0, y0, ydot0) result(code) bind(C, name='daskr_start')
    !! `daskr_start`.
       type(c_ptr), value :: s
       real(c_double), value :: t0
@@ -785,29 +789,31 @@ contains
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
+      logical :: ok
       real(c_double), pointer :: y(:), yd(:)
 
       if (.not. enter(s, ctx, code)) return
-      if (.not. ready(ctx, code)) return
+      call ready(ctx, code, ok)
+      if (.not. ok) return
       if (.not. c_associated(y0)) then
-         code = null_pointer(ctx, 'the argument y0')
+         call null_pointer(ctx, 'the argument y0', code)
          return
       end if
       if (.not. c_associated(ydot0)) then
-         code = null_pointer(ctx, 'the argument ydot0')
+         call null_pointer(ctx, 'the argument ydot0', code)
          return
       end if
       call c_f_pointer(y0, y, [ctx%neq])
       call c_f_pointer(ydot0, yd, [ctx%neq])
-      code = store(ctx, ctx%solver%start(t0, y, yd))
+      call store(ctx, ctx%solver%start(t0, y, yd), code)
       if (code == DASKR_SUCCESS) then
          ctx%banpre%nre = 0
          ctx%ilupre%nre = 0
       end if
    end function daskr_start
 
-   function daskr_correct_initial(s, tout, tstop, y, ydot) result(code) &
-      bind(C, name='daskr_correct_initial')
+   impure function daskr_correct_initial(s, tout, tstop, y, ydot) &
+      result(code) bind(C, name='daskr_correct_initial')
    !! `daskr_correct_initial`.
       type(c_ptr), value :: s
       real(c_double), value :: tout
@@ -817,12 +823,14 @@ contains
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
+      logical :: ok
       real(c_double), pointer :: ts, yp(:), ydp(:)
       real(c_double), allocatable, target :: ytmp(:), ydtmp(:)
       type(daskr_status) :: status
 
       if (.not. enter(s, ctx, code)) return
-      if (.not. ready(ctx, code)) return
+      call ready(ctx, code, ok)
+      if (.not. ok) return
       if (c_associated(y)) then
          call c_f_pointer(y, yp, [ctx%neq])
       else
@@ -843,10 +851,10 @@ contains
          status = ctx%solver%correct_initial(tout, yp, ydp)
       end if
       ctx%busy = .false.
-      code = store(ctx, status)
+      call store(ctx, status, code)
    end function daskr_correct_initial
 
-   function run(s, intermediate, tout, tstop, t, y, ydot, roots) result(code)
+   impure function run(s, intermediate, tout, tstop, t, y, ydot, roots) result(code)
    !! `daskr_solve` and `daskr_step`.
       type(c_ptr), intent(in) :: s
       logical, intent(in) :: intermediate
@@ -859,23 +867,25 @@ contains
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
+      logical :: ok
       real(c_double), pointer :: ts, tp, yp(:), ydp(:)
       integer(c_int), pointer :: rp(:)
       type(daskr_status) :: status
       real(dp) :: tl
 
       if (.not. enter(s, ctx, code)) return
-      if (.not. ready(ctx, code)) return
+      call ready(ctx, code, ok)
+      if (.not. ok) return
       if (.not. c_associated(t)) then
-         code = null_pointer(ctx, 'the argument t')
+         call null_pointer(ctx, 'the argument t', code)
          return
       end if
       if (.not. c_associated(y)) then
-         code = null_pointer(ctx, 'the argument y')
+         call null_pointer(ctx, 'the argument y', code)
          return
       end if
       if (.not. c_associated(ydot)) then
-         code = null_pointer(ctx, 'the argument ydot')
+         call null_pointer(ctx, 'the argument ydot', code)
          return
       end if
       call c_f_pointer(t, tp)
@@ -898,10 +908,10 @@ contains
             rp = ctx%jroot
          end if
       end if
-      code = store(ctx, status)
+      call store(ctx, status, code)
    end function run
 
-   subroutine advance(ctx, intermediate, tout, t, y, ydot, status, tstop)
+   impure subroutine advance(ctx, intermediate, tout, t, y, ydot, status, tstop)
    !! Calls `solve` or `step` of the solver, with or without `tstop`.
       type(capi_context), intent(inout) :: ctx
       logical, intent(in) :: intermediate
@@ -919,8 +929,8 @@ contains
       end if
    end subroutine advance
 
-   function daskr_solve(s, tout, tstop, t, y, ydot, roots) result(code) &
-      bind(C, name='daskr_solve')
+   impure function daskr_solve(s, tout, tstop, t, y, ydot, roots) &
+      result(code) bind(C, name='daskr_solve')
    !! `daskr_solve`.
       type(c_ptr), value :: s
       real(c_double), value :: tout
@@ -934,8 +944,8 @@ contains
       code = run(s, .false., tout, tstop, t, y, ydot, roots)
    end function daskr_solve
 
-   function daskr_step(s, tout, tstop, t, y, ydot, roots) result(code) &
-      bind(C, name='daskr_step')
+   impure function daskr_step(s, tout, tstop, t, y, ydot, roots) &
+      result(code) bind(C, name='daskr_step')
    !! `daskr_step`.
       type(c_ptr), value :: s
       real(c_double), value :: tout
@@ -949,35 +959,40 @@ contains
       code = run(s, .true., tout, tstop, t, y, ydot, roots)
    end function daskr_step
 
-   function daskr_set_max_step(s, hmax) result(code) bind(C, name='daskr_set_max_step')
+   impure function daskr_set_max_step(s, hmax) &
+      result(code) bind(C, name='daskr_set_max_step')
    !! `daskr_set_max_step`.
       type(c_ptr), value :: s
       real(c_double), value :: hmax
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
+      logical :: ok
 
       if (.not. enter(s, ctx, code)) return
-      if (.not. ready(ctx, code)) return
-      code = store(ctx, ctx%solver%set_max_step(hmax))
+      call ready(ctx, code, ok)
+      if (.not. ok) return
+      call store(ctx, ctx%solver%set_max_step(hmax), code)
    end function daskr_set_max_step
 
-   function daskr_set_max_order(s, max_order) result(code) &
-      bind(C, name='daskr_set_max_order')
+   impure function daskr_set_max_order(s, max_order) &
+      result(code) bind(C, name='daskr_set_max_order')
    !! `daskr_set_max_order`.
       type(c_ptr), value :: s
       integer(c_int), value :: max_order
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
+      logical :: ok
 
       if (.not. enter(s, ctx, code)) return
-      if (.not. ready(ctx, code)) return
-      code = store(ctx, ctx%solver%set_max_order(int(max_order)))
+      call ready(ctx, code, ok)
+      if (.not. ok) return
+      call store(ctx, ctx%solver%set_max_order(int(max_order)), code)
    end function daskr_set_max_order
 
-   function daskr_get_statistics(s, stats) result(code) &
-      bind(C, name='daskr_get_statistics')
+   impure function daskr_get_statistics(s, stats) &
+      result(code) bind(C, name='daskr_get_statistics')
    !! `daskr_get_statistics`. A getter stores the status only if it fails, so that it does
    !! not hide the status of the last integration call (`daskr_message`).
       type(c_ptr), value :: s
@@ -985,13 +1000,15 @@ contains
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
+      logical :: ok
       type(statistics_c), pointer :: out
       type(daskr_statistics) :: st
 
       if (.not. enter(s, ctx, code)) return
-      if (.not. ready(ctx, code)) return
+      call ready(ctx, code, ok)
+      if (.not. ok) return
       if (.not. c_associated(stats)) then
-         code = null_pointer(ctx, 'the argument stats')
+         call null_pointer(ctx, 'the argument stats', code)
          return
       end if
       call c_f_pointer(stats, out)
@@ -1022,8 +1039,8 @@ contains
       code = DASKR_SUCCESS
    end function daskr_get_statistics
 
-   function daskr_get_tolerances(s, rtol, atol) result(code) &
-      bind(C, name='daskr_get_tolerances')
+   impure function daskr_get_tolerances(s, rtol, atol) &
+      result(code) bind(C, name='daskr_get_tolerances')
    !! `daskr_get_tolerances`. Stores the status only if it fails, as
    !! [[daskr_get_statistics]].
       type(c_ptr), value :: s
@@ -1032,17 +1049,19 @@ contains
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
+      logical :: ok
       real(c_double), pointer :: r(:), a(:)
       real(dp), allocatable :: rt(:), at(:)
 
       if (.not. enter(s, ctx, code)) return
-      if (.not. ready(ctx, code)) return
+      call ready(ctx, code, ok)
+      if (.not. ok) return
       if (.not. c_associated(rtol)) then
-         code = null_pointer(ctx, 'the argument rtol')
+         call null_pointer(ctx, 'the argument rtol', code)
          return
       end if
       if (.not. c_associated(atol)) then
-         code = null_pointer(ctx, 'the argument atol')
+         call null_pointer(ctx, 'the argument atol', code)
          return
       end if
       call c_f_pointer(rtol, r, [ctx%ntol])
@@ -1053,7 +1072,8 @@ contains
       code = DASKR_SUCCESS
    end function daskr_get_tolerances
 
-   function daskr_status_detail(s) result(detail) bind(C, name='daskr_status_detail')
+   impure function daskr_status_detail(s) &
+      result(detail) bind(C, name='daskr_status_detail')
    !! `daskr_status_detail`.
       type(c_ptr), value :: s
       integer(c_int) :: detail
@@ -1068,7 +1088,7 @@ contains
       detail = ctx%last_detail
    end function daskr_status_detail
 
-   function daskr_message(s) result(text) bind(C, name='daskr_message')
+   impure function daskr_message(s) result(text) bind(C, name='daskr_message')
    !! `daskr_message`.
       type(c_ptr), value :: s
       type(c_ptr) :: text
@@ -1083,7 +1103,8 @@ contains
       text = c_loc(ctx%message)
    end function daskr_message
 
-   function daskr_status_string(code) result(text) bind(C, name='daskr_status_string')
+   pure function daskr_status_string(code) &
+      result(text) bind(C, name='daskr_status_string')
    !! `daskr_status_string`.
       integer(c_int), value :: code
       type(c_ptr) :: text

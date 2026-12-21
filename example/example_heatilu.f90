@@ -61,7 +61,7 @@ contains
 
    end subroutine uinit
 
-   subroutine res(neq, t, u, udot, cj, delta, ierr, data)
+   impure subroutine res(neq, t, u, udot, cj, delta, ierr, data)
    !! User-defined residuals routine.
    !! It computes the residuals for the 2D discretized heat equation, with zero boundary
    !! values.
@@ -101,7 +101,7 @@ contains
 
    end subroutine res
 
-   subroutine root(neq, t, u, udot, nroots, rval, data)
+   pure subroutine root(neq, t, u, udot, nroots, rval, data)
    !! User-defined roots routine.
 
       integer, intent(in) :: neq
@@ -120,7 +120,7 @@ contains
 
    end subroutine root
 
-   subroutine psetup(neq, t, u, udot, savr, rwt, h, cj, ierr, data)
+   impure subroutine psetup(neq, t, u, udot, savr, rwt, h, cj, ierr, data)
    !! Preconditioner setup: the ILU preconditioner evaluates a sparse approximation of the
    !! iteration matrix and computes its incomplete LU factorization.
 
@@ -142,7 +142,7 @@ contains
 
    end subroutine psetup
 
-   subroutine psolve(neq, t, u, udot, savr, rwt, cj, epslin, b, ierr, data)
+   impure subroutine psolve(neq, t, u, udot, savr, rwt, cj, epslin, b, ierr, data)
    !! Preconditioner solve: \(P x = b\), with the incomplete LU factors of the last setup.
 
       integer, intent(in) :: neq

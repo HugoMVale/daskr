@@ -76,8 +76,8 @@ module daskr_linear_solver
 
    abstract interface
 
-      subroutine setup_t(self, problem, stats, t, y, ydot, delta, wt, wk, cj, h, uround, &
-                         ires, ierr)
+      impure subroutine setup_t(self, problem, stats, t, y, ydot, delta, wt, wk, cj, h, &
+                                uround, ires, ierr)
          !! Evaluate and factorize the iteration matrix, or set up the preconditioner.
          !! Counts one evaluation of the matrix (`stats%nje`), and the residuals it
          !! evaluates.
@@ -105,8 +105,8 @@ module daskr_linear_solver
             !! `0`: success; nonzero: the matrix is singular, or the setup failed.
       end subroutine setup_t
 
-      subroutine solve_t(self, problem, stats, t, y, ydot, savr, x, wt, cj, epslin, &
-                         ires, ierr)
+      impure subroutine solve_t(self, problem, stats, t, y, ydot, savr, x, wt, cj, &
+                                epslin, ires, ierr)
          !! Solve the linear system of a Newton iteration. Counts the linear iterations,
          !! the calls of the preconditioner and the residuals that the solver evaluates.
          import :: linear_solver, dae_problem, daskr_statistics, dp
@@ -131,8 +131,8 @@ module daskr_linear_solver
             !! `0`: success; `1`: recoverable failure; `-1`: unrecoverable failure.
       end subroutine solve_t
 
-      subroutine precondition_t(self, problem, t, y, ydot, savr, wk, cj, wt, r, epslin, &
-                                ierr)
+      impure subroutine precondition_t(self, problem, t, y, ydot, savr, wk, cj, wt, r, &
+                                       epslin, ierr)
          !! Apply the inverse of the iteration matrix (direct method) or of the left
          !! preconditioner (Krylov method) to `r`. Used by the line search of the initial
          !! condition calculation. Counts nothing.
@@ -160,7 +160,7 @@ module daskr_linear_solver
 
 contains
 
-   subroutine direct_solver_init(self, neq, banded, user_jacobian, ml, mu)
+   pure subroutine direct_solver_init(self, neq, banded, user_jacobian, ml, mu)
    !! Select the type of matrix (as the driver does from `info(5)` and `info(6)`) and
    !! allocate the arrays. `ml` and `mu` are not checked.
       class(direct_solver), intent(inout) :: self
@@ -218,8 +218,8 @@ contains
 
    end subroutine direct_solver_init
 
-   subroutine direct_solver_setup(self, problem, stats, t, y, ydot, delta, wt, wk, cj, &
-                                  h, uround, ires, ierr)
+   impure subroutine direct_solver_setup(self, problem, stats, t, y, ydot, delta, wt, &
+                                         wk, cj, h, uround, ires, ierr)
    !! Compute and factorize the iteration matrix (as [[dmatd]]); counts one evaluation
    !! (`stats%nje`), and the residuals of the finite differences (`stats%nre`).
       class(direct_solver), intent(inout) :: self
@@ -345,8 +345,8 @@ contains
 
    end subroutine direct_solver_setup
 
-   subroutine direct_solver_solve(self, problem, stats, t, y, ydot, savr, x, wt, cj, &
-                                  epslin, ires, ierr)
+   pure subroutine direct_solver_solve(self, problem, stats, t, y, ydot, savr, x, wt, &
+                                       cj, epslin, ires, ierr)
    !! Solve the linear system with the LU factors of the last `setup` (as [[dslvd]]).
    !! `savr`, `wt`, `cj` and `epslin` are not used.
       class(direct_solver), intent(inout) :: self
@@ -369,8 +369,8 @@ contains
 
    end subroutine direct_solver_solve
 
-   subroutine direct_solver_precondition(self, problem, t, y, ydot, savr, wk, cj, wt, r, &
-                                         epslin, ierr)
+   pure subroutine direct_solver_precondition(self, problem, t, y, ydot, savr, wk, cj, &
+                                              wt, r, epslin, ierr)
    !! Apply the inverse of the iteration matrix to `r` (as [[dslvd]]). Only `r` is used.
       class(direct_solver), intent(inout) :: self
       class(dae_problem), intent(inout) :: problem
@@ -390,7 +390,7 @@ contains
 
    end subroutine direct_solver_precondition
 
-   subroutine direct_solver_lusolve(self, x)
+   pure subroutine direct_solver_lusolve(self, x)
    !! Back-substitution with the LU factors, as [[dslvd]].
       class(direct_solver), intent(in) :: self
       real(dp), intent(inout) :: x(self%neq)
@@ -412,9 +412,8 @@ contains
 
    end subroutine direct_solver_lusolve
 
-   subroutine dmatd( &
-      neq, t, y, ydot, delta, cj, h, ierr, ewt, e, &
-      rwm, iwm, problem, stats, ires, uround)
+   impure subroutine dmatd(neq, t, y, ydot, delta, cj, h, ierr, ewt, e, rwm, iwm, &
+                           problem, stats, ires, uround)
    !! This routine computes the iteration matrix:
    !!
    !! $$ J = \partial G/ \partial y + c_J \partial G/ \partial \dot{y} $$
@@ -567,7 +566,7 @@ contains
 
    end subroutine dmatd
 
-   subroutine dslvd(neq, delta, rwm, iwm)
+   pure subroutine dslvd(neq, delta, rwm, iwm)
    !! This routine manages the solution of the linear system arising in the Newton
    !! iteration. Real matrix information and real temporary storage is stored in the array
    !! `rwm`, while integer matrix information is stored in the array `iwm`.

@@ -27,7 +27,7 @@ module daskr_sparskit
 
 contains
 
-   subroutine diamua(nrow, a, ia, diag)
+   pure subroutine diamua(nrow, a, ia, diag)
    !! Scales the rows of a matrix in place: \(A \leftarrow \mathrm{Diag}\, A\).
    !!
    !! The column indices are not needed.
@@ -53,7 +53,7 @@ contains
 
    end subroutine diamua
 
-   subroutine amudia(nrow, a, ja, ia, diag)
+   pure subroutine amudia(nrow, a, ja, ia, diag)
    !! Scales the columns of a matrix in place: \(A \leftarrow A\, \mathrm{Diag}\).
 
       integer, intent(in) :: nrow
@@ -77,7 +77,7 @@ contains
 
    end subroutine amudia
 
-   subroutine rnrms(nrow, nrm, a, ia, diag)
+   pure subroutine rnrms(nrow, nrm, a, ia, diag)
    !! Computes the norm of each row of a matrix.
 
       integer, intent(in) :: nrow
@@ -116,7 +116,7 @@ contains
 
    end subroutine rnrms
 
-   subroutine roscal(nrow, nrm, a, ia, diag, ierr)
+   pure subroutine roscal(nrow, nrm, a, ia, diag, ierr)
    !! Scales the rows of a matrix in place, such that their norms are one.
    !!
    !! Three norms are available: the 1-norm, the 2-norm and the max norm. On return, the
@@ -154,7 +154,7 @@ contains
 
    end subroutine roscal
 
-   subroutine coocsr(nrow, nnz, a, ir, jc, ao, jao, iao)
+   pure subroutine coocsr(nrow, nnz, a, ir, jc, ao, jao, iao)
    !! Converts a matrix from coordinate format to compressed sparse row format.
    !!
    !! The order of the elements in coordinate format is arbitrary. The routine is not in
@@ -210,7 +210,7 @@ contains
 
    end subroutine coocsr
 
-   subroutine rperm(nrow, a, ja, ia, ao, jao, iao, perm, job)
+   pure subroutine rperm(nrow, a, ja, ia, ao, jao, iao, perm, job)
    !! Permutes the rows of a matrix in CSR format: \(B = P A\), where \(P\) is a
    !! permutation
    !! matrix.
@@ -264,7 +264,7 @@ contains
 
    end subroutine rperm
 
-   subroutine cperm(ja, nnz, perm)
+   pure subroutine cperm(ja, nnz, perm)
    !! Permutes in place the columns of a matrix in CSR format: \(B = A P\), where \(P\)
    !! is a
    !! permutation matrix.
@@ -288,7 +288,7 @@ contains
 
    end subroutine cperm
 
-   subroutine dperm(nrow, a, ja, ia, ao, jao, iao, perm, qperm, job)
+   pure subroutine dperm(nrow, a, ja, ia, ao, jao, iao, perm, qperm, job)
    !! Permutes the rows and columns of a matrix in CSR format: \(A_o = P A Q\), where
    !! \(P\)
    !! and \(Q\) are permutation matrices.
@@ -340,7 +340,7 @@ contains
 
    end subroutine dperm
 
-   subroutine dvperm(n, x, perm)
+   pure subroutine dvperm(n, x, perm)
    !! Permutes in place a real vector: on return, `x(perm(j))` is the original `x(j)`.
    !!
    !! The array `perm` is modified during the execution, but restored on return. Y. Saad,
@@ -383,7 +383,7 @@ contains
 
    end subroutine dvperm
 
-   subroutine ilut(n, a, ja, ia, lfil, droptol, alu, jlu, ju, iwk, w, jw, ierr)
+   pure subroutine ilut(n, a, ja, ia, lfil, droptol, alu, jlu, ju, iwk, w, jw, ierr)
    !! ILUT preconditioner: incomplete LU factorization with dual truncation mechanism.
    !!
    !! Author: Yousef Saad, May 1990, latest revision August 1996.
@@ -656,8 +656,8 @@ contains
 
    end subroutine ilut
 
-   subroutine ilutp( &
-      n, a, ja, ia, lfil, droptol, permtol, mbloc, alu, jlu, ju, iwk, w, jw, iperm, ierr)
+   pure subroutine ilutp(n, a, ja, ia, lfil, droptol, permtol, mbloc, alu, jlu, ju, iwk, &
+                         w, jw, iperm, ierr)
    !! ILUTP preconditioner: ILUT with column pivoting.
    !!
    !! Incomplete LU factorization with dual truncation mechanism, as [[ilut]], and with
@@ -968,7 +968,7 @@ contains
 
    end subroutine ilutp
 
-   subroutine qsplit(a, ind, n, ncut)
+   pure subroutine qsplit(a, ind, n, ncut)
    !! Quick-sort split of a real array.
    !!
    !! On return, `a` is permuted such that `abs(a(i)) >= abs(a(ncut))` for `i < ncut` and
@@ -1026,7 +1026,7 @@ contains
 
    end subroutine qsplit
 
-   subroutine lusol(n, y, x, alu, jlu, ju)
+   pure subroutine lusol(n, y, x, alu, jlu, ju)
    !! Solves the system \((LU) x = y\), given an incomplete LU decomposition stored in
    !! modified sparse row format (see [[ilut]]).
    !!
@@ -1066,7 +1066,7 @@ contains
 
    end subroutine lusol
 
-   subroutine bfs(n, ja, ia, nfirst, iperm, mask, maskval, riord, levels, nlev)
+   pure subroutine bfs(n, ja, ia, nfirst, iperm, mask, maskval, riord, levels, nlev)
    !! Finds the level structure (breadth-first search, or Cuthill-McKee ordering) of a
    !! sparse matrix. A set of nodes can be given as the initial level, instead of a single
    !! node.
@@ -1148,7 +1148,7 @@ contains
 
    end subroutine bfs
 
-   subroutine add_lvst(istart, iend, riord, ja, ia, mask, maskval)
+   pure subroutine add_lvst(istart, iend, riord, ja, ia, mask, maskval)
    !! Adds one level set to the previous sets: spans all the nodes of the previous level.
    !! Used by [[bfs]].
 
@@ -1190,7 +1190,7 @@ contains
 
    end subroutine add_lvst
 
-   subroutine rversp(n, riord)
+   pure subroutine rversp(n, riord)
    !! Reverses in place a permutation array, e.g., to obtain the reverse Cuthill-McKee
    !! ordering.
 
@@ -1209,7 +1209,7 @@ contains
 
    end subroutine rversp
 
-   subroutine atob(n, a, ja, ia, b, jb, ib)
+   pure subroutine atob(n, a, ja, ia, b, jb, ib)
    !! Copies a matrix in compressed sparse row format, `a, ja, ia`, into `b, jb, ib`.
 
       integer, intent(in) :: n

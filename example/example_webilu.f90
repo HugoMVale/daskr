@@ -175,7 +175,7 @@ contains
 
    end subroutine output
 
-   subroutine res(neq, t, c, cdot, cj, delta, ierr, data)
+   impure subroutine res(neq, t, c, cdot, cj, delta, ierr, data)
    !! This routine computes the residuals vector, using subroutine `f` for the right-hand
    !! sides.
 
@@ -288,7 +288,7 @@ contains
 
    end subroutine rates
 
-   subroutine psetup(neq, t, c, cdot, savr, rwt, h, cj, ierr, data)
+   impure subroutine psetup(neq, t, c, cdot, savr, rwt, h, cj, ierr, data)
    !! Preconditioner setup: the ILU preconditioner evaluates a sparse approximation of the
    !! iteration matrix (by difference quotients of `res`) and computes its incomplete LU
    !! factorization.
@@ -311,7 +311,7 @@ contains
 
    end subroutine psetup
 
-   subroutine psolve(neq, t, c, cdot, savr, rwt, cj, epslin, b, ierr, data)
+   impure subroutine psolve(neq, t, c, cdot, savr, rwt, cj, epslin, b, ierr, data)
    !! Preconditioner solve: \(P x = b\), with the incomplete LU factors of the last setup.
 
       integer, intent(in) :: neq
@@ -356,7 +356,7 @@ contains
 
    end subroutine c1_average
 
-   subroutine root(neq, t, c, cdot, nroots, rval, data)
+   pure subroutine root(neq, t, c, cdot, nroots, rval, data)
    !! Roots routine.
 
       integer, intent(in) :: neq

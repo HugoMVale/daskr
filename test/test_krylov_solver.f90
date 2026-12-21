@@ -37,7 +37,7 @@ module krylov_solver_m
 
 contains
 
-   subroutine tp_residual(self, t, y, ydot, cj, delta, ires)
+   pure subroutine tp_residual(self, t, y, ydot, cj, delta, ires)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -59,7 +59,7 @@ contains
       end do
    end subroutine tp_residual
 
-   subroutine tp_jacobian(self, t, y, ydot, cj, npd, pd, ires)
+   pure subroutine tp_jacobian(self, t, y, ydot, cj, npd, pd, ires)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -71,7 +71,7 @@ contains
       continue
    end subroutine tp_jacobian
 
-   subroutine tp_psetup(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
+   pure subroutine tp_psetup(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(inout) :: y(self%neq)
@@ -88,7 +88,7 @@ contains
       ierr = 0
    end subroutine tp_psetup
 
-   subroutine tp_psolve(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
+   pure subroutine tp_psolve(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -105,7 +105,7 @@ contains
       if (self%nps == self%ps_fail_at) ierr = self%ps_fail_code
    end subroutine tp_psolve
 
-   subroutine tp_roots(self, t, y, ydot, rval)
+   pure subroutine tp_roots(self, t, y, ydot, rval)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -114,20 +114,20 @@ contains
       continue
    end subroutine tp_roots
 
-   subroutine fail(name, what)
+   impure subroutine fail(name, what)
       character(len=*), intent(in) :: name, what
       print '(a,": FAILED (",a,")")', name, what
       error stop 1
    end subroutine fail
 
-   logical function same_stats(a, b)
+   pure logical function same_stats(a, b)
       type(daskr_statistics), intent(in) :: a, b
       same_stats = a%nre == b%nre .and. a%nje == b%nje .and. a%ncfl == b%ncfl .and. &
                    a%nli == b%nli .and. a%nps == b%nps .and. a%nni == b%nni .and. &
                    a%nst == b%nst .and. a%netf == b%netf .and. a%ncfn == b%ncfn
    end function same_stats
 
-   subroutine make_inputs(y, ydot, wt, x)
+   pure subroutine make_inputs(y, ydot, wt, x)
       real(dp), intent(out) :: y(neq), ydot(neq), wt(neq), x(neq)
       integer :: i
       do i = 1, neq
@@ -138,8 +138,8 @@ contains
       end do
    end subroutine make_inputs
 
-   subroutine run_case(name, maxl, kmp, nrmax, epslin, a, res_fail_at, ps_fail_at, &
-                       ps_fail_code, expect_ierr)
+   impure subroutine run_case(name, maxl, kmp, nrmax, epslin, a, res_fail_at, &
+                              ps_fail_at, ps_fail_code, expect_ierr)
       character(len=*), intent(in) :: name
       integer, intent(in) :: maxl, kmp, nrmax
       real(dp), intent(in) :: epslin, a
@@ -201,7 +201,7 @@ contains
          name, ires2, ierr2, s2%nli, s2%nps, s2%ncfl
    end subroutine run_case
 
-   subroutine check_setup()
+   impure subroutine check_setup()
       type(test_problem) :: p1, p2
       type(daskr_statistics) :: s
       type(krylov_solver) :: ks
@@ -231,7 +231,7 @@ contains
       print '(a)', "setup: ok"
    end subroutine check_setup
 
-   subroutine check_precondition()
+   impure subroutine check_precondition()
       type(test_problem) :: p1, p2
       type(krylov_solver) :: ks
       real(dp) :: y(neq), ydot(neq), wt1(neq), wt2(neq), x(neq), savr(neq)

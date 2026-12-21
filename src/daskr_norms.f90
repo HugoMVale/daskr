@@ -105,7 +105,7 @@ contains
 
    end function ddwnrm
 
-   subroutine dcnstr(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
+   pure subroutine dcnstr(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
    !! This subroutine checks for constraint violations in the proposed new approximate
    !! solution `ynew`. If a constraint violation occurs, then a new step length, `tau`, is
    !! calculated, and this value is given to the linesearch routine to calculate a new
@@ -197,7 +197,7 @@ contains
 
    end subroutine dcnstr
 
-   subroutine dcnst0(neq, y, icnstr, iret)
+   pure subroutine dcnst0(neq, y, icnstr, iret)
    !! This routine checks for constraint violations in the initial approximate solution
    !! `y`.
 

@@ -20,8 +20,8 @@ module daskr_api
       illegal_option, illegal_rtol, illegal_size, illegal_tol_zero, &
       illegal_tout_equal_t, illegal_y_constraints
    use daskr_norms, only: dcnst0
-   use daskr_state, only: solver_options, solver_state, phi_columns, krylov_defaults, &
-      ic_defaults, default_stptol
+   use daskr_state, only: solver_options, solver_state, solver_state_init, phi_columns, &
+      krylov_defaults, ic_defaults, default_stptol
    implicit none
    private
 
@@ -152,7 +152,8 @@ contains
       status = daskr_status(DASKR_ILLEGAL_INPUT, reason)
    end function illegal
 
-   function daskr_solver_initialize(self, callbacks, neq, config, nroots) result(status)
+   impure function daskr_solver_initialize(self, callbacks, neq, config, nroots) &
+      result(status)
    !! Checks the configuration, allocates the solver and prepares it. Calling it again
    !! re-initializes the solver. `nroots` is the number of root functions (default 0).
       class(daskr_solver), intent(inout) :: self
@@ -242,7 +243,7 @@ contains
       end if
    end function expand
 
-   subroutine check_config(neq, config, ierr)
+   pure subroutine check_config(neq, config, ierr)
    !! Checks the sizes and the values of `config`. `ierr` is a code `illegal_*`, or `0`.
       integer, intent(in) :: neq
       type(daskr_config), intent(in) :: config
@@ -344,7 +345,7 @@ contains
       call check_tolerances(neq, config%rtol, config%atol, ierr)
    end subroutine check_config
 
-   subroutine check_tolerances(neq, rtol, atol, ierr)
+   pure subroutine check_tolerances(neq, rtol, atol, ierr)
    !! No negative element, and not all zero (as DASKR).
       integer, intent(in) :: neq
       real(dp), intent(in) :: rtol(:), atol(:)
@@ -372,7 +373,7 @@ contains
       if (.not. nonzero) ierr = illegal_tol_zero
    end subroutine check_tolerances
 
-   subroutine make_options(neq, callbacks, config, opt)
+   pure subroutine make_options(neq, callbacks, config, opt)
    !! Translates the (checked) `config` to the internal options. The values are those
    !! that DASKR derives from `info`, `iwork` and `rwork`.
       integer, intent(in) :: neq
@@ -452,20 +453,20 @@ contains
       end if
    end subroutine make_options
 
-   subroutine build_state(self)
+   pure subroutine build_state(self)
    !! Sets the state to zero, with the pristine options. The next call is a first call.
       type(daskr_solver), intent(inout) :: self
 
       integer :: ncphi
 
       ncphi = phi_columns(self%options%max_order, self%options%krylov)
-      call self%state%init(self%neq, self%nroots, ncphi, &
-                           self%options%exclude_algebraic)
+      call solver_state_init(self%state, self%neq, self%nroots, ncphi, &
+                             self%options%exclude_algebraic)
       self%state%config = self%options
       call self%state%configure()
    end subroutine build_state
 
-   function daskr_solver_start(self, t0, y0, ydot0) result(status)
+   impure function daskr_solver_start(self, t0, y0, ydot0) result(status)
    !! Begins an integration at `t0` with the values `y0` and `ydot0`, which the solver
    !! copies. It resets the state, the counters, the tolerances and the options that
    !! `set_max_step` and `set_max_order` changed. The next call of `solve`, `step` or
@@ -500,7 +501,7 @@ contains
       status = daskr_status()
    end function daskr_solver_start
 
-   function daskr_solver_correct_initial(self, tout, y, ydot, tstop) result(status)
+   impure function daskr_solver_correct_initial(self, tout, y, ydot, tstop) result(status)
    !! Computes the consistent initial values (a first call that returns after the
    !! calculation). Needs `initial_conditions /= DASKR_IC_NONE`, and no step taken.
    !! Returns `DASKR_INITIAL_CONDITIONS` on success; the next `solve` or `step` is a
@@ -545,7 +546,7 @@ contains
       if (present(ydot)) ydot = self%ydot
    end function daskr_solver_correct_initial
 
-   function daskr_solver_solve(self, tout, t, y, ydot, tstop, roots) result(status)
+   impure function daskr_solver_solve(self, tout, t, y, ydot, tstop, roots) result(status)
    !! Integrates towards `tout`, and returns at `tout`, at `tstop`, or when a root is
    !! found (see the code of the status).
       class(daskr_solver), intent(inout) :: self
@@ -566,7 +567,7 @@ contains
       status = run_call(self, .false., tout, t, y, ydot, tstop, roots)
    end function daskr_solver_solve
 
-   function daskr_solver_step(self, tout, t, y, ydot, tstop, roots) result(status)
+   impure function daskr_solver_step(self, tout, t, y, ydot, tstop, roots) result(status)
    !! As `solve`, but returns after each step (intermediate output) with
    !! `DASKR_STEP_TAKEN`, unless `tout`, `tstop` or a root is reached.
       class(daskr_solver), intent(inout) :: self
@@ -587,7 +588,7 @@ contains
       status = run_call(self, .true., tout, t, y, ydot, tstop, roots)
    end function daskr_solver_step
 
-   function check_ready(self) result(status)
+   pure function check_ready(self) result(status)
    !! Illegal input if the solver is not initialized or not started; else `code = 0`.
       type(daskr_solver), intent(in) :: self
       type(daskr_status) :: status
@@ -600,7 +601,8 @@ contains
       end if
    end function check_ready
 
-   function run_call(self, intermediate, tout, t, y, ydot, tstop, roots) result(status)
+   impure function run_call(self, intermediate, tout, t, y, ydot, tstop, roots) &
+      result(status)
    !! Common part of `solve` and `step`: checks the arguments, integrates, and copies
    !! the result.
       type(daskr_solver), intent(inout) :: self
@@ -633,7 +635,8 @@ contains
       if (present(roots)) roots = self%jroot
    end function run_call
 
-   function advance(self, tout, use_tstop, tstop, intermediate, ic_only) result(status)
+   impure function advance(self, tout, use_tstop, tstop, intermediate, ic_only) &
+      result(status)
    !! Prepares a first call or a continuation, and runs the state. The result is in
    !! `self%t`, `self%y`, `self%ydot` and `self%jroot`.
       type(daskr_solver), intent(inout) :: self
@@ -706,7 +709,7 @@ contains
       end if
    end function advance
 
-   function daskr_solver_set_max_step(self, hmax) result(status)
+   impure function daskr_solver_set_max_step(self, hmax) result(status)
    !! Changes the maximum step size between calls. `0`: no limit.
       class(daskr_solver), intent(inout) :: self
       real(dp), intent(in) :: hmax
@@ -723,7 +726,7 @@ contains
       self%state%config%hmax = hmax
    end function daskr_solver_set_max_step
 
-   function daskr_solver_set_max_order(self, max_order) result(status)
+   impure function daskr_solver_set_max_order(self, max_order) result(status)
    !! Changes the maximum order between calls, as `iwork(3)` of DASKR. It
    !! cannot exceed the value of `initialize`, which sized the arrays (for the direct
    !! methods, 3 is always possible), and it cannot be lower than the order of the next
@@ -746,7 +749,7 @@ contains
       self%state%bdf%maxord = max_order
    end function daskr_solver_set_max_order
 
-   function daskr_solver_statistics(self) result(stats)
+   pure function daskr_solver_statistics(self) result(stats)
    !! Counters, step sizes and orders of the integration.
       class(daskr_solver), intent(in) :: self
       type(daskr_statistics) :: stats
@@ -759,7 +762,7 @@ contains
       stats%order_next = self%state%bdf%k
    end function daskr_solver_statistics
 
-   subroutine daskr_solver_tolerances(self, rtol, atol)
+   pure subroutine daskr_solver_tolerances(self, rtol, atol)
    !! Current tolerances: those of `config` (one value or `neq`; expanded if only one of
    !! them is a vector), increased if the solver returned `DASKR_TOO_MUCH_ACCURACY`.
       class(daskr_solver), intent(in) :: self

@@ -21,7 +21,7 @@ module daskr_problem
 
    abstract interface
 
-      subroutine res_t(neq, t, y, ydot, cj, delta, ierr, data)
+      impure subroutine res_t(neq, t, y, ydot, cj, delta, ierr, data)
       !! Residual \(G(t, y, \dot{y})\) of the system.
          import :: c_ptr, dp
          integer, intent(in) :: neq
@@ -43,7 +43,7 @@ module daskr_problem
             !! User data ([[daskr_callbacks]]).
       end subroutine res_t
 
-      subroutine jac_t(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
+      impure subroutine jac_t(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
       !! Iteration matrix
       !! \(\partial G/\partial y + c_j \partial G/\partial \dot{y}\) of the direct
       !! methods. Dense: `pd(i, j)` is the element \((i, j)\), and `ldpd = neq`.
@@ -71,7 +71,7 @@ module daskr_problem
             !! User data ([[daskr_callbacks]]).
       end subroutine jac_t
 
-      subroutine psetup_t(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
+      impure subroutine psetup_t(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
       !! Setup of the preconditioner of the Krylov method: evaluate and factorize an
       !! approximation of the iteration matrix (see [[jac_t]]).
          import :: c_ptr, dp
@@ -98,7 +98,7 @@ module daskr_problem
             !! User data ([[daskr_callbacks]]).
       end subroutine psetup_t
 
-      subroutine psolve_t(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
+      impure subroutine psolve_t(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
       !! Solution of the preconditioner system \(P x = b\) of the Krylov method.
          import :: c_ptr, dp
          integer, intent(in) :: neq
@@ -126,7 +126,7 @@ module daskr_problem
             !! User data ([[daskr_callbacks]]).
       end subroutine psolve_t
 
-      subroutine roots_t(neq, t, y, ydot, nroots, rval, data)
+      impure subroutine roots_t(neq, t, y, ydot, nroots, rval, data)
       !! Root functions \(R(t, y, \dot{y})\), whose zeros the solver locates.
          import :: c_ptr, dp
          integer, intent(in) :: neq
@@ -201,7 +201,7 @@ module daskr_problem
 
    abstract interface
 
-      subroutine dae_residual_t(self, t, y, ydot, cj, delta, ires)
+      impure subroutine dae_residual_t(self, t, y, ydot, cj, delta, ires)
       !! Residual \(G(t, y, \dot{y})\). `ires` is `0` on entry; `-1` if `y` is illegal
       !! (the solver tries a smaller step), `-2` to stop the integration.
          import :: dae_problem, dp
@@ -214,7 +214,7 @@ module daskr_problem
          integer, intent(inout) :: ires
       end subroutine dae_residual_t
 
-      subroutine dae_jacobian_t(self, t, y, ydot, cj, npd, pd, ires)
+      impure subroutine dae_jacobian_t(self, t, y, ydot, cj, npd, pd, ires)
       !! Iteration matrix of the direct methods, in the storage of [[jac_t]]; `npd` is
       !! the length of `pd`. `ires` as for the residual.
          import :: dae_problem, dp
@@ -228,7 +228,7 @@ module daskr_problem
          integer, intent(inout) :: ires
       end subroutine dae_jacobian_t
 
-      subroutine dae_psetup_t(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
+      impure subroutine dae_psetup_t(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
       !! Preconditioner setup of the Krylov method. The data of the preconditioner belong
       !! to the problem. `ires` as for the residual; `ierr` is `0` on entry, nonzero if
       !! the setup failed (the solver tries a smaller step).
@@ -246,7 +246,7 @@ module daskr_problem
          integer, intent(inout) :: ierr
       end subroutine dae_psetup_t
 
-      subroutine dae_psolve_t(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
+      impure subroutine dae_psolve_t(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
       !! Preconditioner solve of the Krylov method: `b` becomes \(P^{-1} b\). `ierr` is
       !! `0` on entry; positive for a recoverable failure, negative to stop.
          import :: dae_problem, dp
@@ -263,7 +263,7 @@ module daskr_problem
          integer, intent(inout) :: ierr
       end subroutine dae_psolve_t
 
-      subroutine dae_roots_t(self, t, y, ydot, rval)
+      impure subroutine dae_roots_t(self, t, y, ydot, rval)
       !! Root functions; `rval` has the length `nrt`.
          import :: dae_problem, dp
          class(dae_problem), intent(inout) :: self
@@ -277,7 +277,7 @@ module daskr_problem
 
 contains
 
-   subroutine callback_problem_residual(self, t, y, ydot, cj, delta, ires)
+   impure subroutine callback_problem_residual(self, t, y, ydot, cj, delta, ires)
       class(callback_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -293,7 +293,7 @@ contains
       call set_ires(ierr, ires)
    end subroutine callback_problem_residual
 
-   subroutine callback_problem_jacobian(self, t, y, ydot, cj, npd, pd, ires)
+   impure subroutine callback_problem_jacobian(self, t, y, ydot, cj, npd, pd, ires)
       class(callback_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -311,7 +311,8 @@ contains
       call set_ires(ierr, ires)
    end subroutine callback_problem_jacobian
 
-   subroutine callback_problem_psetup(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
+   impure subroutine callback_problem_psetup(self, t, y, ydot, wt, savr, wk, h, cj, &
+                                             ires, ierr)
       class(callback_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(inout) :: y(self%neq)
@@ -337,7 +338,8 @@ contains
       end if
    end subroutine callback_problem_psetup
 
-   subroutine callback_problem_psolve(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
+   impure subroutine callback_problem_psolve(self, t, y, ydot, savr, wk, cj, wt, b, &
+                                             epslin, ierr)
       class(callback_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -355,7 +357,7 @@ contains
                                  self%callbacks%data)
    end subroutine callback_problem_psolve
 
-   subroutine callback_problem_roots(self, t, y, ydot, rval)
+   impure subroutine callback_problem_roots(self, t, y, ydot, rval)
       class(callback_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)

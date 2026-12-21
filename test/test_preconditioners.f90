@@ -28,7 +28,7 @@ module preconditioners_m
 
 contains
 
-   subroutine check(ok, msg)
+   impure subroutine check(ok, msg)
       logical, intent(in) :: ok
       character(len=*), intent(in) :: msg
       if (.not. ok) then
@@ -57,7 +57,7 @@ contains
       end do
    end subroutine residual_core
 
-   subroutine res_new(neq, t, y, ydot, cj, delta, ierr, data)
+   impure subroutine res_new(neq, t, y, ydot, cj, delta, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), cj
       real(dp), intent(out) :: delta(neq)
@@ -71,7 +71,7 @@ contains
       if (p%fail /= 0) ierr = p%fail
    end subroutine res_new
 
-   subroutine make_state(neq, y, ydot, rewt)
+   pure subroutine make_state(neq, y, ydot, rewt)
       integer, intent(in) :: neq
       real(dp), intent(out) :: y(neq), ydot(neq), rewt(neq)
       integer :: i
@@ -169,7 +169,7 @@ program test_preconditioners
 
 contains
 
-   subroutine banded_new(neq, ml, mu, x, ierr, sol, pre, fail)
+   impure subroutine banded_new(neq, ml, mu, x, ierr, sol, pre, fail)
       integer, intent(in) :: neq, ml, mu
       real(dp), intent(in) :: x(:, :)
       integer, intent(out) :: ierr
@@ -196,7 +196,7 @@ contains
       end do
    end subroutine banded_new
 
-   subroutine fill_rhs(neq, x)
+   pure subroutine fill_rhs(neq, x)
       integer, intent(in) :: neq
       real(dp), intent(out) :: x(neq, neq + 3)
       integer :: k
@@ -205,7 +205,7 @@ contains
       end do
    end subroutine fill_rhs
 
-   subroutine test_banded()
+   impure subroutine test_banded()
       integer, parameter :: neq = 12
       real(dp) :: x(neq, neq + 3), s1(neq, neq + 3), s2(neq, neq + 3)
       type(banded_preconditioner) :: pre
@@ -240,7 +240,7 @@ contains
       call check(ie2 == -2, 'banded: res ierr < 0')
    end subroutine test_banded
 
-   subroutine ilu_new(neq, mx, o, x, ierr, sol, pre, nre)
+   impure subroutine ilu_new(neq, mx, o, x, ierr, sol, pre, nre)
       integer, intent(in) :: neq, mx
       type(ilu_options), intent(in) :: o
       real(dp), intent(in) :: x(:, :)
@@ -267,7 +267,7 @@ contains
       end do
    end subroutine ilu_new
 
-   subroutine test_ilu()
+   impure subroutine test_ilu()
       integer, parameter :: mx = 5, neq = mx*mx
       real(dp) :: x(neq, neq + 3), s1(neq, neq + 3), s2(neq, neq + 3)
       type(ilu_preconditioner) :: pre
@@ -318,7 +318,7 @@ contains
       call check(ie1 /= 0 .and. ie2 == -1, 'ilu: storage of J exceeded')
    end subroutine test_ilu
 
-   subroutine banded_legacy(neq, ml, mu, x, ierr, sol)
+   impure subroutine banded_legacy(neq, ml, mu, x, ierr, sol)
       integer, intent(in) :: neq, ml, mu
       real(dp), intent(in) :: x(:, :)
       integer, intent(out) :: ierr
@@ -327,7 +327,7 @@ contains
       call legacy_result('banded', ierr, nre, sol)
    end subroutine banded_legacy
 
-   subroutine ilu_legacy(neq, mx, o, x, ierr, sol, nre)
+   impure subroutine ilu_legacy(neq, mx, o, x, ierr, sol, nre)
       integer, intent(in) :: neq, mx
       type(ilu_options), intent(in) :: o
       real(dp), intent(in) :: x(:, :)
@@ -336,7 +336,7 @@ contains
       call legacy_result('ilu', ierr, nre, sol)
    end subroutine ilu_legacy
 
-   subroutine rb_legacy(grouped, mx, my, ns, nsd, nxg, nyg, x, ierr, sol)
+   impure subroutine rb_legacy(grouped, mx, my, ns, nsd, nxg, nyg, x, ierr, sol)
       logical, intent(in) :: grouped
       integer, intent(in) :: mx, my, ns, nsd, nxg, nyg
       real(dp), intent(in) :: x(:, :)
@@ -346,7 +346,7 @@ contains
       call legacy_result(merge('rbg', 'rbd', grouped), ierr, nre, sol)
    end subroutine rb_legacy
 
-   logical function same(a, b)
+   impure logical function same(a, b)
    !! `a` equals `b` bit by bit, with `DASKR_STRICT=1`; otherwise to a relative 1e-8.
       real(dp), intent(in) :: a(:, :), b(:, :)
       character(len=8) :: env
@@ -358,7 +358,7 @@ contains
       end if
    end function same
 
-   subroutine legacy_result(tag, ierr, nre, sol)
+   impure subroutine legacy_result(tag, ierr, nre, sol)
    !! The next result of the legacy procedures in `expected_file`; its tag and size must
    !! match.
       character(len=*), intent(in) :: tag
@@ -390,7 +390,7 @@ contains
    end subroutine legacy_result
 
 
-   subroutine rbd_new(mx, my, ns, nsd, x, ierr, sol, pre)
+   impure subroutine rbd_new(mx, my, ns, nsd, x, ierr, sol, pre)
       integer, intent(in) :: mx, my, ns, nsd
       real(dp), intent(in) :: x(:, :)
       integer, intent(out) :: ierr
@@ -412,7 +412,7 @@ contains
       end do
    end subroutine rbd_new
 
-   subroutine rbg_new(mx, my, ns, nsd, nxg, nyg, x, ierr, sol, pre)
+   impure subroutine rbg_new(mx, my, ns, nsd, nxg, nyg, x, ierr, sol, pre)
       integer, intent(in) :: mx, my, ns, nsd, nxg, nyg
       real(dp), intent(in) :: x(:, :)
       integer, intent(out) :: ierr
@@ -434,7 +434,7 @@ contains
       end do
    end subroutine rbg_new
 
-   subroutine test_rbd()
+   impure subroutine test_rbd()
       integer, parameter :: mx = 4, my = 4, ns = 3, nsd = 2, neq = ns*mx*my
       real(dp) :: x(neq, neq + 3), s1(neq, neq + 3), s2(neq, neq + 3)
       type(rbd_preconditioner) :: pre
@@ -453,7 +453,7 @@ contains
       call check(ierr == -99, 'rbd: solve after a failed init')
    end subroutine test_rbd
 
-   subroutine test_rbg()
+   impure subroutine test_rbg()
       integer, parameter :: mx = 4, my = 4, ns = 3, nsd = 2, neq = ns*mx*my
       real(dp) :: x(neq, neq + 3), s1(neq, neq + 3), s2(neq, neq + 3)
       type(rbg_preconditioner) :: pre
@@ -476,7 +476,7 @@ contains
       call check(ierr == 6, 'rbg: init nyg')
    end subroutine test_rbg
 
-   subroutine alternate_rb()
+   impure subroutine alternate_rb()
    !! Two objects of the same type and different sizes, used alternately, give the results
    !! of each alone.
       type(rbd_preconditioner) :: d1, d2, d3, d4
@@ -534,7 +534,7 @@ contains
       call check(all(td(:, 1:nd + 3) == sd), 'alternate rbg: object d')
    end subroutine alternate_rb
 
-   subroutine alternate_banded()
+   impure subroutine alternate_banded()
       type(banded_preconditioner) :: b1, b2, b3, b4
       integer, parameter :: nc = 12, nd = 7
       real(dp) :: xc(nc, nc + 3), xd(nd, nd + 3)
@@ -571,7 +571,7 @@ contains
       call check(all(td == sd), 'alternate banded: object d')
    end subroutine alternate_banded
 
-   subroutine solve_without_setup()
+   impure subroutine solve_without_setup()
    !! `solve` without a successful `setup` since `init` returns `-99`, and leaves `b`.
       integer, parameter :: neq = 12
       type(banded_preconditioner) :: pb
@@ -602,7 +602,7 @@ contains
       call check(ierr == -99 .and. all(b32 == 1), 'rbg: solve before setup')
    end subroutine solve_without_setup
 
-   subroutine alternate_ilu()
+   impure subroutine alternate_ilu()
       type(ilu_preconditioner) :: i1, i2, i3, i4
       integer, parameter :: mc = 5, nc = mc*mc, md = 4, nd = md*3
       real(dp) :: xc(nc, nc + 3), xd(nd, nd + 3)
@@ -650,7 +650,7 @@ contains
    ! Boundaries of the checks, flags of `setup`, sizes
    ! ---------------------------------------------------------------------------------
 
-   subroutine ilu_try(neq, o, expected, name)
+   impure subroutine ilu_try(neq, o, expected, name)
    !! `init` with `o` returns `expected`; and the object is unusable after an error.
       integer, intent(in) :: neq, expected
       type(ilu_options), intent(in) :: o
@@ -671,7 +671,7 @@ contains
       end if
    end subroutine ilu_try
 
-   subroutine ilu_setup_flag(neq, mx, o, prob, ierr, pre, nre)
+   impure subroutine ilu_setup_flag(neq, mx, o, prob, ierr, pre, nre)
    !! `init` and `setup` of the grid problem; `ierr` of `setup`.
       integer, intent(in) :: neq, mx
       type(ilu_options), intent(in) :: o
@@ -694,7 +694,7 @@ contains
       if (present(nre)) nre = pre%nre
    end subroutine ilu_setup_flag
 
-   subroutine test_ilu_boundaries()
+   impure subroutine test_ilu_boundaries()
    !! Codes 1, 2, 3, 4, 5, 6, 9, 21, 22, 40 of `init`, at both sides of each limit.
       type(ilu_options) :: g, o
 
@@ -788,7 +788,7 @@ contains
       call ilu_try(1, g, 0, 'neq = 1')
    end subroutine test_ilu_boundaries
 
-   subroutine test_ilu_flags()
+   impure subroutine test_ilu_flags()
    !! Flags of `setup`: sizes, `res`, `lenpfac`, zero rows, storage of the factors; and
    !! the number of calls of `res`.
       type(ilu_preconditioner) :: pre, fresh
@@ -953,7 +953,7 @@ contains
       end do
    end subroutine test_ilu_flags
 
-   subroutine test_ilu_storage()
+   impure subroutine test_ilu_storage()
    !! Storage lengths: `reorder`, ILUTP, row norms use all of the storage that `init`
    !! allocates (an overflow corrupts the neighbors of the arrays; the debug build and
    !! the tools of memory check it, this test makes the cases that use the most).
@@ -976,7 +976,7 @@ contains
       end do
    end subroutine test_ilu_storage
 
-   subroutine test_banded_sizes()
+   impure subroutine test_banded_sizes()
    !! `-99` for wrong sizes, `nre`.
       integer, parameter :: neq = 12
       type(banded_preconditioner) :: pre, fresh
@@ -1056,7 +1056,7 @@ contains
       call check(ierr == 1, 'banded init: neq < 0')
    end subroutine test_banded_sizes
 
-   subroutine test_rb_sizes()
+   impure subroutine test_rb_sizes()
    !! Boundaries of `init` and sizes of `setup` and `solve` of the block types.
       type(rbd_preconditioner) :: d, d0
       type(rbg_preconditioner) :: g, g0

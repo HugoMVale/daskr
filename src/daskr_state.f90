@@ -24,7 +24,7 @@ module daskr_state
    implicit none
    private
 
-   public :: solver_options, solver_state
+   public :: solver_options, solver_state, solver_state_init
    public :: phi_columns, krylov_defaults, ic_defaults, default_stptol
 
    type :: solver_options
@@ -169,14 +169,13 @@ module daskr_state
       integer :: jstart = 0
          !! `0` before the first step, `1` after it, `-1` after a failure.
    contains
-      procedure :: init => solver_state_init
       procedure :: run => solver_state_run
       procedure :: configure => solver_state_configure
    end type solver_state
 
 contains
 
-   subroutine solver_state_configure(self)
+   pure subroutine solver_state_configure(self)
    !! Sets up the linear solver (`direct` or `krylov`, as `config%krylov` says) and the
    !! maximum order of the BDF method from `config`. Call it after `init` and after
    !! `config` is set; the arrays of the solvers are zero.
@@ -238,7 +237,7 @@ contains
       epin = 0.01_dp
    end subroutine ic_defaults
 
-   function default_stptol() result(stptol)
+   pure function default_stptol() result(stptol)
    !! Default tolerance of the step in the initial condition calculation: the unit
    !! roundoff to the power 0.6667. A procedure of its own, so that all callers get
    !! the same bits.
@@ -247,11 +246,12 @@ contains
       stptol = epsilon(one)**0.6667_dp
    end function default_stptol
 
-   subroutine solver_state_init(self, neq, nrt, ncphi, with_vt)
+   pure subroutine solver_state_init(self, neq, nrt, ncphi, with_vt)
    !! Allocates the arrays of the state for a problem of size `neq` with `nrt` root
    !! functions and `ncphi` columns of `phi`, and sets all values to zero, except `id`,
    !! which is `1` (all variables differential). The linear solver is not initialized.
-      class(solver_state), intent(out) :: self
+   !! Not type-bound: a pure procedure cannot have a polymorphic `intent(out)` argument.
+      type(solver_state), intent(out) :: self
          !! The state.
       integer, intent(in) :: neq
          !! Problem size.
@@ -281,8 +281,8 @@ contains
       end if
    end subroutine solver_state_init
 
-   subroutine solver_state_run(self, problem, t, tout, y, ydot, rtol, atol, jroot, &
-                               idid, ierr)
+   impure subroutine solver_state_run(self, problem, t, tout, y, ydot, rtol, atol, &
+                                      jroot, idid, ierr)
    !! Integrates from `t` towards `tout`: the first call (`jstart = 0`) or a
    !! continuation. On return, `idid` tells why it stopped, and `jstart` is `-1` after a
    !! failure. `ierr /= 0` if the input is illegal, with a code of
@@ -319,8 +319,8 @@ contains
       end if
    end subroutine solver_state_run
 
-   subroutine run_steps(state, solver, problem, t, tout, y, ydot, rtol, atol, jroot, &
-                        idid, ierr)
+   impure subroutine run_steps(state, solver, problem, t, tout, y, ydot, rtol, atol, &
+                               jroot, idid, ierr)
    !! Prepares the integration (first call or continuation) and integrates. `ierr /= 0`
    !! if the input is illegal. `solver` is the component `direct` or `krylov` of
    !! `state`, which is not used otherwise.
@@ -361,8 +361,8 @@ contains
    ! Start of the integration
    !--------------------------------------------------------------------------------------
 
-   subroutine start_first_call(state, solver, problem, t, tout, y, ydot, rtol, atol, &
-                               idid, jroot, tn, h, tstop, ierr, finished)
+   impure subroutine start_first_call(state, solver, problem, t, tout, y, ydot, rtol, &
+                                      atol, idid, jroot, tn, h, tstop, ierr, finished)
    !! First call: sets the initial step size, the error weights and `phi`, and computes
    !! the unknown initial components of `y` and `ydot`, if requested. If it is enough
    !! to return (initial condition calculation failed, or `stop_after_ic`), it does so
@@ -483,7 +483,7 @@ contains
       end if
    end subroutine start_first_call
 
-   subroutine check_first_stepsize(state, t, tout, tdist, ydot, h0, tstop, ierr)
+   pure subroutine check_first_stepsize(state, t, tout, tdist, ydot, h0, tstop, ierr)
    !! Sets the initial step size `h0`, to be used by `ddstp` or `ddasic`, depending on
    !! `ic_mode`, and checks it against `hmax` and `tstop`.
       type(solver_state), intent(in) :: state
@@ -523,7 +523,7 @@ contains
       end if
    end subroutine check_first_stepsize
 
-   subroutine reset_first_stepsize(state, t, tout, tdist, ydot, h0, tstop)
+   pure subroutine reset_first_stepsize(state, t, tout, tdist, ydot, h0, tstop)
    !! Resets the initial step size to be used by `ddstp`, after the initial condition
    !! calculation. Uses `h0`, if this was input. Otherwise, recomputes it, with the new
    !! `ydot`. It is adjusted to meet the `hmax` and `tstop` bounds. Unlike
@@ -547,7 +547,7 @@ contains
       end if
    end subroutine reset_first_stepsize
 
-   function default_stepsize(state, t, tout, tdist, ydot) result(h0)
+   pure function default_stepsize(state, t, tout, tdist, ydot) result(h0)
    !! Initial step size when the caller gives none: a fraction of the interval, reduced if
    !! `ydot` is large, with the sign of the direction of integration.
       type(solver_state), intent(in) :: state
@@ -566,7 +566,7 @@ contains
       h0 = sign(h0, tout - t)
    end function default_stepsize
 
-   subroutine apply_hmax(hmax, h)
+   pure subroutine apply_hmax(hmax, h)
    !! Reduces `abs(h)` to `hmax`, if it is larger.
       real(dp), intent(in) :: hmax
       real(dp), intent(inout) :: h
@@ -577,7 +577,7 @@ contains
       if (rh > one) h = h/rh
    end subroutine apply_hmax
 
-   subroutine set_weights(state, rtol, atol, y, with_vt, ier)
+   pure subroutine set_weights(state, rtol, atol, y, with_vt, ier)
    !! Sets the error weights `wt` from `y` (inverted: `ier /= 0` if one is not positive)
    !! and, if `with_vt` and the algebraic variables are excluded from the error test, the
    !! altered weights `vt`, in which the algebraic variables have no weight.
@@ -598,8 +598,8 @@ contains
       end if
    end subroutine set_weights
 
-   subroutine compute_initial_conditions(state, solver, problem, tdist, tn, y, ydot, &
-                                         rtol, atol, idid, h0, ierr)
+   impure subroutine compute_initial_conditions(state, solver, problem, tdist, tn, y, &
+                                                ydot, rtol, atol, idid, h0, ierr)
    !! Computes the unknown components of the initial `y` and `ydot` with `ddasic`,
    !! depending on `ic_mode`. The first time, the weights are those of the given `y`;
    !! then they are updated with the computed `y`, and `ddasic` is called again.
@@ -640,8 +640,8 @@ contains
       end do
    end subroutine compute_initial_conditions
 
-   subroutine call_ddasic(state, solver, problem, tn, y, ydot, h0, tscale, nwt, idid, &
-                          epconi)
+   impure subroutine call_ddasic(state, solver, problem, tn, y, ydot, h0, tscale, nwt, &
+                                 idid, epconi)
    !! Calls `ddasic`.
       type(solver_state), intent(inout) :: state
       class(linear_solver), intent(inout) :: solver
@@ -667,8 +667,8 @@ contains
       end if
    end subroutine call_ddasic
 
-   subroutine start_continuation(state, problem, t, tout, y, ydot, idid, jroot, tn, h, &
-                                 tstop, ierr, finished)
+   impure subroutine start_continuation(state, problem, t, tout, y, ydot, idid, jroot, &
+                                        tn, h, tstop, ierr, finished)
    !! Continuation call: checks for a root near `tn`, and the stop conditions before
    !! taking a step. If one of them is enough to return, it does so and sets `finished`.
    !! Adjusts `h` if necessary to meet the `hmax` bound.
@@ -727,8 +727,8 @@ contains
    ! Integration steps
    !--------------------------------------------------------------------------------------
 
-   subroutine integrate(state, solver, problem, t, tout, y, ydot, rtol, atol, idid, &
-                        jroot, tn, h, tstop)
+   impure subroutine integrate(state, solver, problem, t, tout, y, ydot, rtol, atol, &
+                               idid, jroot, tn, h, tstop)
    !! Loop of the integration steps: checks for too many steps, updates the error
    !! weights, checks for too much accuracy requested, computes the minimum step size,
    !! calls the one-step integrator, and tests for roots and for the stop conditions.
@@ -807,7 +807,7 @@ contains
       end do
    end subroutine integrate
 
-   subroutine check_accuracy(state, rtol, atol, ok)
+   pure subroutine check_accuracy(state, rtol, atol, ok)
    !! Tests for too much accuracy requested. If so (`ok = .false.`), multiplies `rtol` and
    !! `atol` by the factor that the machine precision requires.
       type(solver_state), intent(in) :: state
@@ -831,7 +831,7 @@ contains
       end if
    end subroutine check_accuracy
 
-   subroutine take_step(state, solver, problem, tn, y, ydot, h, idid, hmin)
+   impure subroutine take_step(state, solver, problem, tn, y, ydot, h, idid, hmin)
    !! Calls the one-step integrator `ddstp`.
       type(solver_state), intent(inout) :: state
       class(linear_solver), intent(inout) :: solver
@@ -867,8 +867,8 @@ contains
    ! Stop tests
    !--------------------------------------------------------------------------------------
 
-   subroutine stop_tests_before_step(state, tout, tn, y, ydot, t, h, idid, tstop, done, &
-                                     ierr)
+   pure subroutine stop_tests_before_step(state, tout, tn, y, ydot, t, h, idid, tstop, &
+                                          done, ierr)
    !! Continuation call: checks the stop conditions before taking a step. If `tout`,
    !! the next step (intermediate-output mode) or `tstop` was reached, interpolates, sets
    !! `t` and `idid`, and `done`. Otherwise, it adjusts `h` not to step over `tstop`.
@@ -928,7 +928,8 @@ contains
       end if
    end subroutine stop_tests_before_step
 
-   subroutine stop_tests_after_step(state, tout, tn, tstop, y, ydot, t, h, idid, done)
+   pure subroutine stop_tests_after_step(state, tout, tn, tstop, y, ydot, t, h, idid, &
+                                         done)
    !! Checks the stop conditions after a successful step: `tstop` (if used), then `tout`,
    !! then the intermediate-output mode. If one is met, interpolates, sets `t` and `idid`,
    !! and `done`. Otherwise, it adjusts `h` not to step over `tstop`.
@@ -967,7 +968,7 @@ contains
       end if
    end subroutine stop_tests_after_step
 
-   subroutine interpolate_output(state, tt, code, tn, y, ydot, t, idid)
+   pure subroutine interpolate_output(state, tt, code, tn, y, ydot, t, idid)
    !! Interpolates the solution at `tt` into `y` and `ydot`, and sets `t = tt` and
    !! `idid = code`.
       type(solver_state), intent(in) :: state
@@ -984,7 +985,7 @@ contains
       idid = code
    end subroutine interpolate_output
 
-   subroutine root_found(state, t, idid)
+   pure subroutine root_found(state, t, idid)
    !! A root was found: flags it, and returns the point where it is.
       type(solver_state), intent(inout) :: state
       real(dp), intent(out) :: t
@@ -999,7 +1000,7 @@ contains
    ! Returns
    !--------------------------------------------------------------------------------------
 
-   subroutine success_return(state, tn, t, h)
+   pure subroutine success_return(state, tn, t, h)
    !! All successful returns: saves `tn`, the last `t` and `h` for the next call.
       type(solver_state), intent(inout) :: state
       real(dp), intent(in) :: tn, t, h
@@ -1009,7 +1010,7 @@ contains
       state%h = h
    end subroutine success_return
 
-   subroutine failure_return(state, tn, h, t)
+   pure subroutine failure_return(state, tn, h, t)
    !! All unsuccessful returns other than for illegal input: `jstart = -1`, `t = tn`;
    !! saves `tn` and `h`.
       type(solver_state), intent(inout) :: state

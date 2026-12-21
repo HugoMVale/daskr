@@ -176,13 +176,13 @@ contains
    ! Names
    !--------------------------------------------------------------------------------------
 
-   function case_name(i) result(name)
+   pure function case_name(i) result(name)
       integer, intent(in) :: i
       character(len=24) :: name
       name = names(i)
    end function case_name
 
-   function case_exists(name) result(found)
+   pure function case_exists(name) result(found)
       character(len=*), intent(in) :: name
       logical :: found
       found = any(names == trim(name))
@@ -192,7 +192,7 @@ contains
    ! Problems
    !--------------------------------------------------------------------------------------
 
-   subroutine heat_init(y, yd)
+   pure subroutine heat_init(y, yd)
       real(dp), intent(out) :: y(:), yd(:)
       integer :: i, ioff, j, k
       real(dp) :: dxh, xj, yk
@@ -209,7 +209,7 @@ contains
       yd = 0
    end subroutine heat_init
 
-   subroutine web_setpar(npin, mxin, myin)
+   impure subroutine web_setpar(npin, mxin, myin)
       integer, intent(in) :: npin, mxin, myin
       integer :: i, j
       real(dp), parameter :: aa = 1, ee = 1e4_dp, gg = 0.5e-6_dp, bb = 1
@@ -249,7 +249,7 @@ contains
       end do
    end subroutine web_setpar
 
-   subroutine web_cinit(c, cdot, rpar)
+   pure subroutine web_cinit(c, cdot, rpar)
       real(dp), intent(out) :: c(*), cdot(*)
       real(dp), intent(inout) :: rpar(*)
       integer :: i, ioff, iyoff, jx, jy
@@ -283,7 +283,7 @@ contains
       end do
    end subroutine web_cinit
 
-   subroutine web_f(t, c, cdot, rpar)
+   pure subroutine web_f(t, c, cdot, rpar)
       real(dp), intent(in) :: t
       real(dp), intent(in) :: c(*)
       real(dp), intent(out) :: cdot(*)
@@ -315,7 +315,7 @@ contains
       end do
    end subroutine web_f
 
-   subroutine web_rates(t, jx, jy, c, rxy)
+   pure subroutine web_rates(t, jx, jy, c, rxy)
       real(dp), intent(in) :: t
       integer, intent(in) :: jx, jy
       real(dp), intent(in) :: c(*)
@@ -335,7 +335,7 @@ contains
       end do
    end subroutine web_rates
 
-   function web_c1_average(c) result(c1ave)
+   pure function web_c1_average(c) result(c1ave)
       real(dp), intent(in) :: c(*)
       real(dp) :: c1ave
       integer :: jx, jy
@@ -352,7 +352,7 @@ contains
    ! Callbacks with the legacy calling sequence
    !--------------------------------------------------------------------------------------
 
-   subroutine res_gen(t, y, yd, cj, delta, ires, rpar, ipar)
+   impure subroutine res_gen(t, y, yd, cj, delta, ires, rpar, ipar)
       real(dp), intent(in) :: t, y(*), yd(*), cj
       real(dp), intent(out) :: delta(*)
       integer, intent(inout) :: ires
@@ -462,7 +462,7 @@ contains
       end if
    end subroutine res_gen
 
-   integer function pdindex(i, j)
+   pure integer function pdindex(i, j)
    !! Position of element (i,j) of the iteration matrix in `pd`.
       integer, intent(in) :: i, j
       if (jband) then
@@ -472,7 +472,7 @@ contains
       end if
    end function pdindex
 
-   subroutine jac_dense(t, y, yd, pd, cj, rpar, ipar)
+   pure subroutine jac_dense(t, y, yd, pd, cj, rpar, ipar)
       real(dp), intent(in) :: t, y(*), yd(*), cj
       real(dp), intent(inout) :: pd(*)
       real(dp), intent(inout) :: rpar(*)
@@ -528,8 +528,8 @@ contains
       end select
    end subroutine jac_dense
 
-   subroutine jac_kry(res, ires, neq, t, y, yd, rewt, savr, wk, h, cj, wp, iwp, ier, &
-                      rpar, ipar)
+   impure subroutine jac_kry(res, ires, neq, t, y, yd, rewt, savr, wk, h, cj, wp, iwp, &
+                             ier, rpar, ipar)
       external :: res
       integer, intent(inout) :: ires
       integer, intent(in) :: neq
@@ -557,8 +557,8 @@ contains
       end select
    end subroutine jac_kry
 
-   subroutine psol_gen(neq, t, y, yd, savr, wk, cj, wght, wp, iwp, b, epslin, ier, &
-                       rpar, ipar)
+   impure subroutine psol_gen(neq, t, y, yd, savr, wk, cj, wght, wp, iwp, b, epslin, &
+                              ier, rpar, ipar)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), yd(neq), savr(neq), cj, wght(neq), epslin
       real(dp), intent(inout) :: wk(neq), wp(*), b(neq), rpar(*)
@@ -599,7 +599,7 @@ contains
       end select
    end subroutine psol_gen
 
-   subroutine root_gen(neq, t, y, yd, nrt, rval, rpar, ipar)
+   pure subroutine root_gen(neq, t, y, yd, nrt, rval, rpar, ipar)
       integer, intent(in) :: neq, nrt
       real(dp), intent(in) :: t, y(neq), yd(neq)
       real(dp), intent(out) :: rval(nrt)
@@ -635,7 +635,7 @@ contains
       end select
    end subroutine root_gen
 
-   subroutine gauss_seidel(n, hl0, z, x)
+   pure subroutine gauss_seidel(n, hl0, z, x)
 
       integer, intent(in) :: n
       real(dp), intent(in) :: hl0
@@ -817,7 +817,7 @@ contains
    ! Definition of the cases
    !--------------------------------------------------------------------------------------
 
-   subroutine seti(c, idx, val)
+   pure subroutine seti(c, idx, val)
       type(cfg_t), intent(inout) :: c
       integer, intent(in) :: idx, val
       c%niw = c%niw + 1
@@ -825,7 +825,7 @@ contains
       c%iw_v(c%niw) = val
    end subroutine seti
 
-   subroutine setr(c, idx, val)
+   pure subroutine setr(c, idx, val)
       type(cfg_t), intent(inout) :: c
       integer, intent(in) :: idx
       real(dp), intent(in) :: val
@@ -834,7 +834,7 @@ contains
       c%rw_v(c%nrw) = val
    end subroutine setr
 
-   subroutine set_prob(c, prob)
+   impure subroutine set_prob(c, prob)
    !! Default definition of each problem.
       type(cfg_t), intent(inout) :: c
       integer, intent(in) :: prob
@@ -990,7 +990,7 @@ contains
       end select
    end subroutine set_prob
 
-   subroutine web_defaults(c)
+   pure subroutine web_defaults(c)
       type(cfg_t), intent(inout) :: c
       integer :: i, jx, jy, k
       real(dp), allocatable :: work(:)
@@ -1016,7 +1016,7 @@ contains
       c%info(16) = 1
    end subroutine web_defaults
 
-   subroutine krylov(c, pre)
+   pure subroutine krylov(c, pre)
       type(cfg_t), intent(inout) :: c
       integer, intent(in) :: pre
       c%info(12) = 1
@@ -1024,7 +1024,7 @@ contains
       c%pre = pre
    end subroutine krylov
 
-   subroutine define_case(name, c, found)
+   impure subroutine define_case(name, c, found)
       character(len=*), intent(in) :: name
       type(cfg_t), intent(out) :: c
       logical, intent(out) :: found
@@ -1700,7 +1700,7 @@ contains
       end select
    end subroutine define_case
 
-   subroutine loose_expo(c)
+   impure subroutine loose_expo(c)
    !! y' = -y with loose tolerances: large steps, and a large first step.
       type(cfg_t), intent(inout) :: c
       call set_prob(c, p_expo)
@@ -1709,7 +1709,7 @@ contains
       c%touts = [10.0_dp]
    end subroutine loose_expo
 
-   subroutine atan_con(c, sgn, ctype, kry)
+   impure subroutine atan_con(c, sgn, ctype, kry)
    !! Calculation of initial conditions with a constraint of type `ctype` on `y(2)`.
       type(cfg_t), intent(inout) :: c
       real(dp), intent(in) :: sgn
@@ -1728,7 +1728,7 @@ contains
       end if
    end subroutine atan_con
 
-   subroutine heat_np(c, m, maxl, kmp, nrmax, epli)
+   impure subroutine heat_np(c, m, maxl, kmp, nrmax, epli)
    !! Heat equation with `m` interior points per direction, Krylov method without
    !! preconditioner.
       type(cfg_t), intent(inout) :: c
@@ -1747,7 +1747,7 @@ contains
       call setr(c, 10, epli)
    end subroutine heat_np
 
-   subroutine sized(c, dlrw, dliw)
+   pure subroutine sized(c, dlrw, dliw)
    !! Lengths of the work arrays: the documented minimum plus an offset; record
    !! `iwork(17)` and `iwork(18)`.
       type(cfg_t), intent(inout) :: c
@@ -1758,20 +1758,20 @@ contains
       c%rec_sizes = .true.
    end subroutine sized
 
-   subroutine set_prob_web2(c)
+   pure subroutine set_prob_web2(c)
       type(cfg_t), intent(inout) :: c
       c%prob = p_web
       call web_defaults(c)
    end subroutine set_prob_web2
 
-   subroutine loose(c)
+   pure subroutine loose(c)
    !! Loose tolerances, so that the solution is tempted to become negative.
       type(cfg_t), intent(inout) :: c
       c%rtol = [1e-2_dp, 1e-2_dp, 1e-2_dp]
       c%atol = [1e-4_dp, 1e-6_dp, 1e-4_dp]
    end subroutine loose
 
-   subroutine ic1(c)
+   pure subroutine ic1(c)
    !! Robertson: y1 and y2 given, y3 and the derivatives are computed.
       type(cfg_t), intent(inout) :: c
       c%info(11) = 1
@@ -1779,7 +1779,7 @@ contains
       c%yd0 = [0.0_dp, 0.0_dp, 0.0_dp]
    end subroutine ic1
 
-   subroutine ic2(c)
+   pure subroutine ic2(c)
    !! Van der Pol: the derivatives are given, y is computed.
       type(cfg_t), intent(inout) :: c
       c%info(11) = 2
@@ -1787,7 +1787,7 @@ contains
       c%yd0 = [0.0_dp, -2.0_dp]
    end subroutine ic2
 
-   subroutine ic_ctrl(c, mxnit, mxnj, mxnh, lsoff)
+   pure subroutine ic_ctrl(c, mxnit, mxnj, mxnh, lsoff)
    !! Own controls of the calculation of the initial conditions.
       type(cfg_t), intent(inout) :: c
       integer, intent(in) :: mxnit, mxnj, mxnh, lsoff
@@ -1800,7 +1800,7 @@ contains
       call setr(c, 15, 0.01_dp)
    end subroutine ic_ctrl
 
-   subroutine kry_ctrl(c, maxl, kmp, nrmax, epli)
+   pure subroutine kry_ctrl(c, maxl, kmp, nrmax, epli)
    !! Own controls of the Krylov method.
       type(cfg_t), intent(inout) :: c
       integer, intent(in) :: maxl, kmp, nrmax
@@ -1812,7 +1812,7 @@ contains
       call setr(c, 10, epli)
    end subroutine kry_ctrl
 
-   subroutine own_ic(c, lsoff)
+   pure subroutine own_ic(c, lsoff)
       type(cfg_t), intent(inout) :: c
       integer, intent(in) :: lsoff
       c%info(17) = 1
@@ -1828,7 +1828,8 @@ contains
    ! Running a case
    !--------------------------------------------------------------------------------------
 
-   subroutine min_sizes(neq, nrt, info, niw, iw_i, iw_v, ml, mu, lenwp, leniwp, lrw, liw)
+   pure subroutine min_sizes(neq, nrt, info, niw, iw_i, iw_v, ml, mu, lenwp, leniwp, &
+                             lrw, liw)
    !! Minimum lengths of `rwork` and `iwork`, as documented in the driver (`lrw`, `liw`).
       integer, intent(in) :: neq, nrt, info(20), niw, iw_i(:), iw_v(:), ml, mu, lenwp, &
                              leniwp
@@ -1867,7 +1868,7 @@ contains
       if (info(11) == 1 .or. info(16) == 1) liw = liw + neq
    end subroutine min_sizes
 
-   subroutine run_case(name, procs, rec, ok)
+   impure subroutine run_case(name, procs, rec, ok)
    !! Runs the case `name` with the procedures `procs`.
       character(len=*), intent(in) :: name
       type(procs_t), intent(in) :: procs
@@ -2126,7 +2127,7 @@ contains
 
    contains
 
-      subroutine store()
+      impure subroutine store()
          integer :: k, n
          rec%nret = rec%nret + 1
          n = rec%nret
@@ -2158,7 +2159,7 @@ contains
    ! Files
    !--------------------------------------------------------------------------------------
 
-   subroutine write_record(rec, unit)
+   impure subroutine write_record(rec, unit)
       type(record_t), intent(in) :: rec
       integer, intent(in) :: unit
       integer :: n
@@ -2192,7 +2193,7 @@ contains
       end do
    end subroutine write_record
 
-   subroutine read_record(unit, rec, ok)
+   impure subroutine read_record(unit, rec, ok)
       integer, intent(in) :: unit
       type(record_t), intent(out) :: rec
       logical, intent(out) :: ok

@@ -152,7 +152,7 @@ contains
 
    end subroutine ban_difference
 
-   subroutine banded_preconditioner_init(self, neq, ml, mu, ierr)
+   pure subroutine banded_preconditioner_init(self, neq, ml, mu, ierr)
    !! Sets the dimensions and allocates the arrays of the preconditioner. It can be called
    !! again to change them.
       class(banded_preconditioner), intent(inout) :: self
@@ -193,8 +193,8 @@ contains
 
    end subroutine banded_preconditioner_init
 
-   subroutine banded_preconditioner_setup( &
-      self, res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)
+   impure subroutine banded_preconditioner_setup(self, res, data, neq, t, y, ydot, savr, &
+                                                 rwt, h, cj, ierr)
    !! Computes the banded approximation of the iteration matrix, by
    !! `min(ml + mu + 1, neq)` calls of `res`, and its LU factorization ([[dgbfa]]). To
    !! be called from `psetup`.
@@ -255,7 +255,7 @@ contains
 
    end subroutine banded_preconditioner_setup
 
-   subroutine banded_preconditioner_solve(self, b, ierr)
+   pure subroutine banded_preconditioner_solve(self, b, ierr)
    !! Solves \(P x = b\) with the LU factors of the last `setup` ([[dgbsl]]). To be called
    !! from `psolve`.
       use daskr_linpack, only: dgbsl

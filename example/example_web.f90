@@ -202,7 +202,7 @@ contains
 
    end subroutine output
 
-   subroutine res(neq, t, c, cdot, cj, delta, ierr, data)
+   impure subroutine res(neq, t, c, cdot, cj, delta, ierr, data)
    !! This routine computes the residuals vector, using subroutine `f` for the right-hand
    !! sides.
 
@@ -315,7 +315,7 @@ contains
 
    end subroutine rates
 
-   subroutine psetup(neq, t, c, cdot, savr, rwt, h, cj, ierr, data)
+   impure subroutine psetup(neq, t, c, cdot, savr, rwt, h, cj, ierr, data)
    !! This routine interfaces to the type-bound procedure `setup` of the preconditioner
    !! [[rbd_preconditioner]] or [[rbg_preconditioner]], depending on the flag `grouping`,
    !! to generate and preprocess the block-diagonal Jacobian corresponding to the
@@ -350,7 +350,7 @@ contains
 
    end subroutine psetup
 
-   subroutine psolve(neq, t, c, cdot, savr, rwt, cj, epslin, b, ierr, data)
+   impure subroutine psolve(neq, t, c, cdot, savr, rwt, cj, epslin, b, ierr, data)
    !! This routine applies the inverse of a product preconditioner matrix to the vector in
    !! the array `b`. Depending on the flag `jpre`, this involves a call to `gauss_seidel`,
    !! for the inverse of the spatial factor, and/or a call to `rbd%solve` or `rbg%solve`
@@ -599,7 +599,7 @@ contains
 
    end subroutine c1_average
 
-   subroutine root(neq, t, c, cdot, nroots, rval, data)
+   pure subroutine root(neq, t, c, cdot, nroots, rval, data)
    !! Roots routine.
 
       integer, intent(in) :: neq
@@ -617,7 +617,7 @@ contains
 
    end subroutine root
 
-   function to_string(value) result(string)
+   pure function to_string(value) result(string)
       integer, intent(in) :: value
       character(len=:), allocatable :: string
       character(len=128) :: buffer

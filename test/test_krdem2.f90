@@ -13,7 +13,7 @@ module krdem2_m
 
 contains
 
-   subroutine res(neq, t, y, ydot, cj, delta, ierr, data)
+   pure subroutine res(neq, t, y, ydot, cj, delta, ierr, data)
    !! Residuals routine.
 
       integer, intent(in) :: neq
@@ -42,7 +42,7 @@ contains
 
    end subroutine f
 
-   subroutine jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
+   pure subroutine jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
    !! Jacobian routine.
 
       integer, intent(in) :: neq
@@ -71,7 +71,7 @@ contains
 
    end subroutine jac
 
-   subroutine root(neq, t, y, ydot, nroots, rval, data)
+   pure subroutine root(neq, t, y, ydot, nroots, rval, data)
      !! Roots routine.
 
       integer, intent(in) :: neq

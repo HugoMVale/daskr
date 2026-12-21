@@ -32,7 +32,7 @@ module daskr_nonlinear
 
 contains
 
-   subroutine newton_init(newton, neq)
+   pure subroutine newton_init(newton, neq)
    !! Allocates the arrays of `newton` for a problem of size `neq`, and sets all values to
    !! zero.
       type(newton_state), intent(out) :: newton
@@ -46,9 +46,9 @@ contains
       newton%e = zero
    end subroutine newton_init
 
-   subroutine nonlinear_solve( &
-      t, y, ydot, neq, problem, stats, solver, h, wt, jstart, idid, phi, gama, newton, &
-      cj, cjlast, uround, epli, epscon, kp1, nonneg, iernls)
+   impure subroutine nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, &
+                                     jstart, idid, phi, gama, newton, cj, cjlast, &
+                                     uround, epli, epscon, kp1, nonneg, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
@@ -283,9 +283,9 @@ contains
 
    end subroutine nonlinear_failure
 
-   subroutine newton_iterate( &
-      t, y, ydot, neq, problem, stats, solver, wt, newton, cj, epslin, epscon, confac, &
-      tolnew, maxit, ires, iersl, iernew)
+   impure subroutine newton_iterate(t, y, ydot, neq, problem, stats, solver, wt, newton, &
+                                    cj, epslin, epscon, confac, tolnew, maxit, ires, &
+                                    iersl, iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$

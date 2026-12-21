@@ -187,7 +187,7 @@ module daskr_status_codes
 
 contains
 
-   elemental logical function daskr_status_ok(self) result(ok)
+   pure elemental logical function daskr_status_ok(self) result(ok)
    !! `.true.` if the status is a success (`code >= 0`).
       class(daskr_status), intent(in) :: self
       ok = self%code >= 0

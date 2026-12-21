@@ -83,7 +83,7 @@ module daskr_rbdpre
    public :: rblock_t, rbd_preconditioner
 
    abstract interface
-      subroutine rblock_t(t, jx, jy, uxy, rxy)
+      impure subroutine rblock_t(t, jx, jy, uxy, rxy)
       !! User routine that computes a single block of \(R\).
          import :: dp
          real(dp), intent(in) :: t
@@ -131,7 +131,8 @@ module daskr_rbdpre
 
 contains
 
-   subroutine rbd_factor(t, mx, my, mp, mpd, u, r0, rblock, r1, rewt, cj, bd, ipbd, ierr)
+   impure subroutine rbd_factor(t, mx, my, mp, mpd, u, r0, rblock, r1, rewt, cj, bd, &
+                                ipbd, ierr)
    !! Kernel of `rbd_preconditioner%setup`: generates and factorizes the diagonal blocks
    !! of \(c_J I_d - \partial R/ \partial u\) for a mesh of `mx` by `my` points, with `mp`
    !! variables per point, the first `mpd` of them differential. `u` is perturbed and
@@ -228,7 +229,7 @@ contains
 
    end subroutine rbd_solve
 
-   subroutine rbd_preconditioner_init(self, mx, my, ns, nsd, ierr)
+   pure subroutine rbd_preconditioner_init(self, mx, my, ns, nsd, ierr)
    !! Sets the mesh parameters and allocates the arrays. It can be called again to change
    !! the mesh.
       class(rbd_preconditioner), intent(inout) :: self
@@ -274,7 +275,7 @@ contains
 
    end subroutine rbd_preconditioner_init
 
-   subroutine rbd_preconditioner_setup(self, rblock, t, u, r0, rwt, cj, ierr)
+   impure subroutine rbd_preconditioner_setup(self, rblock, t, u, r0, rwt, cj, ierr)
    !! Generates the block-diagonal matrix \(c_J I_d - \partial R/ \partial u\) by
    !! difference quotients, one block per spatial point, and factorizes each block
    !! ([[dgefa]]). To be called from `psetup`.
@@ -312,7 +313,7 @@ contains
 
    end subroutine rbd_preconditioner_setup
 
-   subroutine rbd_preconditioner_solve(self, b, ierr)
+   pure subroutine rbd_preconditioner_solve(self, b, ierr)
    !! Solves \(A_R x = b\) with the LU factors of the last `setup` ([[dgesl]]). To be
    !! called from `psolve`.
       class(rbd_preconditioner), intent(in) :: self

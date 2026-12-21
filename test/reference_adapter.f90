@@ -54,7 +54,7 @@ module reference_adapter
    public :: adapter_rbgset, adapter_rbgja, adapter_rbgps
 
    abstract interface
-      subroutine leg_res_t(t, y, ydot, cj, delta, ires, rpar, ipar)
+      impure subroutine leg_res_t(t, y, ydot, cj, delta, ires, rpar, ipar)
          import :: dp
          real(dp), intent(in) :: t, y(*), ydot(*), cj
          real(dp), intent(out) :: delta(*)
@@ -63,7 +63,7 @@ module reference_adapter
          integer, intent(inout) :: ipar(*)
       end subroutine leg_res_t
 
-      subroutine leg_jac_t(t, y, ydot, pd, cj, rpar, ipar)
+      impure subroutine leg_jac_t(t, y, ydot, pd, cj, rpar, ipar)
       !! `jac` of the direct methods.
          import :: dp
          real(dp), intent(in) :: t, y(*), ydot(*), cj
@@ -71,8 +71,8 @@ module reference_adapter
          integer, intent(inout) :: ipar(*)
       end subroutine leg_jac_t
 
-      subroutine leg_pjac_t(res, ires, neq, t, y, ydot, rwt, savr, wk, h, cj, rwp, iwp, &
-                            ier, rpar, ipar)
+      impure subroutine leg_pjac_t(res, ires, neq, t, y, ydot, rwt, savr, wk, h, cj, &
+                                   rwp, iwp, ier, rpar, ipar)
       !! `jac` of the Krylov method: the setup of the preconditioner.
          import :: dp, leg_res_t
          procedure(leg_res_t) :: res
@@ -83,8 +83,8 @@ module reference_adapter
          integer, intent(inout) :: iwp(*), ier, ipar(*)
       end subroutine leg_pjac_t
 
-      subroutine leg_psol_t(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, &
-                            ierr, rpar, ipar)
+      impure subroutine leg_psol_t(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, &
+                                   epslin, ierr, rpar, ipar)
          import :: dp
          integer, intent(in) :: neq
          real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), cj, wght(neq), epslin
@@ -92,7 +92,7 @@ module reference_adapter
          integer, intent(inout) :: iwp(*), ierr, ipar(*)
       end subroutine leg_psol_t
 
-      subroutine leg_rt_t(neq, t, y, ydot, nrt, rval, rpar, ipar)
+      impure subroutine leg_rt_t(neq, t, y, ydot, nrt, rval, rpar, ipar)
          import :: dp
          integer, intent(in) :: neq, nrt
          real(dp), intent(in) :: t, y(neq), ydot(neq)
@@ -136,9 +136,9 @@ contains
    ! Solver
    !--------------------------------------------------------------------------------------
 
-   subroutine adapter_solver(res, neq, t, y, yprime, tout, info, rtol, atol, idid, &
-                             rwork, lrw, iwork, liw, rpar, ipar, jac, psol, rt, nrt, &
-                             jroot)
+   impure subroutine adapter_solver(res, neq, t, y, yprime, tout, info, rtol, atol, &
+                                    idid, rwork, lrw, iwork, liw, rpar, ipar, jac, psol, &
+                                    rt, nrt, jroot)
       procedure(leg_res_t) :: res
       integer, intent(in) :: neq
       real(dp), intent(inout) :: t, y(*), yprime(*)
@@ -214,8 +214,8 @@ contains
       ipar(1:nipar) = ipar_m
    end subroutine adapter_solver
 
-   subroutine first_call(neq, nrt, t, y, ydot, tout, info, rtol, atol, rwork, iwork, &
-                         jr, status)
+   impure subroutine first_call(neq, nrt, t, y, ydot, tout, info, rtol, atol, rwork, &
+                                iwork, jr, status)
    !! `initialize` and `start`, then the first call of the integration.
       integer, intent(in) :: neq, nrt
       real(dp), intent(inout) :: t, y(neq), ydot(neq)
@@ -314,7 +314,7 @@ contains
       end if
    end subroutine first_call
 
-   subroutine continuation(neq, t, y, ydot, tout, info, rwork, iwork, jr, status)
+   impure subroutine continuation(neq, t, y, ydot, tout, info, rwork, iwork, jr, status)
    !! The changes that the case makes between calls, then the call.
       integer, intent(in) :: neq
       real(dp), intent(inout) :: t, y(neq), ydot(neq)
@@ -339,7 +339,7 @@ contains
       call advance(neq, t, y, ydot, tout, info, rwork, jr, status)
    end subroutine continuation
 
-   subroutine advance(neq, t, y, ydot, tout, info, rwork, jr, status)
+   impure subroutine advance(neq, t, y, ydot, tout, info, rwork, jr, status)
    !! `solve` or `step`, with or without `tstop`.
       integer, intent(in) :: neq
       real(dp), intent(inout) :: t, y(neq), ydot(neq)
@@ -364,7 +364,7 @@ contains
       end if
    end subroutine advance
 
-   subroutine write_back(neq, info, rtol, atol, rwork, iwork)
+   pure subroutine write_back(neq, info, rtol, atol, rwork, iwork)
    !! Counters, step sizes, orders and tolerances, where DASKR has them.
       integer, intent(in) :: neq
       integer, intent(in) :: info(20)
@@ -405,7 +405,7 @@ contains
    ! Callbacks of the new API, which call those of the case
    !--------------------------------------------------------------------------------------
 
-   subroutine adapter_res(neq, t, y, ydot, cj, delta, ierr, data)
+   impure subroutine adapter_res(neq, t, y, ydot, cj, delta, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), cj
       real(dp), intent(out) :: delta(neq)
@@ -419,7 +419,7 @@ contains
       ierr = ires_to_ierr(ires)
    end subroutine adapter_res
 
-   subroutine adapter_jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
+   impure subroutine adapter_jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), cj
       integer, intent(in) :: ldpd
@@ -430,7 +430,7 @@ contains
       call jac_p(t, y, ydot, pd, cj, rpar_m, ipar_m)
    end subroutine adapter_jac
 
-   subroutine adapter_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
+   impure subroutine adapter_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), h, cj
       integer, intent(inout) :: ierr
@@ -453,7 +453,7 @@ contains
       end if
    end subroutine adapter_psetup
 
-   subroutine adapter_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
+   impure subroutine adapter_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), cj, epslin
       real(dp), intent(inout) :: b(neq)
@@ -464,7 +464,7 @@ contains
                   epslin, ierr, rpar_m, ipar_m)
    end subroutine adapter_psolve
 
-   subroutine adapter_roots(neq, t, y, ydot, nroots, rval, data)
+   impure subroutine adapter_roots(neq, t, y, ydot, nroots, rval, data)
       integer, intent(in) :: neq, nroots
       real(dp), intent(in) :: t, y(neq), ydot(neq)
       real(dp), intent(out) :: rval(nroots)
@@ -487,7 +487,7 @@ contains
       end if
    end function ires_to_ierr
 
-   subroutine res_for_setup(neq, t, y, ydot, cj, delta, ierr, data)
+   impure subroutine res_for_setup(neq, t, y, ydot, cj, delta, ierr, data)
    !! `res` for the setup of a preconditioner: remembers the `ires` of the case.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), cj
@@ -500,7 +500,7 @@ contains
       ierr = ires_to_ierr(ires_pre)
    end subroutine res_for_setup
 
-   subroutine setup_result(ierr, ires, ierr_pjac)
+   pure subroutine setup_result(ierr, ires, ierr_pjac)
    !! The `ires` and `ierr_pjac` of the legacy calling sequence, from the `ierr` of
    !! `setup`: a failure of `res` is `ires`; a negative `ierr` that does not come from
    !! `res` (storage of the ILU factors) stops the integration; else it is `ierr_pjac`.
@@ -523,8 +523,8 @@ contains
    ! Preconditioners, with the legacy calling sequences
    !--------------------------------------------------------------------------------------
 
-   subroutine adapter_banja(res, ires, neq, t, y, ydot, rewt, savr, wk, h, cj, rwp, iwp, &
-                            ierr_pjac, rpar, ipar)
+   impure subroutine adapter_banja(res, ires, neq, t, y, ydot, rewt, savr, wk, h, cj, &
+                                   rwp, iwp, ierr_pjac, rpar, ipar)
       procedure(leg_res_t) :: res
       integer, intent(inout) :: ires
       integer, intent(in) :: neq
@@ -544,8 +544,8 @@ contains
       call setup_result(ierr, ires, ierr_pjac)
    end subroutine adapter_banja
 
-   subroutine adapter_banps(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, &
-                            ierr, rpar, ipar)
+   pure subroutine adapter_banps(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, &
+                                 epslin, ierr, rpar, ipar)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), cj, wght(neq), epslin
       real(dp), intent(inout) :: wk(neq), rwp(*), b(neq), rpar(*)
@@ -554,7 +554,8 @@ contains
       call bpre%solve(b, ierr)
    end subroutine adapter_banps
 
-   subroutine adapter_spsetup(neq, lrwp, liwp, rpar, ipar, ierr, lrwp_min, liwp_min)
+   impure subroutine adapter_spsetup(neq, lrwp, liwp, rpar, ipar, ierr, lrwp_min, &
+                                     liwp_min)
    !! Sets up the ILU preconditioner from the options in `ipar` and `rpar`, as the legacy
    !! `setup_ilupre`. The minimum lengths are not needed: they are returned as zero.
       integer, intent(in) :: neq, lrwp, liwp
@@ -581,8 +582,8 @@ contains
       liwp_min = 0
    end subroutine adapter_spsetup
 
-   subroutine adapter_jacilu(res, ires, neq, t, y, ydot, rewt, savr, wk, h, cj, rwp, &
-                             iwp, ierr_pjac, rpar, ipar)
+   impure subroutine adapter_jacilu(res, ires, neq, t, y, ydot, rewt, savr, wk, h, cj, &
+                                    rwp, iwp, ierr_pjac, rpar, ipar)
       procedure(leg_res_t) :: res
       integer, intent(inout) :: ires
       integer, intent(in) :: neq
@@ -598,8 +599,8 @@ contains
       call setup_result(ierr, ires, ierr_pjac)
    end subroutine adapter_jacilu
 
-   subroutine adapter_psolilu(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, &
-                              ierr, rpar, ipar)
+   impure subroutine adapter_psolilu(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, &
+                                     epslin, ierr, rpar, ipar)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), cj, wght(neq), epslin
       real(dp), intent(inout) :: wk(neq), rwp(*), b(neq), rpar(*)
@@ -608,7 +609,7 @@ contains
       call ipre%solve(b, wght, ierr)
    end subroutine adapter_psolilu
 
-   subroutine adapter_rbdset(mx, my, ns, nsd, lid, iwork)
+   impure subroutine adapter_rbdset(mx, my, ns, nsd, lid, iwork)
       integer, intent(in) :: mx, my, ns, nsd, lid
       integer, intent(inout) :: iwork(*)
 
@@ -621,7 +622,7 @@ contains
       call set_id(mx*my, ns, nsd, lid, iwork)
    end subroutine adapter_rbdset
 
-   subroutine adapter_rbgset(mx, my, ns, nsd, nxg, nyg, lid, iwork)
+   impure subroutine adapter_rbgset(mx, my, ns, nsd, nxg, nyg, lid, iwork)
       integer, intent(in) :: mx, my, ns, nsd, nxg, nyg, lid
       integer, intent(inout) :: iwork(*)
 
@@ -634,7 +635,7 @@ contains
       call set_id(mx*my, ns, nsd, lid, iwork)
    end subroutine adapter_rbgset
 
-   subroutine set_id(npoints, ns, nsd, lid, iwork)
+   pure subroutine set_id(npoints, ns, nsd, lid, iwork)
    !! `iwork(lid + 1:)`: `1` for the first `nsd` of the `ns` components of each point of
    !! the mesh (differential), `-1` for the others (algebraic). Not if `lid = 0`.
       integer, intent(in) :: npoints, ns, nsd, lid
@@ -650,7 +651,7 @@ contains
       end do
    end subroutine set_id
 
-   subroutine adapter_rbdja(t, u, r0, rblock, wk, rewt, cj, bd, ipbd, ierr)
+   impure subroutine adapter_rbdja(t, u, r0, rblock, wk, rewt, cj, bd, ipbd, ierr)
       real(dp), intent(in) :: t, u(*), r0(*), rewt(*), cj
       procedure(rblock_t) :: rblock
       real(dp), intent(inout) :: wk(*), bd(*)
@@ -659,7 +660,7 @@ contains
       call dpre%setup(rblock, t, u(1:nrb), r0(1:nrb), rewt(1:nrb), cj, ierr)
    end subroutine adapter_rbdja
 
-   subroutine adapter_rbdps(b, bd, ipbd)
+   pure subroutine adapter_rbdps(b, bd, ipbd)
       real(dp), intent(inout) :: b(*), bd(*)
       integer, intent(inout) :: ipbd(*)
 
@@ -668,7 +669,7 @@ contains
       call dpre%solve(b(1:nrb), ierr)
    end subroutine adapter_rbdps
 
-   subroutine adapter_rbgja(t, u, r0, rblock, wk, rewt, cj, bd, ipbd, ierr)
+   impure subroutine adapter_rbgja(t, u, r0, rblock, wk, rewt, cj, bd, ipbd, ierr)
       real(dp), intent(in) :: t, u(*), r0(*), rewt(*), cj
       procedure(rblock_t) :: rblock
       real(dp), intent(inout) :: wk(*), bd(*)
@@ -677,7 +678,7 @@ contains
       call gpre%setup(rblock, t, u(1:nrb), r0(1:nrb), rewt(1:nrb), cj, ierr)
    end subroutine adapter_rbgja
 
-   subroutine adapter_rbgps(b, bd, ipbd)
+   pure subroutine adapter_rbgps(b, bd, ipbd)
       real(dp), intent(inout) :: b(*), bd(*)
       integer, intent(inout) :: ipbd(*)
 

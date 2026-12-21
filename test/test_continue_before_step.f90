@@ -10,7 +10,7 @@ module continue_before_step_m
 
 contains
 
-   subroutine res(neq, t, y, ydot, cj, delta, ierr, data)
+   pure subroutine res(neq, t, y, ydot, cj, delta, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(neq)
@@ -91,7 +91,7 @@ program test_continue_before_step
 
 contains
 
-   subroutine need(status, what)
+   impure subroutine need(status, what)
    !! Stops the program if `status` is an error.
       type(daskr_status), intent(in) :: status
       character(len=*), intent(in) :: what
@@ -102,14 +102,14 @@ contains
       end if
    end subroutine need
 
-   subroutine init(solver, config)
+   impure subroutine init(solver, config)
       type(daskr_solver), intent(inout) :: solver
       type(daskr_config), intent(in) :: config
 
       call need(solver%initialize(callbacks, neq, config), 'initialize')
    end subroutine init
 
-   subroutine integrate_before(solver)
+   impure subroutine integrate_before(solver)
    !! An integration that reaches order 5 and many steps, before `start` is called again.
       type(daskr_solver), intent(inout) :: solver
 
@@ -123,7 +123,7 @@ contains
       end if
    end subroutine integrate_before
 
-   subroutine run(solver, hmax, nst, netf, y_end)
+   impure subroutine run(solver, hmax, nst, netf, y_end)
    !! First call with too small tolerances, then the continuation, with `hmax` if it is
    !! positive (the first call has then `h0 = 10*hmax`, set in the configuration of the
    !! solver). The solver is started here, after whatever it did before.

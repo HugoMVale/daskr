@@ -73,6 +73,12 @@ These apply to new and modified code; not all existing code complies yet.
 - **BLAS**: explicit interfaces, from `daskr_blas_interfaces`.
 - **Names**: `ydot` for the derivative, `neq` for the problem size, `ierr` for error flags. The
   suffix `_t` is for abstract interfaces of procedures (`res_t`), not for derived types.
+- **Purity**: every function and subroutine, interface bodies included, says `pure` or
+  `impure` (`pure elemental` for elemental ones). Prefer `pure`: `impure` only where the
+  compiler requires it, such as procedures that call user callbacks, the C entry points
+  (`c_f_pointer`), functions that modify their arguments, and the interfaces of user
+  callbacks. A small helper that only modifies its arguments is a `pure subroutine`, not
+  an impure function.
 - **Type-bound procedures**: `procedure :: binding => typename_binding`.
 - **Thread safety**: no `save`, no module variables that change, no `common`. No Fortran I/O in
   `src/`, not even an internal `write`, and no functions with a `character(len=:), allocatable`

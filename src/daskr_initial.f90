@@ -14,10 +14,10 @@ module daskr_initial
 
 contains
 
-   subroutine ddasic( &
-      x, y, ydot, neq, icopt, id, problem, stats, solver, h, tscale, wt, nic, idid, &
-      phi, savr, delta, e, yic, ypic, pwk, mxnit, mxnj, mxnh, lsoff, uround, epli, &
-      epconi, stptol, icnflg, icnstr)
+   impure subroutine ddasic(x, y, ydot, neq, icopt, id, problem, stats, solver, h, &
+                            tscale, wt, nic, idid, phi, savr, delta, e, yic, ypic, pwk, &
+                            mxnit, mxnj, mxnh, lsoff, uround, epli, epconi, stptol, &
+                            icnflg, icnstr)
    !! This is a driver routine to compute consistent initial values for `y` and `ydot`.
    !! There are two different options. Denoting the differential variables in `y` by
    !! \(y_d\), and the
@@ -221,10 +221,10 @@ contains
 
    end subroutine dyypnw
 
-   subroutine ddasin( &
-      t, y, ydot, neq, icopt, idy, problem, stats, solver, h, tscale, wt, jskip, savr, &
-      delta, r, y0, ydot0, pwk, mxnit, mxnj, lsoff, cj, uround, epli, epscon, ratemax, &
-      stptol, icnflg, icnstr, iernls)
+   impure subroutine ddasin(t, y, ydot, neq, icopt, idy, problem, stats, solver, h, &
+                            tscale, wt, jskip, savr, delta, r, y0, ydot0, pwk, mxnit, &
+                            mxnj, lsoff, cj, uround, epli, epscon, ratemax, stptol, &
+                            icnflg, icnstr, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
@@ -406,10 +406,9 @@ contains
 
    end subroutine ddasin
 
-   subroutine dnsin( &
-      t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, savr, delta, r, yic, &
-      ydotic, pwk, lsoff, cj, tscale, epslin, epscon, ratemax, maxit, stptol, icnflg, &
-      icnstr, iernew)
+   impure subroutine dnsin(t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, &
+                           savr, delta, r, yic, ydotic, pwk, lsoff, cj, tscale, epslin, &
+                           epscon, ratemax, maxit, stptol, icnflg, icnstr, iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !! $$ G(t, y, \dot{y}) = 0 $$
@@ -610,10 +609,9 @@ contains
 
    end subroutine dnsin
 
-   subroutine dlinsin( &
-      neq, y, t, ydot, savr, cj, tscale, p, pnorm, wt, solver, lsoff, stptol, iret, &
-      problem, stats, ires, fnorm, icopt, idy, r, epslin, ynew, ydotnew, pwk, icnflg, &
-      icnstr, rlx)
+   impure subroutine dlinsin(neq, y, t, ydot, savr, cj, tscale, p, pnorm, wt, solver, &
+                             lsoff, stptol, iret, problem, stats, ires, fnorm, icopt, &
+                             idy, r, epslin, ynew, ydotnew, pwk, icnflg, icnstr, rlx)
    !! This routine uses a linesearch algorithm to calculate a new \( (y,\dot{y}) \) pair,
    !! denoted \( (y_{new},\dot{y}_{new}) \), such that:
    !!
@@ -767,9 +765,8 @@ contains
 
    end subroutine dlinsin
 
-   subroutine dfnrmin( &
-      neq, y, t, ydot, savr, r, cj, tscale, wt, solver, problem, ires, irin, ierr, &
-      rnorm, epslin, wk)
+   impure subroutine dfnrmin(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, problem, &
+                             ires, irin, ierr, rnorm, epslin, wk)
    !! This routine calculates the scaled preconditioned norm of the residual
    !! \(G(t,y,\dot{y})\), for the line search of the initial condition calculation. It is
    !! the one routine for the direct and the Krylov linear solvers (formerly `dfnrmd` and

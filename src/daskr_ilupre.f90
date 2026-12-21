@@ -142,9 +142,8 @@ module daskr_ilupre
 
 contains
 
-   subroutine jilu( &
-      neq, nnzmx, jac, ja, ia, ju, plu, jlu, rwk1, iwk1, lenplumx, tolilut, lfililut, &
-      permtol, premeth, iperm, ierr)
+   pure subroutine jilu(neq, nnzmx, jac, ja, ia, ju, plu, jlu, rwk1, iwk1, lenplumx, &
+                        tolilut, lfililut, permtol, premeth, iperm, ierr)
    !! This subroutine computes the incomplete LU decomposition of the Jacobian matrix and
    !! returns it in any given storage format.
 
@@ -199,7 +198,8 @@ contains
 
    end subroutine jilu
 
-   subroutine jreord(neq, nnzmx, jac, ja, ia, awk, jwk, iwk, perm, qperm, levels, mask)
+   pure subroutine jreord(neq, nnzmx, jac, ja, ia, awk, jwk, iwk, perm, qperm, levels, &
+                          mask)
    !! This subroutine reorders the Jacobian matrix.
 
       use daskr_sparskit, only: atob, bfs, rversp, dperm
@@ -380,10 +380,10 @@ contains
 
    end subroutine ilu_collect
 
-   subroutine ilu_finish( &
-      neq, nnzmx, lenplumx, premeth, lfililut, ireorder, isrnorm, normtype, jscalcol, &
-      tolilut, permtol, rewt, wk, rwp, iwp, ljac, ljacj, ljaci, lrownrms, lplu, lju, &
-      ljlu, lperm, lqperm, ierr, stop_res, done)
+   pure subroutine ilu_finish(neq, nnzmx, lenplumx, premeth, lfililut, ireorder, &
+                              isrnorm, normtype, jscalcol, tolilut, permtol, rewt, wk, &
+                              rwp, iwp, ljac, ljacj, ljaci, lrownrms, lplu, lju, ljlu, &
+                              lperm, lqperm, ierr, stop_res, done)
    !! From the Jacobian in compressed sparse row format (in `rwp` and `iwp`, at the
    !! pointers `ljac`, `ljacj`, `ljaci`): scaling of the columns and rows, reordering, and
    !! incomplete LU factorization. `ierr` is
@@ -483,9 +483,8 @@ contains
 
    end subroutine ilu_finish
 
-   subroutine ilu_apply( &
-      neq, ipremeth, ireorder, isrnorm, jscalcol, lplu, lju, ljlu, lrownrms, lperm, &
-      lqperm, rwp, iwp, b, wk, wght)
+   pure subroutine ilu_apply(neq, ipremeth, ireorder, isrnorm, jscalcol, lplu, lju, &
+                             ljlu, lrownrms, lperm, lqperm, rwp, iwp, b, wk, wght)
    !! Solution of the preconditioner system, in place.
       use daskr_sparskit, only: lusol, dvperm
 
@@ -588,7 +587,7 @@ contains
       if (o%method == ILU_METHOD_ILUTP) liwp = liwp + 2*neq
    end subroutine ilu_check
 
-   subroutine ilu_preconditioner_init(self, neq, options, ierr)
+   pure subroutine ilu_preconditioner_init(self, neq, options, ierr)
    !! Checks the options and allocates the storage. It can be called again to change them.
       class(ilu_preconditioner), intent(inout) :: self
       integer, intent(in) :: neq
@@ -626,8 +625,8 @@ contains
 
    end subroutine ilu_preconditioner_init
 
-   subroutine ilu_preconditioner_setup( &
-      self, res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)
+   impure subroutine ilu_preconditioner_setup(self, res, data, neq, t, y, ydot, savr, &
+                                              rwt, h, cj, ierr)
    !! Computes the sparse approximation of the iteration matrix by finite differences,
    !! with `min(ml + mu + 1, neq)` calls of `res`, and its incomplete LU factorization
    !! ([[ilut]] or [[ilutp]]). To be called from `psetup`.
@@ -727,7 +726,7 @@ contains
 
    end subroutine ilu_preconditioner_setup
 
-   subroutine ilu_preconditioner_solve(self, b, rwt, ierr)
+   pure subroutine ilu_preconditioner_solve(self, b, rwt, ierr)
    !! Solves \(P x = b\) with the incomplete LU factors of the last `setup`
    !! ([[lusol]]). To be called from `psolve`.
       class(ilu_preconditioner), intent(inout) :: self

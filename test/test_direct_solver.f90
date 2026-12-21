@@ -35,7 +35,7 @@ contains
       a = 1.0_dp/real(2 + abs(i - j) + i, dp) + merge(1.5_dp, 0.0_dp, i == j)
    end function coef
 
-   subroutine test_residual(self, t, y, ydot, cj, delta, ires)
+   pure subroutine test_residual(self, t, y, ydot, cj, delta, ires)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -61,7 +61,7 @@ contains
       end do
    end subroutine test_residual
 
-   subroutine test_jacobian(self, t, y, ydot, cj, npd, pd, ires)
+   pure subroutine test_jacobian(self, t, y, ydot, cj, npd, pd, ires)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -96,7 +96,7 @@ contains
       end do
    end subroutine test_jacobian
 
-   subroutine test_psetup(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
+   pure subroutine test_psetup(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(inout) :: y(self%neq)
@@ -111,7 +111,7 @@ contains
       ierr = 0
    end subroutine test_psetup
 
-   subroutine test_psolve(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
+   pure subroutine test_psolve(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -126,7 +126,7 @@ contains
       ierr = 0
    end subroutine test_psolve
 
-   subroutine test_roots(self, t, y, ydot, rval)
+   pure subroutine test_roots(self, t, y, ydot, rval)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
@@ -171,7 +171,7 @@ program test_direct_solver
 
 contains
 
-   subroutine run_all(neq, banded, ml, mu)
+   impure subroutine run_all(neq, banded, ml, mu)
       integer, intent(in) :: neq, ml, mu
       logical, intent(in) :: banded
 
@@ -183,7 +183,7 @@ contains
       end do
    end subroutine run_all
 
-   subroutine run_stale(neq, banded, ml, mu)
+   impure subroutine run_stale(neq, banded, ml, mu)
    !! Two setups with a user Jacobian that writes only its nonzero entries, on a matrix
    !! that is not zero (garbage before the first, the factors of the first before the
    !! second), against `dmatd`, which zeroes it: the matrices must be equal. The coupling
@@ -250,7 +250,7 @@ contains
       print '(a,a)', 'ok  ', trim(name)
    end subroutine run_stale
 
-   subroutine run_case(neq, banded, user_jac, ml, mu, mode)
+   impure subroutine run_case(neq, banded, user_jac, ml, mu, mode)
       integer, intent(in) :: neq, ml, mu, mode
       logical, intent(in) :: banded, user_jac
 
@@ -369,7 +369,7 @@ contains
       print '(a,a)', 'ok  ', trim(name)
    end subroutine run_case
 
-   subroutine setup_problem(p, neq, banded, ml, mu, mode)
+   pure subroutine setup_problem(p, neq, banded, ml, mu, mode)
       type(test_problem), intent(out) :: p
       integer, intent(in) :: neq, ml, mu, mode
       logical, intent(in) :: banded
@@ -390,7 +390,7 @@ contains
       end if
    end subroutine setup_problem
 
-   subroutine check(ok, name, what)
+   impure subroutine check(ok, name, what)
       logical, intent(in) :: ok
       character(len=*), intent(in) :: name, what
 

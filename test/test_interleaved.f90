@@ -47,7 +47,7 @@ module interleaved_m
 
 contains
 
-   subroutine res1(neq, t, y, ydot, cj, delta, ierr, data)
+   pure subroutine res1(neq, t, y, ydot, cj, delta, ierr, data)
    !! Robertson's problem.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
@@ -62,7 +62,7 @@ contains
       delta(3) = y(1) + y(2) + y(3) - one
    end subroutine res1
 
-   subroutine rt1(neq, t, y, ydot, nroots, rval, data)
+   pure subroutine rt1(neq, t, y, ydot, nroots, rval, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(neq)
@@ -74,7 +74,7 @@ contains
       rval(2) = y(3) - 1.0e-2_dp
    end subroutine rt1
 
-   subroutine res2(neq, t, y, ydot, cj, delta, ierr, data)
+   impure subroutine res2(neq, t, y, ydot, cj, delta, ierr, data)
    !! Diffusion in a chain with zero boundary values, with the rate of the user data.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
@@ -95,7 +95,7 @@ contains
       end do
    end subroutine res2
 
-   subroutine rt2(neq, t, y, ydot, nroots, rval, data)
+   pure subroutine rt2(neq, t, y, ydot, nroots, rval, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(neq)
@@ -106,7 +106,7 @@ contains
       rval(1) = y(1) - 0.5_dp
    end subroutine rt2
 
-   subroutine setup(p, id)
+   impure subroutine setup(p, id)
    !! Initial state of problem `id`, and the solver, initialized and started.
       type(problem_t), intent(out), target :: p
       integer, intent(in) :: id
@@ -186,7 +186,7 @@ contains
 
    end subroutine setup
 
-   subroutine advance(p)
+   impure subroutine advance(p)
    !! One call to `daskr` with problem `p`, and log of the result.
       type(problem_t), intent(inout) :: p
 
@@ -247,7 +247,7 @@ contains
 
    end subroutine advance
 
-   logical function same_log(a, b)
+   impure logical function same_log(a, b)
    !! Bitwise comparison of the logs of two runs of the same problem.
       type(problem_t), intent(in) :: a, b
 

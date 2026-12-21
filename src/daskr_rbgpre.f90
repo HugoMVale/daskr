@@ -181,8 +181,8 @@ contains
 
    end subroutine set_grouping
 
-   subroutine rbg_factor( &
-      t, mx, my, mp, mpd, ngx, ngy, jxr, jyr, u, r0, rblock, r1, rewt, cj, bd, ipbd, ierr)
+   impure subroutine rbg_factor(t, mx, my, mp, mpd, ngx, ngy, jxr, jyr, u, r0, rblock, &
+                                r1, rewt, cj, bd, ipbd, ierr)
    !! Kernel of `rbg_preconditioner%setup`: generates and factorizes the diagonal blocks
    !! of the groups, for a mesh of `mx` by `my` points with `mp` variables per point, the
    !! first `mpd` of them differential, and `ngx` by `ngy` groups with the representative
@@ -293,7 +293,7 @@ contains
 
    end subroutine rbg_solve
 
-   subroutine rbg_preconditioner_init(self, mx, my, ns, nsd, nxg, nyg, ierr)
+   pure subroutine rbg_preconditioner_init(self, mx, my, ns, nsd, nxg, nyg, ierr)
    !! Sets the mesh and grouping parameters and allocates the arrays. It can be called
    !! again to change them.
       class(rbg_preconditioner), intent(inout) :: self
@@ -360,7 +360,7 @@ contains
 
    end subroutine rbg_preconditioner_init
 
-   subroutine rbg_preconditioner_setup(self, rblock, t, u, r0, rwt, cj, ierr)
+   impure subroutine rbg_preconditioner_setup(self, rblock, t, u, r0, rwt, cj, ierr)
    !! Generates the block-diagonal matrix \(c_J I_d - \partial R/ \partial u\) by
    !! difference quotients, one block per group, and factorizes each block ([[dgefa]]).
    !! To be called from `psetup`.
@@ -399,7 +399,7 @@ contains
 
    end subroutine rbg_preconditioner_setup
 
-   subroutine rbg_preconditioner_solve(self, b, ierr)
+   pure subroutine rbg_preconditioner_solve(self, b, ierr)
    !! Solves \(A_R x = b\) with the LU factors of the last `setup` ([[dgesl]]). To be
    !! called from `psolve`.
       class(rbg_preconditioner), intent(in) :: self

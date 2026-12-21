@@ -45,23 +45,23 @@ module capi_support
    end type prob_t
 
    interface
-      function c_abi_version() bind(C, name='daskr_abi_version')
+      impure function c_abi_version() bind(C, name='daskr_abi_version')
          import :: c_int
          integer(c_int) :: c_abi_version
       end function c_abi_version
-      function c_create() bind(C, name='daskr_create')
+      impure function c_create() bind(C, name='daskr_create')
          import :: c_ptr
          type(c_ptr) :: c_create
       end function c_create
-      subroutine c_destroy(s) bind(C, name='daskr_destroy')
+      impure subroutine c_destroy(s) bind(C, name='daskr_destroy')
          import :: c_ptr
          type(c_ptr), value :: s
       end subroutine c_destroy
-      subroutine c_config_defaults(config) bind(C, name='daskr_config_defaults')
+      impure subroutine c_config_defaults(config) bind(C, name='daskr_config_defaults')
          import :: c_ptr
          type(c_ptr), value :: config
       end subroutine c_config_defaults
-      function c_initialize(s, neq, nroots, cb, data, config) &
+      impure function c_initialize(s, neq, nroots, cb, data, config) &
          bind(C, name='daskr_initialize')
          import :: c_int, c_ptr
          type(c_ptr), value :: s
@@ -69,14 +69,14 @@ module capi_support
          type(c_ptr), value :: cb, data, config
          integer(c_int) :: c_initialize
       end function c_initialize
-      function c_start(s, t0, y0, ydot0) bind(C, name='daskr_start')
+      impure function c_start(s, t0, y0, ydot0) bind(C, name='daskr_start')
          import :: c_double, c_int, c_ptr
          type(c_ptr), value :: s
          real(c_double), value :: t0
          type(c_ptr), value :: y0, ydot0
          integer(c_int) :: c_start
       end function c_start
-      function c_correct_initial(s, tout, tstop, y, ydot) &
+      impure function c_correct_initial(s, tout, tstop, y, ydot) &
          bind(C, name='daskr_correct_initial')
          import :: c_double, c_int, c_ptr
          type(c_ptr), value :: s
@@ -84,53 +84,54 @@ module capi_support
          type(c_ptr), value :: tstop, y, ydot
          integer(c_int) :: c_correct_initial
       end function c_correct_initial
-      function c_solve(s, tout, tstop, t, y, ydot, roots) bind(C, name='daskr_solve')
+      impure function c_solve(s, tout, tstop, t, y, ydot, roots) &
+         bind(C, name='daskr_solve')
          import :: c_double, c_int, c_ptr
          type(c_ptr), value :: s
          real(c_double), value :: tout
          type(c_ptr), value :: tstop, t, y, ydot, roots
          integer(c_int) :: c_solve
       end function c_solve
-      function c_step(s, tout, tstop, t, y, ydot, roots) bind(C, name='daskr_step')
+      impure function c_step(s, tout, tstop, t, y, ydot, roots) bind(C, name='daskr_step')
          import :: c_double, c_int, c_ptr
          type(c_ptr), value :: s
          real(c_double), value :: tout
          type(c_ptr), value :: tstop, t, y, ydot, roots
          integer(c_int) :: c_step
       end function c_step
-      function c_set_max_step(s, hmax) bind(C, name='daskr_set_max_step')
+      impure function c_set_max_step(s, hmax) bind(C, name='daskr_set_max_step')
          import :: c_double, c_int, c_ptr
          type(c_ptr), value :: s
          real(c_double), value :: hmax
          integer(c_int) :: c_set_max_step
       end function c_set_max_step
-      function c_set_max_order(s, max_order) bind(C, name='daskr_set_max_order')
+      impure function c_set_max_order(s, max_order) bind(C, name='daskr_set_max_order')
          import :: c_int, c_ptr
          type(c_ptr), value :: s
          integer(c_int), value :: max_order
          integer(c_int) :: c_set_max_order
       end function c_set_max_order
-      function c_get_statistics(s, stats) bind(C, name='daskr_get_statistics')
+      impure function c_get_statistics(s, stats) bind(C, name='daskr_get_statistics')
          import :: c_int, c_ptr
          type(c_ptr), value :: s, stats
          integer(c_int) :: c_get_statistics
       end function c_get_statistics
-      function c_get_tolerances(s, rtol, atol) bind(C, name='daskr_get_tolerances')
+      impure function c_get_tolerances(s, rtol, atol) bind(C, name='daskr_get_tolerances')
          import :: c_int, c_ptr
          type(c_ptr), value :: s, rtol, atol
          integer(c_int) :: c_get_tolerances
       end function c_get_tolerances
-      function c_status_detail(s) bind(C, name='daskr_status_detail')
+      impure function c_status_detail(s) bind(C, name='daskr_status_detail')
          import :: c_int, c_ptr
          type(c_ptr), value :: s
          integer(c_int) :: c_status_detail
       end function c_status_detail
-      function c_message(s) bind(C, name='daskr_message')
+      impure function c_message(s) bind(C, name='daskr_message')
          import :: c_ptr
          type(c_ptr), value :: s
          type(c_ptr) :: c_message
       end function c_message
-      function c_status_string(code) bind(C, name='daskr_status_string')
+      impure function c_status_string(code) bind(C, name='daskr_status_string')
          import :: c_int, c_ptr
          integer(c_int), value :: code
          type(c_ptr) :: c_status_string
@@ -139,7 +140,7 @@ module capi_support
 
 contains
 
-   function cstr(p) result(str)
+   impure function cstr(p) result(str)
    !! The text of a null-terminated C string.
       type(c_ptr), intent(in) :: p
       character(len=:), allocatable :: str
@@ -168,7 +169,7 @@ contains
       end select
    end function neq_of
 
-   subroutine core_res(id, t, y, ydot, delta)
+   pure subroutine core_res(id, t, y, ydot, delta)
       integer, intent(in) :: id
       real(dp), intent(in) :: t, y(*), ydot(*)
       real(dp), intent(out) :: delta(*)
@@ -193,7 +194,7 @@ contains
       end select
    end subroutine core_res
 
-   subroutine core_jac(id, y, cj, pd)
+   pure subroutine core_jac(id, y, cj, pd)
    !! Dense iteration matrix `dG/dy + cj dG/dydot`.
       integer, intent(in) :: id
       real(dp), intent(in) :: y(*), cj
@@ -217,7 +218,7 @@ contains
       end select
    end subroutine core_jac
 
-   subroutine core_roots(id, y, nr, rval)
+   pure subroutine core_roots(id, y, nr, rval)
       integer, intent(in) :: id, nr
       real(dp), intent(in) :: y(*)
       real(dp), intent(out) :: rval(*)
@@ -235,7 +236,7 @@ contains
 
    ! ---- Callbacks, common part
 
-   subroutine p_res(p, neq, t, y, ydot, delta, ierr)
+   impure subroutine p_res(p, neq, t, y, ydot, delta, ierr)
       type(prob_t), intent(inout) :: p
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(*), ydot(*)
@@ -250,7 +251,7 @@ contains
       if (p%reenter .and. p%nres == 3 .and. .not. p%re_done) call reenter_calls(p)
    end subroutine p_res
 
-   subroutine p_jac(p, neq, y, cj, ldpd, pd)
+   pure subroutine p_jac(p, neq, y, cj, ldpd, pd)
       type(prob_t), intent(inout) :: p
       integer, intent(in) :: neq, ldpd
       real(dp), intent(in) :: y(*), cj
@@ -274,7 +275,7 @@ contains
       end if
    end subroutine p_jac
 
-   subroutine p_psetup(p, neq, y, cj, ierr)
+   pure subroutine p_psetup(p, neq, y, cj, ierr)
       type(prob_t), intent(inout) :: p
       integer, intent(in) :: neq
       real(dp), intent(in) :: y(*), cj
@@ -293,7 +294,7 @@ contains
       end do
    end subroutine p_psetup
 
-   subroutine p_psolve(p, neq, b, ierr)
+   pure subroutine p_psolve(p, neq, b, ierr)
       type(prob_t), intent(inout) :: p
       integer, intent(in) :: neq
       real(dp), intent(inout) :: b(*)
@@ -308,7 +309,7 @@ contains
 
    ! ---- Fortran callbacks
 
-   subroutine f_res(neq, t, y, ydot, cj, delta, ierr, data)
+   impure subroutine f_res(neq, t, y, ydot, cj, delta, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), cj
       real(dp), intent(out) :: delta(neq)
@@ -319,7 +320,7 @@ contains
       call p_res(p, neq, t, y, ydot, delta, ierr)
    end subroutine f_res
 
-   subroutine f_jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
+   impure subroutine f_jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), cj
       integer, intent(in) :: ldpd
@@ -331,7 +332,7 @@ contains
       call p_jac(p, neq, y, cj, ldpd, pd)
    end subroutine f_jac
 
-   subroutine f_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
+   impure subroutine f_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), h, cj
       integer, intent(inout) :: ierr
@@ -348,7 +349,7 @@ contains
       end select
    end subroutine f_psetup
 
-   subroutine f_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
+   impure subroutine f_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), cj, epslin
       real(dp), intent(inout) :: b(neq)
@@ -366,7 +367,7 @@ contains
       end select
    end subroutine f_psolve
 
-   subroutine f_roots(neq, t, y, ydot, nroots, rval, data)
+   impure subroutine f_roots(neq, t, y, ydot, nroots, rval, data)
       integer, intent(in) :: neq, nroots
       real(dp), intent(in) :: t, y(neq), ydot(neq)
       real(dp), intent(out) :: rval(nroots)
@@ -378,7 +379,7 @@ contains
 
    ! ---- C callbacks
 
-   function c_res(neq, t, y, ydot, cj, delta, data) result(ierr) bind(C)
+   impure function c_res(neq, t, y, ydot, cj, delta, data) result(ierr) bind(C)
       integer(c_int), value :: neq
       real(c_double), value :: t
       real(c_double), intent(in) :: y(*), ydot(*)
@@ -394,7 +395,7 @@ contains
       ierr = ie
    end function c_res
 
-   function c_jac(neq, t, y, ydot, cj, ldpd, pd, data) result(ierr) bind(C)
+   impure function c_jac(neq, t, y, ydot, cj, ldpd, pd, data) result(ierr) bind(C)
       integer(c_int), value :: neq
       real(c_double), value :: t
       real(c_double), intent(in) :: y(*), ydot(*)
@@ -409,7 +410,7 @@ contains
       ierr = 0
    end function c_jac
 
-   function c_psetup(neq, t, y, ydot, savr, rwt, h, cj, data) result(ierr) bind(C)
+   impure function c_psetup(neq, t, y, ydot, savr, rwt, h, cj, data) result(ierr) bind(C)
       integer(c_int), value :: neq
       real(c_double), value :: t
       real(c_double), intent(in) :: y(*), ydot(*), savr(*), rwt(*)
@@ -424,8 +425,8 @@ contains
       ierr = ie
    end function c_psetup
 
-   function c_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, data) result(ierr) &
-      bind(C)
+   impure function c_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, data) &
+      result(ierr) bind(C)
       integer(c_int), value :: neq
       real(c_double), value :: t
       real(c_double), intent(in) :: y(*), ydot(*), savr(*), rwt(*)
@@ -441,7 +442,7 @@ contains
       ierr = ie
    end function c_psolve
 
-   subroutine c_roots(neq, t, y, ydot, nroots, rval, data) bind(C)
+   impure subroutine c_roots(neq, t, y, ydot, nroots, rval, data) bind(C)
       integer(c_int), value :: neq
       real(c_double), value :: t
       real(c_double), intent(in) :: y(*), ydot(*)
@@ -453,7 +454,7 @@ contains
       call core_roots(p%id, y, int(nroots), rval)
    end subroutine c_roots
 
-   subroutine reenter_calls(p)
+   impure subroutine reenter_calls(p)
    !! Calls every function of the C API on the handle that is running; all must be
    !! refused.
       use daskr_capi, only: config_c, callbacks_c, statistics_c
@@ -486,7 +487,7 @@ contains
       ! Ignored while busy
       call c_destroy(p%handle)
    contains
-      subroutine next(code)
+      impure subroutine next(code)
          integer(c_int), intent(in) :: code
          k = k + 1
          p%re_codes(k) = code
@@ -598,7 +599,7 @@ program test_capi
 
 contains
 
-   subroutine check(ok, msg)
+   impure subroutine check(ok, msg)
       logical, intent(in) :: ok
       character(len=*), intent(in) :: msg
       if (.not. ok) then
@@ -607,13 +608,13 @@ contains
       end if
    end subroutine check
 
-   logical function beq(a, b)
+   pure logical function beq(a, b)
    !! Equal bit by bit.
       real(dp), intent(in) :: a, b
       beq = transfer(a, 0_int64) == transfer(b, 0_int64)
    end function beq
 
-   function same(a, b) result(ok)
+   pure function same(a, b) result(ok)
       real(dp), intent(in) :: a(:), b(:)
       logical :: ok
       integer :: i
@@ -628,7 +629,7 @@ contains
    ! Defaults of the configuration
    ! ---------------------------------------------------------------------------------
 
-   subroutine test_defaults()
+   impure subroutine test_defaults()
       type(config_c), target :: c
       type(daskr_config) :: f
       type(ilu_options) :: o
@@ -680,7 +681,7 @@ contains
    ! Pairs
    ! ---------------------------------------------------------------------------------
 
-   subroutine same_status(p, tag, cc, fs)
+   impure subroutine same_status(p, tag, cc, fs)
    !! Code, reason and text of the C API against those of the Fortran status.
       type(pair_t), intent(in) :: p
       character(len=*), intent(in) :: tag
@@ -692,7 +693,7 @@ contains
       call check(cstr(c_message(p%h)) == trim(fs%message()), tag//': message')
    end subroutine same_status
 
-   subroutine same_state(p, tag, cc, fs, with_y)
+   impure subroutine same_state(p, tag, cc, fs, with_y)
    !! Status, `t`, `y`, `ydot`, roots, statistics, tolerances and callback counters.
       type(pair_t), target, intent(inout) :: p
       character(len=*), intent(in) :: tag
@@ -748,7 +749,7 @@ contains
       call check(p%pc%npsolve == p%pf%npsolve, tag//': calls of psolve')
    end subroutine same_state
 
-   subroutine setup_pair(p, name, ok)
+   impure subroutine setup_pair(p, name, ok)
    !! Initializes and starts both, and compares the statuses. `ok`: the integration can
    !! begin.
       type(pair_t), target, intent(inout) :: p
@@ -956,7 +957,7 @@ contains
       end block
    end subroutine setup_pair
 
-   function pair_solve(p, tag, tout, step) result(code)
+   impure function pair_solve(p, tag, tout, step) result(code)
    !! One call of `solve` or `step` in both, with the comparison; returns the code.
       type(pair_t), target, intent(inout) :: p
       character(len=*), intent(in) :: tag
@@ -1007,7 +1008,7 @@ contains
       call same_state(p, tag, cst, fst, fst%code /= DASKR_ILLEGAL_INPUT)
    end function pair_solve
 
-   subroutine run_case(c, name)
+   impure subroutine run_case(c, name)
    !! The whole case, in both APIs.
       type(case_t), intent(in) :: c
       character(len=*), intent(in) :: name
@@ -1084,7 +1085,7 @@ contains
       deallocate (p)
    end subroutine run_case
 
-   subroutine after_first(p, name)
+   impure subroutine after_first(p, name)
    !! `set_max_step` and `set_max_order` after the first call, if the case asks for it.
       type(pair_t), intent(inout) :: p
       character(len=*), intent(in) :: name
@@ -1104,7 +1105,7 @@ contains
       end if
    end subroutine after_first
 
-   function new_case(id) result(c)
+   pure function new_case(id) result(c)
       integer, intent(in) :: id
       type(case_t) :: c
 
@@ -1126,7 +1127,7 @@ contains
    ! Comparison with the Fortran API
    ! ---------------------------------------------------------------------------------
 
-   subroutine test_compare_cases()
+   impure subroutine test_compare_cases()
       type(case_t) :: c
 
       ! Direct methods
@@ -1387,7 +1388,7 @@ contains
    ! The options that only the C API has, and the errors
    ! ---------------------------------------------------------------------------------
 
-   subroutine init_c(h, cc, cbc, pc, rtol, atol, neq, nroots, code)
+   impure subroutine init_c(h, cc, cbc, pc, rtol, atol, neq, nroots, code)
    !! A C-API handle for the heat problem, with the configuration `cc`.
       type(c_ptr), intent(in) :: h
       type(config_c), target, intent(inout) :: cc
@@ -1403,7 +1404,7 @@ contains
       code = c_initialize(h, neq, nroots, c_loc(cbc), c_loc(pc), c_loc(cc))
    end subroutine init_c
 
-   subroutine expect(h, code, want_code, want_detail, text, msg)
+   impure subroutine expect(h, code, want_code, want_detail, text, msg)
    !! The code, the reason and a part of the message.
       type(c_ptr), intent(in) :: h
       integer, intent(in) :: code, want_code, want_detail
@@ -1417,7 +1418,7 @@ contains
       end if
    end subroutine expect
 
-   subroutine test_options_errors()
+   impure subroutine test_options_errors()
       type(c_ptr) :: h
       type(config_c), target :: cc
       type(callbacks_c), target :: cb
@@ -1499,7 +1500,7 @@ contains
       call test_preconditioner_options()
    end subroutine test_options_errors
 
-   subroutine test_preconditioner_options()
+   impure subroutine test_preconditioner_options()
       type(c_ptr) :: h
       type(config_c), target :: cc
       type(callbacks_c), target :: cb
@@ -1612,7 +1613,7 @@ contains
       call c_destroy(h)
    end subroutine test_preconditioner_options
 
-   subroutine test_c_errors()
+   impure subroutine test_c_errors()
       type(c_ptr) :: h
       type(config_c), target :: cc
       type(callbacks_c), target :: cb
@@ -1745,7 +1746,7 @@ contains
       call c_destroy(h)
    end subroutine test_c_errors
 
-   subroutine test_reentrant()
+   impure subroutine test_reentrant()
       type(case_t) :: c
       type(pair_t), pointer :: p
       logical :: ok
@@ -1783,7 +1784,7 @@ contains
       deallocate (p)
    end subroutine test_reentrant
 
-   subroutine test_strings()
+   impure subroutine test_strings()
       integer, parameter :: codes(20) = [0, 1, 2, 3, 4, 5, -1, -2, -3, -5, -6, -7, -8, &
          -9, -10, -11, -12, -13, -14, -33]
       character(len=40), parameter :: names(20) = [character(len=40) :: &
@@ -1809,7 +1810,7 @@ contains
                  'message(NULL)')
    end subroutine test_strings
 
-   subroutine test_life_cycle()
+   impure subroutine test_life_cycle()
    !! Several handles at the same time, a new initialization, and a handle that is
    !! destroyed after use.
       type(pair_t), pointer :: p1, p2

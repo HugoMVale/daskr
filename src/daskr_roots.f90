@@ -37,7 +37,7 @@ module daskr_roots
 
 contains
 
-   subroutine root_init(root, nrt)
+   pure subroutine root_init(root, nrt)
    !! Allocates the arrays of `root` for `nrt` root functions, and sets all values to
    !! zero.
       type(root_state), intent(out) :: root
@@ -51,8 +51,8 @@ contains
       root%rx = zero
    end subroutine root_init
 
-   subroutine drchek(job, problem, stats, nrt, neq, tn, tout, y, yp, bdf, root, jroot, &
-                     irt, uround)
+   impure subroutine drchek(job, problem, stats, nrt, neq, tn, tout, y, yp, bdf, root, &
+                            jroot, irt, uround)
    !! This routine checks for the presence of a root of \(R(t,y,\dot{y})\) in the vicinity
    !! of the current \(t\), in a manner depending on the input flag `job`. It calls
    !! [[droots]] to locate the root as precisely as possible.
@@ -228,7 +228,7 @@ contains
 
    end subroutine drchek
 
-   subroutine droots(nrt, hmin, jflag, x1, x, jroot, root)
+   pure subroutine droots(nrt, hmin, jflag, x1, x, jroot, root)
    !! This subroutine finds the leftmost root of a set of arbitrary functions \(R_i(x)\)
    !! (\(i = 1, \ldots, nrt\)) in an interval \((x_0, x_1)\). Only roots of odd
    !! multiplicity (i.e. changes of sign of the \(R_i\)) are found. Here the sign of \(x_1

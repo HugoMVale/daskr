@@ -63,10 +63,10 @@ module daskr_krylov
 
 contains
 
-   subroutine krylov_solver_init(self, neq, maxl, kmp, nrmax, has_setup)
+   pure subroutine krylov_solver_init(self, neq, maxl, kmp, nrmax, has_setup)
    !! Set the parameters of the solver and allocate its work arrays. The arguments
    !! are not checked: the driver does it.
-      class(krylov_solver), intent(out) :: self
+      class(krylov_solver), intent(inout) :: self
          !! The solver.
       integer, intent(in) :: neq
          !! Problem size.
@@ -79,6 +79,10 @@ contains
       logical, intent(in) :: has_setup
          !! `.true.` if the preconditioner has a setup (`info(15) = 1`).
 
+      ! A pure procedure cannot have a polymorphic `intent(out)` argument: reset by hand
+      if (allocated(self%v)) deallocate (self%v, self%r, self%hes, self%q, self%wk, &
+                                         self%dl, self%z)
+      self%cj_setup = zero
       self%neq = neq
       self%iterative = .true.
       self%has_setup = has_setup
@@ -93,8 +97,8 @@ contains
 
    end subroutine krylov_solver_init
 
-   subroutine krylov_solver_setup(self, problem, stats, t, y, ydot, delta, wt, wk, cj, &
-                                  h, uround, ires, ierr)
+   impure subroutine krylov_solver_setup(self, problem, stats, t, y, ydot, delta, wt, &
+                                         wk, cj, h, uround, ires, ierr)
    !! Set up the preconditioner, with `problem%psetup`. Counts one evaluation of the
    !! matrix (`stats%nje`).
       class(krylov_solver), intent(inout) :: self
@@ -132,8 +136,8 @@ contains
 
    end subroutine krylov_solver_setup
 
-   subroutine krylov_solver_solve(self, problem, stats, t, y, ydot, savr, x, wt, cj, &
-                                  epslin, ires, ierr)
+   impure subroutine krylov_solver_solve(self, problem, stats, t, y, ydot, savr, x, wt, &
+                                         cj, epslin, ires, ierr)
    !! Solve the linear system of a Newton iteration with GMRES and restarts, as
    !! [[dslvk]]. The weights `wt` are scaled by `1/sqrt(neq)` during the call, which
    !! changes their last bits.
@@ -210,8 +214,8 @@ contains
 
    end subroutine krylov_solver_solve
 
-   subroutine krylov_solver_precondition(self, problem, t, y, ydot, savr, wk, cj, wt, r, &
-                                         epslin, ierr)
+   impure subroutine krylov_solver_precondition(self, problem, t, y, ydot, savr, wk, cj, &
+                                                wt, r, epslin, ierr)
    !! Apply the inverse of the left preconditioner to `r`, with `problem%psolve`. The
    !! weights `wt` are scaled by `1/sqrt(neq)` during the call.
       class(krylov_solver), intent(inout) :: self
@@ -246,9 +250,8 @@ contains
 
    end subroutine krylov_solver_precondition
 
-   subroutine dslvk( &
-      neq, y, t, ydot, savr, x, ewt, rwm, iwm, problem, stats, ires, &
-      iersl, cj, epslin, sqrtn, rsqrtn, rhok)
+   impure subroutine dslvk(neq, y, t, ydot, savr, x, ewt, rwm, iwm, problem, stats, &
+                           ires, iersl, cj, epslin, sqrtn, rsqrtn, rhok)
    !! This routine uses a restart algorithm and interfaces to [[dspigm]] for the solution
    !! of the linear system arising from a Newton iteration.
 
@@ -360,10 +363,9 @@ contains
 
    end subroutine dslvk
 
-   subroutine dspigm( &
-      neq, t, y, ydot, savr, r, wght, maxl, &
-      kmp, epslin, cj, problem, ires, nres, npsol, z, v, &
-      hes, q, lgmr, wk, dl, rhok, iflag, irst, nrsts)
+   impure subroutine dspigm(neq, t, y, ydot, savr, r, wght, maxl, kmp, epslin, cj, &
+                            problem, ires, nres, npsol, z, v, hes, q, lgmr, wk, dl, &
+                            rhok, iflag, irst, nrsts)
    !! This routine solves the linear system \(A z = r\) using a scaled preconditioned
    !! version of the generalized minimum residual method. An initial guess of \(z=0\) is
    !! assumed.
@@ -663,9 +665,8 @@ contains
 
    end subroutine dspigm_zl
 
-   subroutine datv( &
-      neq, y, t, ydot, savr, v, wght, ydottemp, problem, &
-      ires, z, vtemp, cj, epslin, ierr, nres, npsol)
+   impure subroutine datv(neq, y, t, ydot, savr, v, wght, ydottemp, problem, ires, z, &
+                          vtemp, cj, epslin, ierr, nres, npsol)
    !! This routine computes the matrix-vector product:
    !!
    !! $$ z = D^{-1} P^{-1} (\partial F / \partial y) D v $$

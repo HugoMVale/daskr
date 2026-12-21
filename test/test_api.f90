@@ -36,7 +36,7 @@ contains
       end select
    end function neq_of
 
-   subroutine core_res(id, t, y, ydot, delta)
+   pure subroutine core_res(id, t, y, ydot, delta)
       integer, intent(in) :: id
       real(dp), intent(in) :: t, y(*), ydot(*)
       real(dp), intent(out) :: delta(*)
@@ -69,7 +69,7 @@ contains
       end select
    end subroutine core_res
 
-   subroutine core_jac(id, y, cj, pd)
+   pure subroutine core_jac(id, y, cj, pd)
    !! Dense iteration matrix `dG/dy + cj dG/dydot`.
       integer, intent(in) :: id
       real(dp), intent(in) :: y(*), cj
@@ -96,7 +96,7 @@ contains
       end select
    end subroutine core_jac
 
-   subroutine core_roots(id, y, nr, rval)
+   pure subroutine core_roots(id, y, nr, rval)
       integer, intent(in) :: id, nr
       real(dp), intent(in) :: y(*)
       real(dp), intent(out) :: rval(*)
@@ -114,7 +114,7 @@ contains
       end select
    end subroutine core_roots
 
-   subroutine store_band(n, ml, mu, a, pd)
+   pure subroutine store_band(n, ml, mu, a, pd)
    !! Copies `a` to `pd`: dense if `ml < 0`, else the band storage of LINPACK.
       integer, intent(in) :: n, ml, mu
       real(dp), intent(in) :: a(n, n)
@@ -138,7 +138,7 @@ contains
 
    ! ---- New API
 
-   subroutine new_res(neq, t, y, ydot, cj, delta, ierr, data)
+   impure subroutine new_res(neq, t, y, ydot, cj, delta, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), cj
       real(dp), intent(out) :: delta(neq)
@@ -149,7 +149,7 @@ contains
       call core_res(c%id, t, y, ydot, delta)
    end subroutine new_res
 
-   subroutine new_jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
+   impure subroutine new_jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), cj
       integer, intent(in) :: ldpd
@@ -168,7 +168,7 @@ contains
       call store_band(neq, c%ml, c%mu, a, pd)
    end subroutine new_jac
 
-   subroutine new_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
+   impure subroutine new_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), h, cj
       integer, intent(inout) :: ierr
@@ -188,7 +188,7 @@ contains
       end do
    end subroutine new_psetup
 
-   subroutine new_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
+   impure subroutine new_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), cj, epslin
       real(dp), intent(inout) :: b(neq)
@@ -199,7 +199,7 @@ contains
       b = b*c%diag
    end subroutine new_psolve
 
-   subroutine new_roots(neq, t, y, ydot, nroots, rval, data)
+   impure subroutine new_roots(neq, t, y, ydot, nroots, rval, data)
       integer, intent(in) :: neq, nroots
       real(dp), intent(in) :: t, y(neq), ydot(neq)
       real(dp), intent(out) :: rval(nroots)
@@ -301,13 +301,13 @@ module api_pair
 
 contains
 
-   subroutine fail(msg)
+   impure subroutine fail(msg)
       character(len=*), intent(in) :: msg
       nfail = nfail + 1
       print '(a)', 'FAIL: '//msg
    end subroutine fail
 
-   subroutine setup_pair(p, name, status)
+   impure subroutine setup_pair(p, name, status)
    !! Sets up the solver. `status` is the status of `initialize` and `start`.
       type(pair_t), target, intent(inout) :: p
       character(len=*), intent(in) :: name
@@ -386,7 +386,7 @@ contains
       end associate
    end subroutine setup_pair
 
-   subroutine read_expected(p, name)
+   impure subroutine read_expected(p, name)
    !! Reads the next record of the legacy driver into `p%e`; its name must be `name`.
       type(pair_t), intent(inout) :: p
       character(len=*), intent(in) :: name
@@ -443,7 +443,7 @@ contains
       end associate
    end subroutine read_expected
 
-   subroutine compare(p, name, status)
+   impure subroutine compare(p, name, status)
       type(pair_t), intent(inout) :: p
       character(len=*), intent(in) :: name
       type(daskr_status), intent(in) :: status
@@ -499,7 +499,7 @@ contains
       end associate
    end subroutine compare
 
-   logical function close_to(p, x, ex)
+   pure logical function close_to(p, x, ex)
    !! `x` is within 100 times the tolerances of the case from `ex`.
       type(pair_t), intent(in) :: p
       real(dp), intent(in) :: x(:), ex(:)
@@ -513,7 +513,7 @@ contains
       end do
    end function close_to
 
-   subroutine finish(p, name, status, t, y, ydot, roots)
+   impure subroutine finish(p, name, status, t, y, ydot, roots)
       type(pair_t), intent(inout) :: p
       character(len=*), intent(in) :: name
       type(daskr_status), intent(in) :: status
@@ -537,7 +537,7 @@ contains
       end if
    end subroutine finish
 
-   function solve_pair(p, name, tout, tstop) result(status)
+   impure function solve_pair(p, name, tout, tstop) result(status)
       type(pair_t), intent(inout) :: p
       character(len=*), intent(in) :: name
       real(dp), intent(in) :: tout
@@ -558,7 +558,7 @@ contains
       call finish(p, name, status, t, y, ydot, roots(1:p%c%nrt))
    end function solve_pair
 
-   function step_pair(p, name, tout, tstop) result(status)
+   impure function step_pair(p, name, tout, tstop) result(status)
       type(pair_t), intent(inout) :: p
       character(len=*), intent(in) :: name
       real(dp), intent(in) :: tout
@@ -575,7 +575,7 @@ contains
       call finish(p, name, status, t, y, ydot, roots(1:p%c%nrt))
    end function step_pair
 
-   function ic_pair(p, name, tout, tstop) result(status)
+   impure function ic_pair(p, name, tout, tstop) result(status)
       type(pair_t), intent(inout) :: p
       character(len=*), intent(in) :: name
       real(dp), intent(in) :: tout
@@ -599,14 +599,14 @@ contains
       end if
    end function ic_pair
 
-   function max_step_pair(p, hmax) result(status)
+   impure function max_step_pair(p, hmax) result(status)
       type(pair_t), intent(inout) :: p
       real(dp), intent(in) :: hmax
       type(daskr_status) :: status
       status = p%s%set_max_step(hmax)
    end function max_step_pair
 
-   function max_order_pair(p, m) result(status)
+   impure function max_order_pair(p, m) result(status)
       type(pair_t), intent(inout) :: p
       integer, intent(in) :: m
       type(daskr_status) :: status
@@ -669,7 +669,7 @@ program test_api
 
 contains
 
-   function base_case(id, rtol, atol) result(c)
+   pure function base_case(id, rtol, atol) result(c)
       integer, intent(in) :: id
       real(dp), intent(in) :: rtol, atol
       type(case_t) :: c
@@ -678,7 +678,7 @@ contains
       c%atol = [atol]
    end function base_case
 
-   subroutine expect(status, code, detail, name)
+   impure subroutine expect(status, code, detail, name)
       type(daskr_status), intent(in) :: status
       integer, intent(in) :: code, detail
       character(len=*), intent(in) :: name
@@ -689,7 +689,7 @@ contains
       end if
    end subroutine expect
 
-   subroutine need_ok(status, name)
+   impure subroutine need_ok(status, name)
       type(daskr_status), intent(in) :: status
       character(len=*), intent(in) :: name
       if (status%code <= 0 .or. .not. status%ok()) then
@@ -698,7 +698,7 @@ contains
       end if
    end subroutine need_ok
 
-   subroutine ill(status, reason, name)
+   impure subroutine ill(status, reason, name)
       type(daskr_status), intent(in) :: status
       integer, intent(in) :: reason
       character(len=*), intent(in) :: name
@@ -709,7 +709,7 @@ contains
    ! Life cycle and checks
    ! ---------------------------------------------------------------------------------
 
-   subroutine test_checks()
+   impure subroutine test_checks()
       type(daskr_solver) :: s
       type(daskr_config) :: cfg
       type(daskr_callbacks) :: cb
@@ -859,7 +859,7 @@ contains
 
    end subroutine test_checks
 
-      subroutine check_cfg(what, reason, cfg, cb)
+      impure subroutine check_cfg(what, reason, cfg, cb)
       !! Modifies a copy of the good configuration, as `what` says, and checks.
          character(len=*), intent(in) :: what
          integer, intent(in) :: reason
@@ -954,7 +954,7 @@ contains
    ! Equality with the legacy driver
    ! ---------------------------------------------------------------------------------
 
-   subroutine run_solves(c, name, touts, allow_failure)
+   impure subroutine run_solves(c, name, touts, allow_failure)
    !! Runs a case with the touts; every call is compared with the legacy driver.
       type(case_t), intent(in) :: c
       character(len=*), intent(in) :: name
@@ -984,7 +984,7 @@ contains
       end do
    end subroutine run_solves
 
-   subroutine test_direct()
+   impure subroutine test_direct()
       type(case_t) :: c
 
       c = base_case(1, 1.0e-6_dp, 1.0e-9_dp)
@@ -1021,7 +1021,7 @@ contains
       call run_solves(c, 'vdp vector rtol', [0.5_dp, 1.0_dp, 2.0_dp, 3.0_dp], .true.)
    end subroutine test_direct
 
-   subroutine test_krylov()
+   impure subroutine test_krylov()
       type(case_t) :: c
 
       c = base_case(1, 1.0e-6_dp, 1.0e-9_dp)
@@ -1046,7 +1046,7 @@ contains
       call run_solves(c, 'krylov heat nrmax 0', [0.01_dp, 0.05_dp, 0.2_dp, 1.0_dp])
    end subroutine test_krylov
 
-   subroutine test_roots_tstop_step()
+   impure subroutine test_roots_tstop_step()
       type(case_t) :: c
       type(pair_t), allocatable, target :: p
       type(daskr_status) :: st
@@ -1108,7 +1108,7 @@ contains
       deallocate (p)
    end subroutine test_roots_tstop_step
 
-   subroutine test_initial_conditions()
+   impure subroutine test_initial_conditions()
       type(case_t) :: c
       real(dp) :: delta(10)
       integer :: i
@@ -1214,7 +1214,7 @@ contains
       call run_solves(c, 'excl, all differential', [0.4_dp, 4.0_dp])
    end subroutine test_initial_conditions
 
-   subroutine test_ic_failure()
+   impure subroutine test_ic_failure()
    !! After a failure of the initial condition calculation, the next call computes the
    !! initial values again (a first call), instead of integrating from steps that were
    !! never set up.
@@ -1247,7 +1247,7 @@ contains
       if (st%nst /= 0) call fail('ic failure: steps taken')
    end subroutine test_ic_failure
 
-   subroutine run_ic_case(c, name, must_work)
+   impure subroutine run_ic_case(c, name, must_work)
    !! correct_initial, then solve; and solve alone (the first solve does the calculation).
       type(case_t), intent(in) :: c
       character(len=*), intent(in) :: name
@@ -1271,7 +1271,7 @@ contains
       st = solve_pair(p, name//': first solve 2', 5.0_dp)
    end subroutine run_ic_case
 
-   subroutine test_options()
+   impure subroutine test_options()
       type(case_t) :: c
 
       c = base_case(1, 1.0e-6_dp, 1.0e-9_dp)
@@ -1299,7 +1299,7 @@ contains
       call run_solves(c, 'constraints', [0.4_dp, 4.0_dp, 40.0_dp])
    end subroutine test_options
 
-   subroutine test_between_calls()
+   impure subroutine test_between_calls()
       type(case_t) :: c
       type(pair_t), allocatable, target :: p
       type(daskr_status) :: st
@@ -1339,7 +1339,7 @@ contains
       st = solve_pair(p, 'between krylov 2', 4.0_dp)
    end subroutine test_between_calls
 
-   subroutine test_failures()
+   impure subroutine test_failures()
       type(case_t) :: c
       type(pair_t), allocatable, target :: p
       type(daskr_status) :: st
@@ -1387,7 +1387,7 @@ contains
       call psetup_stops()
    end subroutine test_failures
 
-   subroutine psetup_stops()
+   impure subroutine psetup_stops()
    !! A negative `ierr` of `psetup` stops the integration.
       type(daskr_solver) :: s
       type(daskr_config) :: cfg
@@ -1415,7 +1415,7 @@ contains
    ! Boundaries of the checks of `initialize`, and other standalone checks
    ! ---------------------------------------------------------------------------------
 
-   subroutine try_cfg(neq, c, cb, reason, name)
+   impure subroutine try_cfg(neq, c, cb, reason, name)
    !! `initialize` with `c`: success if `reason = 0`, else this illegal input.
       integer, intent(in) :: neq
       type(daskr_config), intent(in) :: c
@@ -1431,7 +1431,7 @@ contains
       end if
    end subroutine try_cfg
 
-   subroutine test_config_boundaries()
+   impure subroutine test_config_boundaries()
    !! Every check of `check_config` and `check_tolerances` at both sides of its limit.
       type(daskr_config) :: g, c
       type(daskr_callbacks) :: cb
@@ -1742,7 +1742,7 @@ contains
       call need_ok(s%solve(1.0_dp, t, y, yd), 'h0 > 0, tout > t')
    end subroutine test_config_boundaries
 
-   subroutine test_max_order_and_ic_sizes()
+   impure subroutine test_max_order_and_ic_sizes()
    !! `set_max_order` before the first step; sizes of the arguments of `correct_initial`.
       type(daskr_solver) :: s
       type(daskr_config) :: cfg
@@ -1822,7 +1822,7 @@ contains
                   'ic: only ydot')
    end subroutine test_max_order_and_ic_sizes
 
-   subroutine test_start_resets()
+   impure subroutine test_start_resets()
    !! `start` resets `jroot` and the memory of a calculation of the initial values; a
    !! second `correct_initial` computes the initial values again.
       type(daskr_solver) :: s, f
@@ -1920,7 +1920,7 @@ contains
       call need_ok(s%solve(1.0_dp, t, y, yd), 'twice: solve')
    end subroutine test_start_resets
 
-   subroutine test_status_messages()
+   impure subroutine test_status_messages()
    !! Texts and values of the codes of `daskr_status`.
       type(daskr_status) :: st
       integer, parameter :: codes(19) = [0, 1, 2, 3, 4, 5, -1, -2, -3, -5, -6, -7, -8, &
@@ -2008,7 +2008,7 @@ contains
       call check_ok(daskr_status(DASKR_ILLEGAL_INPUT, 2), .false., 'ok: illegal')
    end subroutine test_status_messages
 
-   subroutine text_is(status, expected, name)
+   impure subroutine text_is(status, expected, name)
       type(daskr_status), intent(in) :: status
       character(len=*), intent(in) :: expected, name
       if (trim(status%message()) /= expected) then
@@ -2017,7 +2017,7 @@ contains
       end if
    end subroutine text_is
 
-   subroutine same_value(actual, expected, name)
+   impure subroutine same_value(actual, expected, name)
       integer, intent(in) :: actual, expected
       character(len=*), intent(in) :: name
       if (actual /= expected) then
@@ -2026,7 +2026,7 @@ contains
       end if
    end subroutine same_value
 
-   subroutine check_ok(status, expected, name)
+   impure subroutine check_ok(status, expected, name)
       type(daskr_status), intent(in) :: status
       logical, intent(in) :: expected
       character(len=*), intent(in) :: name
@@ -2037,7 +2037,7 @@ contains
    ! Two solvers, interleaved
    ! ---------------------------------------------------------------------------------
 
-   subroutine test_interleaved()
+   impure subroutine test_interleaved()
       type(daskr_solver) :: sa, sb, ra, rb
       type(daskr_config) :: ca, cb2
       type(daskr_callbacks) :: cba, cbb
@@ -2115,7 +2115,7 @@ contains
           .or. s3%nrte /= s2%nrte) call fail('interleaved: counters of b')
    end subroutine test_interleaved
 
-   subroutine need_ok_code(status, name)
+   impure subroutine need_ok_code(status, name)
    !! `initialize` and `start` return the code 0.
       type(daskr_status), intent(in) :: status
       character(len=*), intent(in) :: name

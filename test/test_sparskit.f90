@@ -11,7 +11,7 @@ module sparskit_test_m
 
 contains
 
-   subroutine check(cond, msg)
+   impure subroutine check(cond, msg)
    !! Records a failure, and prints a message, if `cond` is false.
       logical, intent(in) :: cond
       character(len=*), intent(in) :: msg
@@ -21,7 +21,7 @@ contains
       end if
    end subroutine check
 
-   subroutine matvec(n, a, ja, ia, x, y)
+   pure subroutine matvec(n, a, ja, ia, x, y)
    !! `y = A x` for a matrix in CSR format.
       integer, intent(in) :: n
       real(dp), intent(in) :: a(*), x(n)
@@ -36,7 +36,7 @@ contains
       end do
    end subroutine matvec
 
-   subroutine dense_from_csr(n, a, ja, ia, d)
+   pure subroutine dense_from_csr(n, a, ja, ia, d)
    !! Dense copy of a square matrix in CSR format.
       integer, intent(in) :: n
       real(dp), intent(in) :: a(*)
@@ -51,7 +51,7 @@ contains
       end do
    end subroutine dense_from_csr
 
-   subroutine csr_to_dense_perm(n, a, ja, ia, perm, qperm, d)
+   pure subroutine csr_to_dense_perm(n, a, ja, ia, perm, qperm, d)
    !! Dense matrix `P A Q`: element `(i, j)` of `A` goes to `(perm(i), qperm(j))`.
       integer, intent(in) :: n
       real(dp), intent(in) :: a(*)
@@ -66,7 +66,7 @@ contains
       end do
    end subroutine csr_to_dense_perm
 
-   subroutine test_matrix(n, bw, a, ja, ia, diag_shift)
+   pure subroutine test_matrix(n, bw, a, ja, ia, diag_shift)
    !! Nonsymmetric banded matrix in CSR format, with columns sorted. The diagonal is
    !! `diag_shift` plus a bounded number, so that `diag_shift = 0` gives a matrix with
    !! small diagonal and strong off-diagonals, and `diag_shift` large a dominant diagonal.
@@ -95,7 +95,7 @@ contains
       ja = ja(:k)
    end subroutine test_matrix
 
-   function residual_norm(n, a, ja, ia, x, b) result(r)
+   pure function residual_norm(n, a, ja, ia, x, b) result(r)
    !! Max norm of `b - A x`, relative to the max norm of `b`.
       integer, intent(in) :: n
       real(dp), intent(in) :: a(*), x(n), b(n)
@@ -125,7 +125,7 @@ module sparskit_ilupre_m
 
 contains
 
-   subroutine res(neq, t, y, ydot, cj, delta, ierr, data)
+   impure subroutine res(neq, t, y, ydot, cj, delta, ierr, data)
    !! Residuals; `data` points to a [[linear_t]].
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), cj
@@ -169,7 +169,7 @@ program test_sparskit
 
 contains
 
-   subroutine test_ilut()
+   impure subroutine test_ilut()
    !! Without dropping, ILUT is an exact LU factorization.
       integer, parameter :: n = 12
       real(dp), allocatable :: a(:)
@@ -192,7 +192,7 @@ contains
       call check(jlu(n + 1) > n + 1, 'ilut: jlu(n+1)')
    end subroutine test_ilut
 
-   subroutine test_ilutp()
+   impure subroutine test_ilutp()
    !! Without dropping, ILUTP is exact too, also if pivoting is needed.
       integer, parameter :: n = 12
       real(dp), allocatable :: a(:), a0(:)
@@ -255,7 +255,7 @@ contains
       call check(all(iperm(1:n) == [(i, i=1, n)]), 'ilutp: mbloc = 1 inhibits pivoting')
    end subroutine test_ilutp
 
-   subroutine test_ilut_errors()
+   impure subroutine test_ilut_errors()
       integer, parameter :: n = 6
       real(dp) :: a(20), alu(100), w(n)
       integer :: ja(20), ia(n + 1), jlu(100), ju(n), jw(2*n), iperm(2*n), ierr
@@ -309,7 +309,7 @@ contains
 
    end subroutine test_ilut_errors
 
-   subroutine scan_storage(n, at, jat, iat, pivot)
+   impure subroutine scan_storage(n, at, jat, iat, pivot)
    !! Scan of the storage length: only -2 and -3 occur, both do, and success from some
    !! length.
       integer, intent(in) :: n
@@ -339,7 +339,7 @@ contains
       call check(ier == 0, 'ilut(p): success with enough storage')
    end subroutine scan_storage
 
-   subroutine test_ilut_limits()
+   impure subroutine test_ilut_limits()
    !! Effect of `lfil` and `droptol`.
       integer, parameter :: n = 12
       real(dp), allocatable :: a(:)
@@ -385,7 +385,7 @@ contains
          'ilut: droptol still gives a preconditioner')
    end subroutine test_ilut_limits
 
-   subroutine test_coocsr_atob()
+   impure subroutine test_coocsr_atob()
       integer, parameter :: n = 4, nnz = 7
       ! Coordinate format: rows interleaved, columns increasing within each row.
       real(dp) :: ac(nnz) = [1.0_dp, 5.0_dp, 2.0_dp, 6.0_dp, 3.0_dp, 4.0_dp, 7.0_dp]
@@ -403,7 +403,7 @@ contains
       call check(all(ibo == iao) .and. all(jbo == jao) .and. all(bo == ao), 'atob')
    end subroutine test_coocsr_atob
 
-   subroutine test_dperm()
+   impure subroutine test_dperm()
       integer, parameter :: n = 8
       real(dp), allocatable :: a(:)
       integer, allocatable :: ja(:), ia(:)
@@ -446,7 +446,7 @@ contains
       end do
    end subroutine test_dperm
 
-   subroutine test_dvperm()
+   impure subroutine test_dvperm()
       integer, parameter :: n = 7
       real(dp) :: x(n), x0(n)
       integer :: perm(n), perm0(n), i
@@ -465,7 +465,7 @@ contains
       call check(all(x == x0), 'dvperm: identity')
    end subroutine test_dvperm
 
-   subroutine test_scaling()
+   impure subroutine test_scaling()
       integer, parameter :: n = 8
       real(dp), allocatable :: a(:), a0(:)
       integer, allocatable :: ja(:), ia(:)
@@ -515,7 +515,7 @@ contains
                  'amudia: B = A Diag')
    end subroutine test_scaling
 
-   subroutine test_bfs()
+   impure subroutine test_bfs()
    !! Reverse Cuthill-McKee as done in the preconditioner: `bfs`, then `rversp`.
       integer, parameter :: n = 10
       ! Two components (nodes 1:6 and 7:10), numbered in a scrambled order.
@@ -581,7 +581,7 @@ contains
 
    end subroutine test_bfs
 
-   logical function adjacent(ja, ia, node, set)
+   pure logical function adjacent(ja, ia, node, set)
    !! True if `node` is adjacent to a node of `set` in the graph of a CSR pattern.
       integer, intent(in) :: ja(*), ia(*), node, set(:)
       integer :: q, m
@@ -593,7 +593,7 @@ contains
       end do
    end function adjacent
 
-   subroutine test_ilupre()
+   impure subroutine test_ilupre()
    !! The preconditioner solves exactly a linear system with a banded Jacobian, with and
    !! without reordering, with both factorizations and all scaling options.
       integer, parameter :: n = 12, ml = 2, mu = 2

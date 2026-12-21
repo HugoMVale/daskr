@@ -24,7 +24,7 @@ module reference_compare
 
 contains
 
-   function compare(name, ref, got, strict) result(same)
+   impure function compare(name, ref, got, strict) result(same)
       character(len=*), intent(in) :: name
       type(record_t), intent(in) :: ref, got
       logical, intent(in) :: strict
@@ -62,21 +62,21 @@ contains
 
    contains
 
-      subroutine report(text, a1, a2, b1, b2)
+      impure subroutine report(text, a1, a2, b1, b2)
          character(len=*), intent(in) :: text
          integer, intent(in) :: a1, a2, b1, b2
          write (*, '(a,2(i0,1x),a,2(i0,1x))') 'FAIL '//name//': '//text//'reference ', &
             a1, a2, 'library ', b1, b2
       end subroutine report
 
-      subroutine report_n(text, a, b)
+      impure subroutine report_n(text, a, b)
          character(len=*), intent(in) :: text
          integer, intent(in) :: a, b
          write (*, '(a,i0,a,i0)') 'FAIL '//name//': '//text//': reference ', a, &
             ', library ', b
       end subroutine report_n
 
-      subroutine diff_int(what, n, a, b)
+      impure subroutine diff_int(what, n, a, b)
          character(len=*), intent(in) :: what
          integer, intent(in) :: n, a, b
          same = .false.
@@ -85,7 +85,7 @@ contains
             'FAIL '//name//': return ', n, ': '//what//': reference ', a, ', library ', b
       end subroutine diff_int
 
-      subroutine diff_real(what, n, a, b, tol)
+      impure subroutine diff_real(what, n, a, b, tol)
          character(len=*), intent(in) :: what
          integer, intent(in) :: n
          real(dp), intent(in) :: a, b, tol
@@ -97,7 +97,7 @@ contains
             ', difference ', abs(a - b), ' > ', tol
       end subroutine diff_real
 
-      subroutine compare_return(kr, kg, n)
+      impure subroutine compare_return(kr, kg, n)
          integer, intent(in) :: kr, kg, n
 
          integer :: j, id
@@ -269,7 +269,7 @@ program test_reference
 
 contains
 
-   function skip_reason(name) result(reason)
+   pure function skip_reason(name) result(reason)
    !! Why a case cannot run through the API; blank if it can.
       character(len=*), intent(in) :: name
       character(len=80) :: reason
@@ -287,7 +287,7 @@ contains
       end if
    end function skip_reason
 
-   function run_one(name) result(passed)
+   impure function run_one(name) result(passed)
       character(len=*), intent(in) :: name
       logical :: passed
 
