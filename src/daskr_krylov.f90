@@ -22,12 +22,12 @@ module daskr_krylov
       !! The Krylov basis and the other work arrays are components, which [[init]]
       !! allocates; the preconditioner belongs to the [[dae_problem]].
       integer :: maxl = 0
-         !! Maximum dimension of the Krylov subspace (`iwork(27)`).
+         !! Maximum dimension of the Krylov subspace (`iwork(24)`).
       integer :: kmp = 0
          !! Number of vectors against which the new Krylov vector is orthogonalized
-         !! (`iwork(28)`); `kmp == maxl` is full orthogonalization.
+         !! (`iwork(25)`); `kmp == maxl` is full orthogonalization.
       integer :: nrmax = 0
-         !! Maximum number of restarts of GMRES (`iwork(30)`).
+         !! Maximum number of restarts of GMRES (`iwork(26)`).
       real(dp) :: sqrtn = zero
          !! Square root of `neq`.
       real(dp) :: rsqrtn = zero

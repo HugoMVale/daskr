@@ -13,8 +13,8 @@ To resume the work, read [Status](#status), then the section of the current wave
 |  0   | Safety net: reference tests, known errors | done        |
 |  1   | Complete the translation to free form     | done        |
 |  2   | Remove `goto` and messages                | done        |
-|  3   | State types instead of `rwork`/`iwork`    | review      |
-|  4   | Fortran API                               | to do       |
+|  3   | State types instead of `rwork`/`iwork`    | done        |
+|  4   | Fortran API                               | in progress |
 |  5   | C API                                     | to do       |
 |  6   | Removal of legacy code, docs, release     | to do       |
 
@@ -22,6 +22,20 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: review of wave 3 (task 3.6): no difference from the original found, other than
+  the documented ones. Fixed: a continuation that starts the steps anew before the first step
+  (change of 2026-12-21 below) now rescales `phi(:, 2)` if `h` changed since the first call
+  (`hmax`, `tstop`): change of behavior, in 4 of 40 000 random cases, all after a call that
+  computed only the initial conditions; `test_continue_before_step` checks it, and that the
+  result does not depend on `iwork(7)` before the first call. Accepted: the fields `banded`,
+  `analytic_jacobian`, `ml`, `mu`, `max_order`, `maxl`, `kmp`, `nrmax`, `has_psetup` of
+  `solver_options` are filled but not read (the solvers are set up from `iwork`; task 4.1b
+  sets them up from the options); `iwork(30)` is set only on the first call (the original
+  sets it on every call from `SAVE` variables; it matters only if the caller overwrites
+  it); the copies of the state cost up to `neq**2` per call until 4.5. 124 mutations: 95
+  killed, 23 equivalent, 6 gaps; the gaps `dr_k_init` is closed, the others (zeroing before
+  a user Jacobian, `h*ydot` in the finite-difference increment, the retry after an
+  unrecoverable failure, the roundoff test of `tstop` in a continuation) get tests in 4.3.
 - 2026-12-21: task 3.5 done, in one commit: `daskr_config` and `solver_state`
   (`daskr_state`) own the state of an integration; `solver_state%run` holds the logic that was
   in the driver. The driver now only translates: `load_state` from `info`/`rwork`/`iwork`,
@@ -517,7 +531,7 @@ if (.not. status%ok()) print *, trim(status%message())
 | 4.1a | Public interfaces: callbacks, `daskr_status`, `daskr_config`, the skeleton of `daskr_solver`; `callback_problem`; renames; `ierr` of `jac` | orchestrator | |
 | 4.1b | `daskr_solver`: checks, life cycle, `solve`/`step`; tests of the life cycle and of the checks | worker | 4.1a |
 | 4.2 | Preconditioner types, with unit tests equal bit by bit to the legacy procedures; the module variables of `rbdpre`/`rbgpre` disappear | worker, in parallel with 4.1b | 4.1a |
-| 4.3a | `test_reference` through the new API (the same data): a translation of `info`, `iwork` and `rwork` to `daskr_config` in the test | worker | 4.1b, 4.2 |
+| 4.3a | `test_reference` through the new API (the same data): a translation of `info`, `iwork` and `rwork` to `daskr_config` in the test; the tests for the gaps of the mutations of 3.6 (see the log) | worker | 4.1b, 4.2 |
 | 4.3b | The examples, `krdem1`, `krdem2`, `interleaved` with the new API | worker, in parallel with 4.3a | 4.1b, 4.2 |
 | 4.4 | Port the example `webilu`, which was never translated | worker | 4.3b |
 | 4.5 | Remove `ddaskr`, `daskr_driver`, `daskr_workspace`, `legacy_problem`, the legacy preconditioner procedures | orchestrator | 4.3, 4.4 |
