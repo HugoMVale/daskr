@@ -22,6 +22,20 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: tasks 3.3a and 3.3b done, in one commit: one Newton iteration
+  (`nonlinear_solve`, `newton_iterate`) and one initial condition calculation (`ddasin`, `dnsin`,
+  `dlinsin`, `dfnrmin`), on `solver%setup`, `solve` and `precondition`; the direct/Krylov
+  differences of the original are kept, decided by `solver%iterative` or `solver%has_setup`
+  (listed in the comments). The driver builds the solver on each call and copies the matrix, the
+  pivots and `cjold` (`cj_setup`) from and to `rwork`/`iwork`. One commit because each half alone
+  differs from the original: after a call that only computes the initial conditions, a caller
+  may continue with `info(1) = 1`, and the first step then reuses the matrix of that calculation.
+  `dmatd`, `dslvd` and `dslvk` are only used by the unit tests now (to 6.1). The unreachable check
+  of `ntype` (`idid = -15`) is gone. The fuzz program had two errors of its own (its Jacobian did
+  not follow random changes of `info(6)` and `iwork(1:2)`), and its hash now leaves out the
+  scratch arrays of the linear solver in `rwork`; see `keep/fuzz-driver/CHANGES.txt`. Results:
+  reference cases bit by bit, 40 000 random cases identical (with the matrix), failure paths
+  identical, valgrind and AddressSanitizer clean.
 - 2026-12-21: tasks 3.2a and 3.2b done: the abstract `linear_solver` and the types
   `direct_solver` (`daskr_linear_solver`) and `krylov_solver` (`daskr_krylov`), not used yet.
   `setup` counts `nje` itself; the callers set `cj_setup`. The unit tests compare them bit by bit

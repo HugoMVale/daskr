@@ -33,8 +33,7 @@ module daskr_driver
    use daskr_bdf, only: ddatrp, ddstp
    use daskr_linear_solver, only: linear_solver, direct_solver
    use daskr_krylov, only: krylov_solver
-   use daskr_nonlinear, only: dnedd, dnedk
-   use daskr_initial, only: ddasic, ddasid, ddasik
+   use daskr_initial, only: ddasic
    use daskr_roots, only: drchek
    implicit none
    private
@@ -1121,19 +1120,23 @@ contains
                         rwork, iwork, map)
       call load_statistics(iwork, stats)
 
-      ! The linear solver: the matrix and the pivots of a direct method are kept in
-      ! `rwork` and `iwork` between the calls; the arrays of a Krylov method are only
-      ! work arrays. Not used yet: the Newton iterations still work on `rwork` and
-      ! `iwork`, so the solver is not copied back.
+      ! The linear solver: the matrix and the pivots of a direct method, and the value
+      ! of `cj` at the last setup, are kept in `rwork` and `iwork` between the calls; the
+      ! arrays of a Krylov method are only work arrays.
       if (info(12) == 0) then
          call load_direct_solver(neq, rwork, iwork, map, direct)
+         direct%cj_setup = rwork(rwloc_cjold)
          call run_steps(problem, stats, direct, neq, nrt, t, tout, y, yprime, info, &
                         rtol, atol, idid, rwork, iwork, jroot, map, ierr)
+         call store_direct_solver(neq, direct, rwork, iwork, map)
+         rwork(rwloc_cjold) = direct%cj_setup
       else
          call krylov%init(neq, iwork(iwloc_maxl), iwork(iwloc_kmp), iwork(iwloc_nrmax), &
                           info(15) == 1)
+         krylov%cj_setup = rwork(rwloc_cjold)
          call run_steps(problem, stats, krylov, neq, nrt, t, tout, y, yprime, info, &
                         rtol, atol, idid, rwork, iwork, jroot, map, ierr)
+         rwork(rwloc_cjold) = krylov%cj_setup
       end if
       call store_statistics(stats, iwork)
       if (ierr /= 0) call reject_input(ierr, liw, info, idid, iwork)
@@ -1627,6 +1630,23 @@ contains
       direct%pivots = iwork(lipvt:lipvt + neq - 1)
    end subroutine load_direct_solver
 
+   subroutine store_direct_solver(neq, direct, rwork, iwork, map)
+   !! Copies the iteration matrix and the pivots of the direct solver to `rwork` and
+   !! `iwork`.
+      integer, intent(in) :: neq
+      type(direct_solver), intent(in) :: direct
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+
+      integer :: lenpd, lipvt
+
+      lenpd = size(direct%matrix)
+      lipvt = iwork(iwloc_liwp)
+      rwork(map%lwm:map%lwm + lenpd - 1) = direct%matrix
+      iwork(lipvt:lipvt + neq - 1) = direct%pivots
+   end subroutine store_direct_solver
+
    !--------------------------------------------------------------------------------------
    ! Layout of the work arrays
    !--------------------------------------------------------------------------------------
@@ -1974,8 +1994,8 @@ contains
 
    subroutine call_ddasic(problem, stats, solver, neq, tn, y, yprime, info, h0, tscale, &
                           nwt, idid, rwork, iwork, map, epconi)
-   !! Calls `ddasic` with the nonlinear solver that `info(12)` selects (direct or
-   !! Krylov). The location of the work arrays `yic`, `ypic`, `pwk` also differs.
+   !! Calls `ddasic`. The location of the work arrays `yic`, `ypic`, `pwk` in `rwork`
+   !! depends on the method that `info(12)` selects (direct or Krylov).
       class(dae_problem), intent(inout) :: problem
       type(solver_statistics), intent(inout) :: stats
       class(linear_solver), intent(inout) :: solver
@@ -1997,10 +2017,9 @@ contains
                      problem, stats, solver, h0, tscale, rwork(map%lwt), nwt, idid, &
                      rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
                      rwork(map%le), &
-                     rwork(lyic), rwork(lypic), rwork(lpwk), rwork(map%lwm), iwork, &
-                     rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
-                     rwork(rwloc_rsqrn), epconi, rwork(rwloc_stol), info(15), &
-                     map%icnflg, iwork(iwloc_icns), ddasid)
+                     rwork(lyic), rwork(lypic), rwork(lpwk), iwork, &
+                     rwork(rwloc_round), rwork(rwloc_epli), epconi, rwork(rwloc_stol), &
+                     map%icnflg, iwork(iwloc_icns))
       else
          lyic = map%lwm
          lypic = lyic + neq
@@ -2009,10 +2028,9 @@ contains
                      problem, stats, solver, h0, tscale, rwork(map%lwt), nwt, idid, &
                      rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
                      rwork(map%le), &
-                     rwork(lyic), rwork(lypic), rwork(lpwk), rwork(map%lwm), iwork, &
-                     rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
-                     rwork(rwloc_rsqrn), epconi, rwork(rwloc_stol), info(15), &
-                     map%icnflg, iwork(iwloc_icns), ddasik)
+                     rwork(lyic), rwork(lypic), rwork(lpwk), iwork, &
+                     rwork(rwloc_round), rwork(rwloc_epli), epconi, rwork(rwloc_stol), &
+                     map%icnflg, iwork(iwloc_icns))
       end if
    end subroutine call_ddasic
 
@@ -2203,8 +2221,7 @@ contains
 
    subroutine take_step(problem, stats, solver, neq, tn, y, yprime, h, info, idid, &
                         rwork, iwork, map, hmin)
-   !! Calls the one-step integrator `ddstp` with the nonlinear solver that `info(12)`
-   !! selects (direct or Krylov).
+   !! Calls the one-step integrator `ddstp`.
       class(dae_problem), intent(inout) :: problem
       type(solver_statistics), intent(inout) :: stats
       class(linear_solver), intent(inout) :: solver
@@ -2217,39 +2234,15 @@ contains
       type(workspace_map), intent(in) :: map
       real(dp), intent(in) :: hmin
 
-      if (info(12) == 0) then
-         call ddstp(tn, y, yprime, neq, &
-                    problem, stats, solver, h, rwork(map%lwt), rwork(map%lvt), info(1), &
-                    idid, rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
-                    rwork(map%le), rwork(map%lwm), iwork, &
-                    rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
-                    rwork(rwloc_psi), rwork(rwloc_sigma), &
-                    rwork(rwloc_cj), rwork(rwloc_cjold), rwork(rwloc_hold), &
-                    rwork(rwloc_s), hmin, &
-                    rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
-                    rwork(rwloc_rsqrn), &
-                    rwork(rwloc_epcon), iwork(iwloc_phase), iwork(iwloc_jcalc), &
-                    info(15), iwork(iwloc_k), iwork(iwloc_kold), iwork(iwloc_ns), &
-                    map%nonneg, &
-                    info(12), &
-                    dnedd)
-      else
-         call ddstp(tn, y, yprime, neq, &
-                    problem, stats, solver, h, rwork(map%lwt), rwork(map%lvt), info(1), &
-                    idid, rwork(map%lphi), rwork(map%lsavr), rwork(rwloc_delta), &
-                    rwork(map%le), rwork(map%lwm), iwork, &
-                    rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
-                    rwork(rwloc_psi), rwork(rwloc_sigma), &
-                    rwork(rwloc_cj), rwork(rwloc_cjold), rwork(rwloc_hold), &
-                    rwork(rwloc_s), hmin, &
-                    rwork(rwloc_round), rwork(rwloc_epli), rwork(rwloc_sqrn), &
-                    rwork(rwloc_rsqrn), &
-                    rwork(rwloc_epcon), iwork(iwloc_phase), iwork(iwloc_jcalc), &
-                    info(15), iwork(iwloc_k), iwork(iwloc_kold), iwork(iwloc_ns), &
-                    map%nonneg, &
-                    info(12), &
-                    dnedk)
-      end if
+      call ddstp(tn, y, yprime, neq, problem, stats, solver, h, rwork(map%lwt), &
+                 rwork(map%lvt), info(1), idid, rwork(map%lphi), rwork(map%lsavr), &
+                 rwork(rwloc_delta), rwork(map%le), iwork, &
+                 rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
+                 rwork(rwloc_psi), rwork(rwloc_sigma), rwork(rwloc_cj), &
+                 rwork(rwloc_hold), rwork(rwloc_s), hmin, rwork(rwloc_round), &
+                 rwork(rwloc_epli), rwork(rwloc_epcon), iwork(iwloc_phase), &
+                 iwork(iwloc_jcalc), iwork(iwloc_k), iwork(iwloc_kold), iwork(iwloc_ns), &
+                 map%nonneg)
    end subroutine take_step
 
    !--------------------------------------------------------------------------------------

@@ -11,7 +11,7 @@ module daskr_bdf
    use daskr_linear_solver, only: linear_solver
    use daskr_workspace, only: iwloc_mxord
    use daskr_norms, only: ddwnrm
-   use daskr_nonlinear, only: nls_t
+   use daskr_nonlinear, only: nonlinear_solve
    implicit none
    private
 
@@ -21,9 +21,9 @@ contains
 
    subroutine ddstp( &
       t, y, ydot, neq, problem, stats, solver, h, wt, vt, &
-      jstart, idid, phi, savr, delta, e, rwm, iwm, &
-      alpha, beta, gama, psi, sigma, cj, cjold, hold, s, hmin, uround, &
-      epli, sqrtn, rsqrtn, epscon, iphase, jcalc, jflg, k, kold, ns, nonneg, ntype, nls)
+      jstart, idid, phi, savr, delta, e, iwm, &
+      alpha, beta, gama, psi, sigma, cj, hold, s, hmin, uround, &
+      epli, epscon, iphase, jcalc, k, kold, ns, nonneg)
 
    !! This routine solves a system of differential/algebraic equations of the form:
    !!
@@ -67,10 +67,8 @@ contains
          !! Real work array.
       real(dp), intent(out) :: e(neq)
          !! Error accumulation vector.
-      real(dp), intent(inout) :: rwm(*)
-         !! Real workspace for the linear system solver.
       integer, intent(inout) :: iwm(*)
-         !! Integer workspace for the linear system solver.
+         !! Integer work array of DASKR: the maximum order.
       real(dp), intent(inout) :: alpha(*)
          !! Ratios of `h` to the sums of the last step sizes: `h/psi(i)`.
       real(dp), intent(inout) :: beta(*)
@@ -84,9 +82,6 @@ contains
          !! Coefficients of the error estimates.
       real(dp), intent(inout) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(dp), intent(inout) :: cjold
-         !! Value of `cj` as of the last call to [[dmatd]]. Accounts for changes in `cj`
-         !! needed to decide whether to call [[dmatd]].
       real(dp), intent(inout) :: hold
          !! Step size of the last successful step.
       real(dp), intent(inout) :: s
@@ -98,10 +93,6 @@ contains
       real(dp), intent(in) :: epli ! @note: not the same as 'epslin'!
          !! Convergence test constant for the iterative solution of linear systems. See
          !! [[ddaskr]] for details.
-      real(dp), intent(in) :: sqrtn
-         !! Square root of `neq`.
-      real(dp), intent(in) :: rsqrtn
-         !! Reciprocal of square root of `neq`.
       real(dp), intent(in) :: epscon
          !! Tolerance for convergence of the Newton iteration.
       integer, intent(inout) :: iphase
@@ -109,8 +100,6 @@ contains
          !! at every step; `1` afterwards.
       integer, intent(inout) :: jcalc
          !! Flag indicating whether the Jacobian matrix needs to be updated.
-      integer, intent(in) :: jflg
-         !! Flag indicating whether a `jac` routine is supplied by the user.
       integer, intent(inout) :: k
          !! Order of the method for the current step; on return, for the next step.
       integer, intent(inout) :: kold
@@ -119,10 +108,6 @@ contains
          !! Number of steps taken with the current step size and order.
       integer, intent(in) :: nonneg
          !! Flag indicating whether nonnegativity constraints are imposed on the solution.
-      integer, intent(in) :: ntype
-         !! Type of the nonlinear solver.
-      procedure(nls_t) :: nls
-         !! Nonlinear solver of one step: [[dnedd]] or [[dnedk]].
 
       integer :: i, iernls, j, kdiff, km1, knew, kp1, kp2, ncf, nef, nsp1
       real(dp) :: alpha0, alphas, cjlast, ck, enorm, erk, erkm1, erkm2, erkp1, err, est, &
@@ -203,11 +188,9 @@ contains
          ! Solve the nonlinear system to obtain the solution and its derivative.
          !--------------------------------------------------------------------------------
 
-         call nls(t, y, ydot, neq, &
-                  problem, stats, solver, h, wt, jstart, idid, phi, gama, &
-                  savr, delta, e, rwm, iwm, cj, cjold, cjlast, s, &
-                  uround, epli, sqrtn, rsqrtn, epscon, jcalc, jflg, kp1, &
-                  nonneg, ntype, iernls)
+         call nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, jstart, &
+                              idid, phi, gama, savr, delta, e, cj, cjlast, s, uround, &
+                              epli, epscon, jcalc, kp1, nonneg, iernls)
 
          if (iernls == 0) then
 
