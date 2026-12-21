@@ -1,11 +1,11 @@
 module krylov_solver_m
-!! Procedures for [[test_krylov_solver]]: the type [[krylov_solver]] against [[dslvk]].
+!! Procedures for [[test_krylov_solver]]: the type [[krylov_solver]] against recorded
+!! results.
 
    use daskr_kinds, only: dp, zero
-   use daskr_krylov, only: dslvk, krylov_solver
+   use daskr_krylov, only: krylov_solver
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
-   use daskr_krylov, only: iwloc_kmp, iwloc_maxl, iwloc_miter, iwloc_nrmax
    use daskr_blas_interfaces, only: dscal
    implicit none
    private
@@ -120,13 +120,6 @@ contains
       error stop 1
    end subroutine fail
 
-   pure logical function same_stats(a, b)
-      type(daskr_statistics), intent(in) :: a, b
-      same_stats = a%nre == b%nre .and. a%nje == b%nje .and. a%ncfl == b%ncfl .and. &
-                   a%nli == b%nli .and. a%nps == b%nps .and. a%nni == b%nni .and. &
-                   a%nst == b%nst .and. a%netf == b%netf .and. a%ncfn == b%ncfn
-   end function same_stats
-
    pure subroutine make_inputs(y, ydot, wt, x)
       real(dp), intent(out) :: y(neq), ydot(neq), wt(neq), x(neq)
       integer :: i
@@ -139,67 +132,100 @@ contains
    end subroutine make_inputs
 
    impure subroutine run_case(name, maxl, kmp, nrmax, epslin, a, res_fail_at, &
-                              ps_fail_at, ps_fail_code, expect_ierr)
+                              ps_fail_at, ps_fail_code, expect, xref)
+   !! Solves with the type and compares with the results recorded from the procedure
+   !! `dslvk` of commit 0ff0059, which was tested bit by bit against the original DASKR:
+   !! the solution `xref`, the flags and the counters
+   !! (`expect = [ires, ierr, nli, nps, ncfl, nre]`). The solution is compared bit by bit
+   !! with `DASKR_STRICT=1` (gfortran, debug, reference BLAS, like the recording),
+   !! otherwise to a relative tolerance. The weights `wt` must be restored to within
+   !! roundoff, as the solver scales them and scales them back. If the solver converged,
+   !! the residual of the solution, with the exact Jacobian of the test problem, must be
+   !! less than a thousandth of that of the zero vector (the finite differences of the
+   !! solver limit it to about 1e-4).
       character(len=*), intent(in) :: name
       integer, intent(in) :: maxl, kmp, nrmax
       real(dp), intent(in) :: epslin, a
-      integer, intent(in) :: res_fail_at, ps_fail_at, ps_fail_code, expect_ierr
+      integer, intent(in) :: res_fail_at, ps_fail_at, ps_fail_code, expect(6)
+      real(dp), intent(in) :: xref(neq)
 
-      type(test_problem) :: p1, p2
-      type(daskr_statistics) :: s1, s2
+      type(test_problem) :: p
+      type(daskr_statistics) :: s
       type(krylov_solver) :: ks
       real(dp), parameter :: t = 0.3_dp, cj = 7.0_dp, h = 0.1_dp
-      real(dp) :: y(neq), ydot(neq), wt1(neq), wt2(neq), x1(neq), x2(neq), savr(neq)
-      real(dp) :: wk(neq), sqrtn, rsqrtn
-      real(dp), allocatable :: rwm(:)
-      integer :: iwm(30), ires1, ires2, ierr1, ierr2, ires0, ierr0, i
+      real(dp) :: y(neq), ydot(neq), wt(neq), wt0(neq), x(neq), b(neq), savr(neq)
+      real(dp) :: wk(neq), tol, rnorm, r0
+      integer :: ires, ierr, ires0, ierr0
 
-      call make_inputs(y, ydot, wt1, x1)
-      wt2 = wt1
-      p1%neq = neq
-      p1%a = a
-      p1%res_fail_at = res_fail_at
-      p1%ps_fail_at = ps_fail_at
-      p1%ps_fail_code = ps_fail_code
+      call make_inputs(y, ydot, wt, x)
+      wt0 = wt
+      b = x
+      p%neq = neq
+      p%a = a
+      p%res_fail_at = res_fail_at
+      p%ps_fail_at = ps_fail_at
+      p%ps_fail_code = ps_fail_code
       ires0 = 0
       ierr0 = 0
       wk = zero
-      call p1%residual(t, y, ydot, cj, savr, ires0)
-      p1%nres = 0
-      call p1%psetup(t, y, ydot, wt1, savr, wk, h, cj, ires0, ierr0)
-      p2 = p1
-      x2 = x1
+      call p%residual(t, y, ydot, cj, savr, ires0)
+      p%nres = 0
+      call p%psetup(t, y, ydot, wt, savr, wk, h, cj, ires0, ierr0)
 
-      sqrtn = sqrt(real(neq, dp))
-      rsqrtn = 1.0_dp/sqrtn
-
-      ! Old code.
-      iwm = 0
-      iwm(iwloc_maxl) = maxl
-      iwm(iwloc_kmp) = kmp
-      iwm(iwloc_nrmax) = nrmax
-      iwm(iwloc_miter) = 1
-      allocate (rwm(neq*maxl + neq + 1 + maxl*(maxl + 1) + 2*maxl &
-                    + min(1, maxl - kmp)*neq + 2*neq), source=zero)
-      call dslvk(neq, y, t, ydot, savr, x1, wt1, rwm, iwm, p1, s1, ires1, ierr1, cj, &
-                 epslin, sqrtn, rsqrtn, wk(1))
-
-      ! New code.
       call ks%init(neq, maxl, kmp, nrmax, .true.)
-      call ks%solve(p2, s2, t, y, ydot, savr, x2, wt2, cj, epslin, ires2, ierr2)
+      call ks%solve(p, s, t, y, ydot, savr, x, wt, cj, epslin, ires, ierr)
 
-      if (ierr1 /= expect_ierr) call fail(name, "unexpected ierr of the case")
-      if (ires1 /= ires2) call fail(name, "ires")
-      if (ierr1 /= ierr2) call fail(name, "ierr")
-      do i = 1, neq
-         if (x1(i) /= x2(i)) call fail(name, "x")
-         if (wt1(i) /= wt2(i)) call fail(name, "wt")
-      end do
-      if (.not. same_stats(s1, s2)) call fail(name, "stats")
-      if (p1%nres /= p2%nres .or. p1%nps /= p2%nps) call fail(name, "calls")
+      if (ires /= expect(1)) call fail(name, "ires")
+      if (ierr /= expect(2)) call fail(name, "ierr")
+      if (s%nli /= expect(3)) call fail(name, "nli")
+      if (s%nps /= expect(4)) call fail(name, "nps")
+      if (s%ncfl /= expect(5)) call fail(name, "ncfl")
+      if (s%nre /= expect(6)) call fail(name, "nre")
+      if (p%nres /= expect(6) .or. p%nps /= expect(4)) call fail(name, "calls")
+      if (s%nje /= 0 .or. s%nni /= 0 .or. s%nst /= 0) call fail(name, "other counters")
+      tol = merge(zero, 1.0e-10_dp*maxval(abs(xref)), strict())
+      if (any(abs(x - xref) > tol)) call fail(name, "x")
+      if (any(abs(wt - wt0) > 1.0e-14_dp*wt0)) call fail(name, "wt")
+      if (ires == 0 .and. ierr == 0) then
+         r0 = residual_norm(p, t, y, ydot, savr, cj, wt, b, zero*x)
+         rnorm = residual_norm(p, t, y, ydot, savr, cj, wt, b, x)
+         if (rnorm > 1.0e-3_dp*r0) call fail(name, "residual of the solution")
+      end if
       print '(a,": ok  ires=",i0," ierr=",i0," nli=",i0," nps=",i0," ncfl=",i0)', &
-         name, ires2, ierr2, s2%nli, s2%nps, s2%ncfl
+         name, ires, ierr, s%nli, s%nps, s%ncfl
    end subroutine run_case
+
+   impure logical function strict()
+   !! `DASKR_STRICT=1`: compare bit by bit.
+      character(len=8) :: env
+      integer :: n
+
+      call get_environment_variable('DASKR_STRICT', env, n)
+      strict = n > 0 .and. env(1:1) == '1'
+   end function strict
+
+   impure function residual_norm(p, t, y, ydot, savr, cj, wt, b, x) result(rnorm)
+   !! Weighted norm of `P^-1 (b - J x)`, with the exact Jacobian `J` of the test problem
+   !! and the preconditioner `P` of `psolve` (the weights are scaled as in the solver).
+      type(test_problem), intent(inout) :: p
+      real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), cj, wt(neq), b(neq)
+      real(dp), intent(in) :: x(neq)
+      real(dp) :: rnorm
+
+      real(dp) :: r(neq), w(neq), wk(neq)
+      integer :: i, ierr
+
+      do i = 1, neq
+         r(i) = b(i) - (cj + 2*p%a + 0.2_dp*y(i) + t)*x(i)
+         if (i > 1) r(i) = r(i) + p%a*x(i - 1)
+         if (i < neq) r(i) = r(i) + p%a*x(i + 1)
+      end do
+      w = wt/sqrt(real(neq, dp))
+      wk = zero
+      ierr = 0
+      call p%psolve(t, y, ydot, savr, wk, cj, w, r, 0.0_dp, ierr)
+      rnorm = sqrt(sum((w*r)**2))
+   end function residual_norm
 
    impure subroutine check_setup()
       type(test_problem) :: p1, p2
@@ -270,26 +296,119 @@ contains
 end module krylov_solver_m
 
 program test_krylov_solver
-!! The type [[krylov_solver]] gives the same results as [[dslvk]], bit by bit.
+!! The type [[krylov_solver]] gives the results recorded from `dslvk`, the procedure that
+!! it replaces (see [[run_case]]).
 
    use krylov_solver_m, only: run_case, check_setup, check_precondition
    use daskr_kinds, only: dp
    implicit none
 
-   ! name, maxl, kmp, nrmax, epslin, a, res_fail_at, ps_fail_at, ps_fail_code, ierr
-   call run_case("full, maxl=neq",        9, 9, 2, 1.0e-8_dp, 1.0_dp, 0, 0, 0, 0)
-   call run_case("full, maxl<neq",        5, 5, 2, 1.0e-3_dp, 0.5_dp, 0, 0, 0, 0)
-   call run_case("incomplete, maxl=neq",  9, 3, 2, 1.0e-8_dp, 1.0_dp, 0, 0, 0, 0)
-   call run_case("incomplete, maxl<neq",  5, 2, 2, 1.0e-3_dp, 0.5_dp, 0, 0, 0, 0)
-   call run_case("kmp=1",                 6, 1, 3, 1.0e-4_dp, 0.5_dp, 0, 0, 0, 0)
-   call run_case("restarts",              3, 3, 20, 1.0e-10_dp, 5.0_dp, 0, 0, 0, 0)
-   call run_case("restarts, incomplete",  3, 2, 20, 1.0e-10_dp, 5.0_dp, 0, 0, 0, 0)
-   call run_case("no convergence",        2, 2, 1, 1.0e-12_dp, 20.0_dp, 0, 0, 0, 1)
-   call run_case("no restarts allowed",   2, 2, 0, 1.0e-12_dp, 20.0_dp, 0, 0, 0, 1)
-   call run_case("psolve error > 0",      5, 5, 2, 1.0e-6_dp, 1.0_dp, 0, 3, 1, 1)
-   call run_case("psolve error < 0",      5, 5, 2, 1.0e-6_dp, 1.0_dp, 0, 3, -1, -1)
-   call run_case("psolve error in 1st",   5, 4, 2, 1.0e-6_dp, 1.0_dp, 0, 1, 1, 1)
-   call run_case("residual ires < 0",     5, 5, 2, 1.0e-6_dp, 1.0_dp, 2, 0, 0, 0)
+   ! name, maxl, kmp, nrmax, epslin, a, res_fail_at, ps_fail_at, ps_fail_code,
+   ! [ires, ierr, nli, nps, ncfl, nre], x
+   call run_case("full, maxl=neq", 9, 9, 2, 1.0e-8_dp, 1.0_dp, 0, 0, 0, &
+                 [0, 0, 9, 10, 0, 9], &
+                 [real(dp) :: &
+                  1.24798417021950575e-001_dp, 1.17556462950037637e-004_dp, &
+                  -6.81346350198473311e-002_dp, 7.77621697219643832e-002_dp, &
+                  1.09208017327788176e-001_dp, -4.50423782709797604e-002_dp, &
+                  -3.65201395720160110e-002_dp, 1.14791447686058104e-001_dp, &
+                  7.47053891663231606e-002_dp])
+   call run_case("full, maxl<neq", 5, 5, 2, 1.0e-3_dp, 0.5_dp, 0, 0, 0, &
+                 [0, 0, 5, 6, 0, 5], &
+                 [real(dp) :: &
+                  1.39203425066598219e-001_dp, -3.06278155688280949e-003_dp, &
+                  -8.05176226967041636e-002_dp, 8.44436380371159090e-002_dp, &
+                  1.20042317012494376e-001_dp, -5.44809500527055068e-002_dp, &
+                  -4.47972674510708699e-002_dp, 1.25643544099182769e-001_dp, &
+                  7.73615844559824989e-002_dp])
+   call run_case("incomplete, maxl=neq", 9, 3, 2, 1.0e-8_dp, 1.0_dp, 0, 0, 0, &
+                 [0, 0, 15, 16, 0, 15], &
+                 [real(dp) :: &
+                  1.24798431786386624e-001_dp, 1.17558567553843131e-004_dp, &
+                  -6.81346320112299203e-002_dp, 7.77621681906283668e-002_dp, &
+                  1.09208020019987709e-001_dp, -4.50423560456966951e-002_dp, &
+                  -3.65200814431485138e-002_dp, 1.14791452462708193e-001_dp, &
+                  7.47053771479328915e-002_dp])
+   call run_case("incomplete, maxl<neq", 5, 2, 2, 1.0e-3_dp, 0.5_dp, 0, 0, 0, &
+                 [0, 0, 6, 7, 0, 6], &
+                 [real(dp) :: &
+                  1.39211233989656097e-001_dp, -3.06235765713756087e-003_dp, &
+                  -8.05190084321862620e-002_dp, 8.44445904794087071e-002_dp, &
+                  1.20040894600624892e-001_dp, -5.44905707828617358e-002_dp, &
+                  -4.47982576580220060e-002_dp, 1.25643032408543937e-001_dp, &
+                  7.73855670277265595e-002_dp])
+   call run_case("kmp=1", 6, 1, 3, 1.0e-4_dp, 0.5_dp, 0, 0, 0, &
+                 [0, 0, 10, 11, 0, 10], &
+                 [real(dp) :: &
+                  1.39205605641831820e-001_dp, -3.06215667666533999e-003_dp, &
+                  -8.05108691080204247e-002_dp, 8.44407270378673969e-002_dp, &
+                  1.20042033800115869e-001_dp, -5.44841598894504481e-002_dp, &
+                  -4.47981035270045846e-002_dp, 1.25644058905904910e-001_dp, &
+                  7.73746648438250195e-002_dp])
+   call run_case("restarts", 3, 3, 20, 1.0e-10_dp, 5.0_dp, 0, 0, 0, &
+                 [0, 0, 28, 29, 0, 28], &
+                 [real(dp) :: &
+                  7.08510038694490224e-002_dp, 1.03610320679079181e-002_dp, &
+                  -2.33667588212164816e-002_dp, 5.29740995050463695e-002_dp, &
+                  6.94747506403429194e-002_dp, -1.03076199057744490e-002_dp, &
+                  -5.54414435185679195e-003_dp, 7.44870555106687954e-002_dp, &
+                  5.53026891651794625e-002_dp])
+   call run_case("restarts, incomplete", 3, 2, 20, 1.0e-10_dp, 5.0_dp, 0, 0, 0, &
+                 [0, 0, 28, 29, 0, 28], &
+                 [real(dp) :: &
+                  7.08509576135443048e-002_dp, 1.03610173381245233e-002_dp, &
+                  -2.33667528580244165e-002_dp, 5.29740836764767895e-002_dp, &
+                  6.94747275804913772e-002_dp, -1.03076676215691117e-002_dp, &
+                  -5.54418301160173720e-003_dp, 7.44870558787660980e-002_dp, &
+                  5.53027272425373265e-002_dp])
+   call run_case("no convergence", 2, 2, 1, 1.0e-12_dp, 20.0_dp, 0, 0, 0, &
+                 [0, 1, 4, 5, 1, 4], &
+                 [real(dp) :: &
+                  2.74684981758400136e-002_dp, 6.68224388970214619e-003_dp, &
+                  -4.98152908041383548e-003_dp, 2.23729443699570013e-002_dp, &
+                  2.92777451215836503e-002_dp, -3.63165763935068345e-004_dp, &
+                  1.89338792366788768e-003_dp, 3.34437679444254746e-002_dp, &
+                  2.39066639884588858e-002_dp])
+   call run_case("no restarts allowed", 2, 2, 0, 1.0e-12_dp, 20.0_dp, 0, 0, 0, &
+                 [0, 1, 2, 3, 1, 2], &
+                 [real(dp) :: &
+                  2.70425522481294277e-002_dp, 8.98072959325861889e-004_dp, &
+                  -1.38406836874178669e-002_dp, 1.77215740570570816e-002_dp, &
+                  2.53414049363879096e-002_dp, -8.41025929855849542e-003_dp, &
+                  -6.52207124381250832e-003_dp, 2.68297313071242868e-002_dp, &
+                  1.87409184092744291e-002_dp])
+   call run_case("psolve error > 0", 5, 5, 2, 1.0e-6_dp, 1.0_dp, 0, 3, 1, &
+                 [0, 1, 2, 3, 1, 2], &
+                 [real(dp) :: &
+                  3.27434897054653673e-001_dp, 3.19060351858248381e-001_dp, &
+                  -5.87676295244280555e-001_dp, 1.41574051117120292e-001_dp, &
+                  4.21544928804798325e-001_dp, -4.89653336917227899e-001_dp, &
+                  -1.07397274220851685e-001_dp, 4.75702790148633703e-001_dp, &
+                  -2.74751411392012868e-001_dp])
+   call run_case("psolve error < 0", 5, 5, 2, 1.0e-6_dp, 1.0_dp, 0, 3, -1, &
+                 [0, -1, 2, 3, 1, 2], &
+                 [real(dp) :: &
+                  3.27434897054653673e-001_dp, 3.19060351858248381e-001_dp, &
+                  -5.87676295244280555e-001_dp, 1.41574051117120292e-001_dp, &
+                  4.21544928804798325e-001_dp, -4.89653336917227899e-001_dp, &
+                  -1.07397274220851685e-001_dp, 4.75702790148633703e-001_dp, &
+                  -2.74751411392012868e-001_dp])
+   call run_case("psolve error in 1st", 5, 4, 2, 1.0e-6_dp, 1.0_dp, 0, 1, 1, &
+                 [0, 1, 0, 1, 1, 0], &
+                 [real(dp) :: &
+                  0.00000000000000000e+000_dp, 0.00000000000000000e+000_dp, &
+                  0.00000000000000000e+000_dp, 0.00000000000000000e+000_dp, &
+                  0.00000000000000000e+000_dp, 0.00000000000000000e+000_dp, &
+                  0.00000000000000000e+000_dp, 0.00000000000000000e+000_dp, &
+                  0.00000000000000000e+000_dp])
+   call run_case("residual ires < 0", 5, 5, 2, 1.0e-6_dp, 1.0_dp, 2, 0, 0, &
+                 [-1, 0, 2, 2, 1, 2], &
+                 [real(dp) :: &
+                  3.27434897054653673e-001_dp, 3.19060351858248381e-001_dp, &
+                  -5.87676295244280555e-001_dp, 1.41574051117120292e-001_dp, &
+                  4.21544928804798325e-001_dp, -4.89653336917227899e-001_dp, &
+                  -1.07397274220851685e-001_dp, 4.75702790148633703e-001_dp, &
+                  -2.74751411392012868e-001_dp])
    call check_setup()
    call check_precondition()
    print '(a)', "test_krylov_solver: all passed"

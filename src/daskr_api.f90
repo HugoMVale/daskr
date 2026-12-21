@@ -649,9 +649,7 @@ contains
 
       associate (c => self%state%config, s => self%state)
          c%intermediate_output = intermediate
-         c%intermediate_at_start = intermediate
          c%use_tstop = use_tstop
-         c%tstop_at_start = use_tstop
          c%tstop = tstop
          c%stop_after_ic = ic_only
 

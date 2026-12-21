@@ -117,16 +117,36 @@ module daskr_ilupre
       type(ilu_options) :: opts
       integer :: nnzmx = 0
       integer :: lenplumx = 0
-      integer :: lplu = 0
-      integer :: lju = 0
-      integer :: ljlu = 0
-      integer :: lrownrms = 0
-      integer :: lperm = 0
-      integer :: lqperm = 0
-      real(dp), allocatable :: rwp(:)
-         !! Real storage: matrix, row norms, ILU factors, work.
-      integer, allocatable :: iwp(:)
-         !! Integer storage: indices of the matrix and of the ILU factors, permutations.
+      real(dp), allocatable :: jac(:)
+         !! Nonzeros of the Jacobian in compressed sparse row format, `(nnzmx)`. Its first
+         !! `2*neq` elements are also the saved values of `y` and `ydot` while the
+         !! Jacobian is computed.
+      integer, allocatable :: jac_ja(:)
+         !! Column indices of `jac`, `(nnzmx)`.
+      integer, allocatable :: jac_ia(:)
+         !! Pointers to the rows of `jac`, `(neq + 1)`.
+      real(dp), allocatable :: rownrms(:)
+         !! Row normalization factors, `(neq)` with `row_norm`, else empty.
+      real(dp), allocatable :: plu(:)
+         !! Nonzeros of the ILU factors, `(lenplumx)`. While the Jacobian is computed, the
+         !! values in coordinate format.
+      integer, allocatable :: jlu(:)
+         !! Indices of the ILU factors, `(lenplumx)`. While the Jacobian is computed, the
+         !! column indices in coordinate format; during the reordering, its elements
+         !! `nnzmx + 1 : nnzmx + 2*neq` are the work arrays of [[bfs]].
+      integer, allocatable :: ju(:)
+         !! Pointers to the rows of U in `plu` and `jlu`, `(lenplumx)`. While the Jacobian
+         !! is computed, the row indices in coordinate format.
+      integer, allocatable :: perm(:)
+         !! Permutation of the reordering, `(neq)` with `reorder`, else empty.
+      integer, allocatable :: qperm(:)
+         !! Inverse of `perm`, `(neq)` with `reorder`, else empty.
+      real(dp), allocatable :: rwk1(:)
+         !! Real work array of the factorization, `(neq)`.
+      integer, allocatable :: iwk1(:)
+         !! Integer work array of the factorization, `(2*neq)`.
+      integer, allocatable :: iperm(:)
+         !! Column permutation of [[ilutp]], `(2*neq)` with `ILUTP`, else empty.
       real(dp), allocatable :: yw(:)
       real(dp), allocatable :: ydw(:)
       real(dp), allocatable :: wk(:)
@@ -180,8 +200,8 @@ contains
          !! Tolerance for permutation.
       character(len=8), intent(in) :: premeth
          !! Preconditioner method.
-      integer, intent(inout) :: iperm(2*neq)
-         !! Integer work space.
+      integer, intent(inout) :: iperm(*)
+         !! Integer work space, `(2*neq)`; used only by `ILUTP`.
       integer, intent(out) :: ierr
          !! Error flag of [[ilut]] or [[ilutp]] (0 means success, else failure); see
          !! those procedures for the meaning of the values.
@@ -255,41 +275,6 @@ contains
       call dperm(neq, awk, jwk, iwk, jac, ja, ia, perm, perm, 1)
 
    end subroutine jreord
-
-   pure subroutine ilu_layout( &
-      neq, nnzmx, lenplumx, isrnorm, ljac, lrownrms, lplu, lrwk1, ljaci, ljacj, lju, ljlu)
-   !! Pointers into the real and integer storage that are used while the Jacobian is
-   !! computed.
-      integer, intent(in) :: neq
-      integer, intent(in) :: nnzmx
-      integer, intent(in) :: lenplumx
-      integer, intent(in) :: isrnorm
-      integer, intent(out) :: ljac
-      integer, intent(out) :: lrownrms
-      integer, intent(out) :: lplu
-      integer, intent(out) :: lrwk1
-      integer, intent(out) :: ljaci
-      integer, intent(out) :: ljacj
-      integer, intent(out) :: lju
-      integer, intent(out) :: ljlu
-
-      ! Set up pointers into WP
-      ljac = 1
-      lrownrms = nnzmx + ljac
-      if (isrnorm == 1) then
-         lplu = lrownrms + neq
-      else
-         lplu = lrownrms
-      end if
-      lrwk1 = lplu + lenplumx
-
-      ! Set up pointers into IWP
-      ljaci = 1
-      ljacj = ljaci + neq + 1
-      lju = ljacj + nnzmx
-      ljlu = lju + lenplumx
-
-   end subroutine ilu_layout
 
    pure subroutine ilu_perturb(j, neq, mband, h, cj, rewt, y, ydot, ysave, ydsave)
    !! Saves and perturbs the components `j, j + mband, ...` of `y` and `ydot` (the saved
@@ -380,175 +365,119 @@ contains
 
    end subroutine ilu_collect
 
-   pure subroutine ilu_finish(neq, nnzmx, lenplumx, premeth, lfililut, ireorder, &
-                              isrnorm, normtype, jscalcol, tolilut, permtol, rewt, wk, &
-                              rwp, iwp, ljac, ljacj, ljaci, lrownrms, lplu, lju, ljlu, &
-                              lperm, lqperm, ierr, stop_res, done)
-   !! From the Jacobian in compressed sparse row format (in `rwp` and `iwp`, at the
-   !! pointers `ljac`, `ljacj`, `ljaci`): scaling of the columns and rows, reordering, and
-   !! incomplete LU factorization. `ierr` is
-   !! the flag of the last step; `stop_res` is `.true.` if more storage is needed
-   !! (`ierr = -2, -3`); `done` is `.false.` if the row scaling failed, in which case the
-   !! output pointers `ljlu`, `lperm`, `lqperm` are not complete.
+   pure subroutine ilu_finish(self, rewt, ierr, stop_res)
+   !! From the Jacobian in compressed sparse row format (`jac`, `jac_ja`, `jac_ia`):
+   !! scaling of the columns and rows, reordering, and incomplete LU factorization.
+   !! `ierr` is the flag of the last step; `stop_res` is `.true.` if more storage is
+   !! needed (`ierr = -2, -3`).
       use daskr_sparskit, only: amudia, roscal
 
-      integer, intent(in) :: neq
-      integer, intent(in) :: nnzmx
-      integer, intent(in) :: lenplumx
-      character(len=8), intent(in) :: premeth
-      integer, intent(in) :: lfililut
-      integer, intent(in) :: ireorder
-      integer, intent(in) :: isrnorm
-      integer, intent(in) :: normtype
-      integer, intent(in) :: jscalcol
-      real(dp), intent(in) :: tolilut
-      real(dp), intent(in) :: permtol
+      class(ilu_preconditioner), intent(inout) :: self
       real(dp), intent(in) :: rewt(*)
-      real(dp), intent(inout) :: wk(*)
-      real(dp), intent(inout) :: rwp(*)
-      integer, intent(inout) :: iwp(*)
-      integer, intent(in) :: ljac
-      integer, intent(in) :: ljacj
-      integer, intent(in) :: ljaci
-      integer, intent(in) :: lrownrms
-      integer, intent(in) :: lplu
-      integer, intent(in) :: lju
-      integer, intent(out) :: ljlu
-      integer, intent(out) :: lperm
-      integer, intent(out) :: lqperm
       integer, intent(inout) :: ierr
       logical, intent(out) :: stop_res
-      logical, intent(out) :: done
 
-      integer :: i, liperm, liwk1, llevels, lmask, lrwk1, neqp1
+      character(len=8), parameter :: pmeth(2) = [character(len=8) :: 'ILUT', 'ILUTP']
+      integer :: i, neq, nnzmx
       real(dp) :: sqrtn
 
       stop_res = .false.
-      done = .false.
-      neqp1 = neq + 1
-      lrwk1 = lplu + lenplumx
+      neq = self%neq
+      nnzmx = self%nnzmx
 
-      ! Modify pointers into IWP
-      ljlu = lju + neqp1
-      if (ireorder /= 0) then
-         lperm = ljlu + lenplumx
-         lqperm = lperm + neq
-         liwk1 = lqperm + neq
-         llevels = ljlu + nnzmx          ! assumes that LENPLUFAC >= 2.
-         lmask = llevels + neq
-      else
-         lperm = 0
-         lqperm = 0
-         llevels = 0
-         lmask = 0
-         liwk1 = ljlu + lenplumx
-      end if
+      associate (o => self%opts)
 
-      if (premeth == 'ILUTP') then
-         liperm = liwk1 + 2*neq
-      else
-         liperm = liwk1
-      end if
+         ! Multiply Jacobian columns by inverse of scaling vector REWT.
+         ! In PSOLILU, the WGHT array equals REWT/SQRT(NEQ), so we must be consistent
+         ! here.
+         if (o%scale_columns) then
+            sqrtn = sqrt(real(neq))
+            do i = 1, neq
+               self%wk(i) = sqrtn/rewt(i)
+            end do
+            call amudia(neq, self%jac, self%jac_ja, self%jac_ia, self%wk)
+         end if
 
-      ! Multiply Jacobian columns by inverse of scaling vector REWT.
-      ! In PSOLILU, the WGHT array equals REWT/SQRT(NEQ), so we must be consistent here.
-      if (jscalcol == 1) then
-         sqrtn = sqrt(real(neq))
-         do i = 1, neq
-            wk(i) = sqrtn/rewt(i)
-         end do
-         call amudia(neq, rwp(ljac), iwp(ljacj), iwp(ljaci), wk)
-      end if
+         ! Normalize Jacobian rows, if desired.
+         if (o%row_norm) then
+            call roscal(neq, o%norm_type, self%jac, self%jac_ia, self%rownrms, ierr)
+            if (ierr /= 0) return
+         end if
 
-      ! Normalize Jacobian rows, if desired.
-      if (isrnorm == 1) then
-         call roscal(neq, normtype, rwp(ljac), iwp(ljaci), rwp(lrownrms), ierr)
-         if (ierr /= 0) return
-      end if
+         ! Reorder Jacobian rows and columns, if desired. `plu`, `jlu` and `ju` are work
+         ! arrays here.
+         if (o%reorder) then
+            call jreord(neq, nnzmx, self%jac, self%jac_ja, self%jac_ia, self%plu, &
+                        self%jlu, self%ju, self%perm, self%qperm, &
+                        self%jlu(nnzmx + 1:nnzmx + neq), &
+                        self%jlu(nnzmx + neq + 1:nnzmx + 2*neq))
+         end if
 
-      ! Reorder Jacobian rows and columns, if desired.
-      if (ireorder == 1) then
-         call jreord(neq, nnzmx, &
-                     rwp(ljac), iwp(ljacj), iwp(ljaci), &
-                     rwp(lplu), iwp(ljlu), iwp(lju), &
-                     iwp(lperm), iwp(lqperm), iwp(llevels), iwp(lmask))
-      end if
+         ! Compute ILU decomposition.
+         call jilu(neq, nnzmx, self%jac, self%jac_ja, self%jac_ia, self%ju, self%plu, &
+                   self%jlu, self%rwk1, self%iwk1, self%lenplumx, o%tolilut, o%lfil, &
+                   o%permtol, pmeth(o%method), self%iperm, ierr)
+         stop_res = (ierr == -2) .or. (ierr == -3)
 
-      ! Compute ILU decomposition.
-      call jilu(neq, nnzmx, rwp(ljac), iwp(ljacj), iwp(ljaci), iwp(lju), rwp(lplu), &
-                iwp(ljlu), rwp(lrwk1), iwp(liwk1), lenplumx, tolilut, lfililut, &
-                permtol, premeth, iwp(liperm), ierr)
-      stop_res = (ierr == -2) .or. (ierr == -3)
-      done = .true.
+      end associate
 
    end subroutine ilu_finish
 
-   pure subroutine ilu_apply(neq, ipremeth, ireorder, isrnorm, jscalcol, lplu, lju, &
-                             ljlu, lrownrms, lperm, lqperm, rwp, iwp, b, wk, wght)
+   pure subroutine ilu_apply(self, b, wght)
    !! Solution of the preconditioner system, in place.
       use daskr_sparskit, only: lusol, dvperm
 
-      integer, intent(in) :: neq
-      integer, intent(in) :: ipremeth
-      integer, intent(in) :: ireorder
-      integer, intent(in) :: isrnorm
-      integer, intent(in) :: jscalcol
-      integer, intent(in) :: lplu
-      integer, intent(in) :: lju
-      integer, intent(in) :: ljlu
-      integer, intent(in) :: lrownrms
-      integer, intent(in) :: lperm
-      integer, intent(in) :: lqperm
-      real(dp), intent(inout) :: rwp(*)
-      integer, intent(inout) :: iwp(*)
+      class(ilu_preconditioner), intent(inout) :: self
       real(dp), intent(inout) :: b(*)
-      real(dp), intent(inout) :: wk(*)
       real(dp), intent(in) :: wght(*)
 
-      integer :: i
+      integer :: i, neq
 
-      ! Scale c by multiplying by row-normalization factors, if used.
-      if (isrnorm == 1) then
-         do i = 1, neq
-            b(i) = b(i)*rwp(lrownrms + i - 1)
-         end do
-      end if
+      neq = self%neq
+      associate (o => self%opts)
 
-      ! Solve P*x=b for a preconditioner stored as a sparse matrix in compressed sparse
-      ! row format. If rows and columns of P were reordered (permuted), permute b, then
-      ! use inverse permutation on x.
-      if (ipremeth == 1 .or. ipremeth == 2) then
-         if (ireorder == 1) call dvperm(neq, b, iwp(lperm))
-         call lusol(neq, b, wk, rwp(lplu), iwp(ljlu), iwp(lju))
-         if (ireorder == 1) call dvperm(neq, wk, iwp(lqperm))
-      end if
+         ! Scale c by multiplying by row-normalization factors, if used.
+         if (o%row_norm) then
+            do i = 1, neq
+               b(i) = b(i)*self%rownrms(i)
+            end do
+         end if
 
-      ! Unscale x by dividing by column scaling vector WGHT.
-      if (jscalcol == 1) then
-         b(1:neq) = wk(1:neq)/wght(1:neq)
-      else
-         b(1:neq) = wk(1:neq)
-      end if
+         ! Solve P*x=b for a preconditioner stored as a sparse matrix in compressed
+         ! sparse row format. If rows and columns of P were reordered (permuted),
+         ! permute b, then use inverse permutation on x.
+         if (o%reorder) call dvperm(neq, b, self%perm)
+         call lusol(neq, b, self%wk, self%plu, self%jlu, self%ju)
+         if (o%reorder) call dvperm(neq, self%wk, self%qperm)
+
+         ! Unscale x by dividing by column scaling vector WGHT.
+         if (o%scale_columns) then
+            b(1:neq) = self%wk(1:neq)/wght(1:neq)
+         else
+            b(1:neq) = self%wk(1:neq)
+         end if
+
+      end associate
 
    end subroutine ilu_apply
 
-   pure subroutine ilu_check(neq, o, ierr, lrwp, liwp)
-   !! Checks the options, and computes the lengths of the real and integer storage.
+   pure subroutine ilu_check(neq, o, ierr, nnzmx, lenplumx)
+   !! Checks the options, and computes the lengths of the Jacobian (`nnzmx`) and of the
+   !! factors (`lenplumx`); the other arrays have lengths that are `neq`, `2*neq` or
+   !! `neq + 1` (see the components of [[ilu_preconditioner]]).
       integer, intent(in) :: neq
          !! Problem size.
       type(ilu_options), intent(in) :: o
          !! Options.
       integer, intent(out) :: ierr
          !! `0` success; else the error flag of `init`.
-      integer, intent(out) :: lrwp
-         !! Length of the real storage.
-      integer, intent(out) :: liwp
-         !! Length of the integer storage.
+      integer, intent(out) :: nnzmx
+         !! Maximum number of nonzeros of the Jacobian.
+      integer, intent(out) :: lenplumx
+         !! Maximum number of nonzeros of the factors.
 
-      integer :: nnzmx, lenplumx, ljlu
-
-      lrwp = 0
-      liwp = 0
+      nnzmx = 0
+      lenplumx = 0
       ierr = 0
       if (o%ml <= 0) then
          ierr = 1
@@ -573,18 +502,6 @@ contains
 
       nnzmx = o%lenpfac*neq
       lenplumx = nnzmx + o%lenplufac*neq
-      ! Matrix, row norms (if `row_norm`), factors, work
-      lrwp = nnzmx + lenplumx + neq
-      if (o%row_norm) lrwp = lrwp + neq
-      ! Indices of the matrix and of the factors, permutations and work of the reordering
-      ljlu = 1 + (neq + 1) + nnzmx + max(lenplumx, neq + 1)
-      if (o%reorder) then
-         liwp = ljlu + lenplumx + 2*neq
-      else
-         liwp = ljlu + lenplumx
-      end if
-      liwp = liwp + 2*neq - 1
-      if (o%method == ILU_METHOD_ILUTP) liwp = liwp + 2*neq
    end subroutine ilu_check
 
    pure subroutine ilu_preconditioner_init(self, neq, options, ierr)
@@ -600,7 +517,7 @@ contains
          !! illegal `permtol` (only for `ILUTP`); `40` illegal `neq` (`< 1`). The object
          !! is unusable after an error.
 
-      integer :: lrwp, liwp
+      integer :: nnzmx, lenplumx, nnorm, nperm, niperm
 
       self%neq = 0
       self%factored = .false.
@@ -609,19 +526,39 @@ contains
          return
       end if
 
-      call ilu_check(neq, options, ierr, lrwp, liwp)
+      call ilu_check(neq, options, ierr, nnzmx, lenplumx)
       if (ierr /= 0) return
 
       self%neq = neq
       self%opts = options
       self%nre = 0
-      self%nnzmx = options%lenpfac*neq
-      self%lenplumx = self%nnzmx + options%lenplufac*neq
-      if (allocated(self%rwp)) deallocate (self%rwp, self%iwp, self%yw, self%ydw, self%wk)
-      allocate (self%rwp(lrwp), self%iwp(liwp), self%yw(neq), self%ydw(neq), &
-                self%wk(neq))
-      self%rwp = 0
-      self%iwp = 0
+      self%nnzmx = nnzmx
+      self%lenplumx = lenplumx
+      nnorm = merge(neq, 0, options%row_norm)
+      nperm = merge(neq, 0, options%reorder)
+      niperm = merge(2*neq, 0, options%method == ILU_METHOD_ILUTP)
+      if (allocated(self%jac)) then
+         deallocate (self%jac, self%jac_ja, self%jac_ia, self%rownrms, self%plu, &
+                     self%jlu, self%ju, self%perm, self%qperm, self%rwk1, self%iwk1, &
+                     self%iperm, self%yw, self%ydw, self%wk)
+      end if
+      allocate (self%jac(nnzmx), self%jac_ja(nnzmx), self%jac_ia(neq + 1), &
+                self%rownrms(nnorm), self%plu(lenplumx), self%jlu(lenplumx), &
+                self%ju(lenplumx), self%perm(nperm), self%qperm(nperm), &
+                self%rwk1(neq), self%iwk1(2*neq), self%iperm(niperm), self%yw(neq), &
+                self%ydw(neq), self%wk(neq))
+      self%jac = 0
+      self%jac_ja = 0
+      self%jac_ia = 0
+      self%rownrms = 0
+      self%plu = 0
+      self%jlu = 0
+      self%ju = 0
+      self%perm = 0
+      self%qperm = 0
+      self%rwk1 = 0
+      self%iwk1 = 0
+      self%iperm = 0
 
    end subroutine ilu_preconditioner_init
 
@@ -656,10 +593,8 @@ contains
       integer, intent(out) :: ierr
          !! `0` success; see [[ilu_preconditioner]] for the other values.
 
-      character(len=8), parameter :: PMETH(2) = [character(len=8) :: 'ILUT', 'ILUTP']
       integer :: j, mband, mba, nnz, nre, ierr_res
-      integer :: ljac, ljaci, ljacj, lrwk1, lplu, lju, ljlu, lrownrms, lperm, lqperm
-      logical :: overflow, stop_res, done
+      logical :: overflow, stop_res
 
       ierr = 0
       self%factored = .false.
@@ -671,8 +606,6 @@ contains
       associate (o => self%opts)
          mband = o%ml + o%mu + 1
          mba = min(mband, neq)
-         call ilu_layout(neq, self%nnzmx, self%lenplumx, merge(1, 0, o%row_norm), ljac, &
-                         lrownrms, lplu, lrwk1, ljaci, ljacj, lju, ljlu)
 
          ! Calculate Jacobian matrix.
          self%yw = y
@@ -681,7 +614,7 @@ contains
          nre = 0
          do j = 1, mba
             call ilu_perturb(j, neq, mband, h, cj, rwt, self%yw, self%ydw, &
-                             self%rwp(ljac), self%rwp(ljac + neq))
+                             self%jac, self%jac(neq + 1:))
             ierr_res = 0
             call res(neq, t, self%yw, self%ydw, cj, self%wk, ierr_res, data)
             if (ierr_res /= 0) then
@@ -690,9 +623,8 @@ contains
             end if
             nre = nre + 1
             call ilu_collect(j, neq, o%ml, o%mu, h, rwt, self%wk, savr, self%yw, &
-                             self%ydw, self%rwp(ljac), self%rwp(ljac + neq), &
-                             self%nnzmx, self%rwp(lplu), self%iwp(ljlu), self%iwp(lju), &
-                             nnz, overflow)
+                             self%ydw, self%jac, self%jac(neq + 1:), self%nnzmx, &
+                             self%plu, self%jlu, self%ju, nnz, overflow)
             if (overflow) then
                ierr = -1
                return
@@ -701,26 +633,14 @@ contains
          nnz = nnz - 1
 
          ! Convert Jacobian from coordinate to compressed sparse row format.
-         call coocsr(neq, nnz, self%rwp(lplu), self%iwp(lju), self%iwp(ljlu), &
-                     self%rwp(ljac), self%iwp(ljacj), self%iwp(ljaci))
+         call coocsr(neq, nnz, self%plu, self%ju, self%jlu, self%jac, self%jac_ja, &
+                     self%jac_ia)
          self%nre = self%nre + nre
 
          ! Scale, reorder and factorize.
-         call ilu_finish(neq, self%nnzmx, self%lenplumx, pmeth(o%method), o%lfil, &
-                         merge(1, 0, o%reorder), merge(1, 0, o%row_norm), o%norm_type, &
-                         merge(1, 0, o%scale_columns), o%tolilut, o%permtol, rwt, &
-                         self%wk, self%rwp, self%iwp, ljac, ljacj, ljaci, lrownrms, &
-                         lplu, lju, ljlu, lperm, lqperm, ierr, stop_res, done)
+         call ilu_finish(self, rwt, ierr, stop_res)
       end associate
 
-      if (done) then
-         self%lplu = lplu
-         self%lju = lju
-         self%ljlu = ljlu
-         self%lrownrms = lrownrms
-         self%lperm = lperm
-         self%lqperm = lqperm
-      end if
       if (.not. stop_res .and. ierr < 0) ierr = -ierr
       self%factored = ierr == 0
 
@@ -744,11 +664,7 @@ contains
          return
       end if
       ierr = 0
-      call ilu_apply(self%neq, self%opts%method, merge(1, 0, self%opts%reorder), &
-                     merge(1, 0, self%opts%row_norm), &
-                     merge(1, 0, self%opts%scale_columns), self%lplu, self%lju, &
-                     self%ljlu, self%lrownrms, self%lperm, self%lqperm, self%rwp, &
-                     self%iwp, b, self%wk, rwt)
+      call ilu_apply(self, b, rwt)
 
    end subroutine ilu_preconditioner_solve
 

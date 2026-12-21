@@ -10,15 +10,7 @@ module daskr_krylov
    private
 
    public :: krylov_solver
-   public :: dslvk, dspigm, datv, dorth, dheqr, dhels
-
-   ! Positions in `iwm` of the procedure `dslvk`, which keeps the layout of the integer
-   ! work array of DASKR. They and the procedure serve only as references of the tests,
-   ! and go in task 6.1.
-   integer, parameter, public :: iwloc_miter = 23
-   integer, parameter, public :: iwloc_maxl = 24
-   integer, parameter, public :: iwloc_kmp = 25
-   integer, parameter, public :: iwloc_nrmax = 26
+   public :: dspigm, datv, dorth, dheqr, dhels
 
    type, extends(linear_solver) :: krylov_solver
       !! Preconditioned GMRES with restarts, as linear solver of the Newton iterations.
@@ -36,9 +28,7 @@ module daskr_krylov
       real(dp) :: rsqrtn = zero
          !! Reciprocal of the square root of `neq`.
       real(dp), allocatable :: v(:, :)
-         !! Orthonormal basis of the Krylov subspace, `(neq, maxl + 1)`. In [[dslvk]],
-         !! the last column is `rwm(lr)`, which overlaps `r`; this is harmless there,
-         !! because `r` is only work space after the first column is formed.
+         !! Orthonormal basis of the Krylov subspace, `(neq, maxl + 1)`.
       real(dp), allocatable :: r(:)
          !! Right-hand side of the system being solved by GMRES, `(neq + 1)`.
       real(dp), allocatable :: hes(:, :)
@@ -47,9 +37,7 @@ module daskr_krylov
          !! Givens rotations, `(2*maxl)`.
       real(dp), allocatable :: wk(:)
          !! Work array, `(neq)`: the incomplete orthogonalization, and the temporary
-         !! vector of [[datv]] and the preconditioner. In [[dslvk]] it is `rwm(lwk)`,
-         !! of length `min(1, maxl - kmp)*neq`, which overlaps `dl` if `kmp == maxl`;
-         !! this is harmless there, because `dl` is not used while `wk` is.
+         !! vector of [[datv]] and the preconditioner.
       real(dp), allocatable :: dl(:)
          !! Residual of the restarts, `(neq)`.
       real(dp), allocatable :: z(:)
@@ -138,8 +126,8 @@ contains
 
    impure subroutine krylov_solver_solve(self, problem, stats, t, y, ydot, savr, x, wt, &
                                          cj, epslin, ires, ierr)
-   !! Solve the linear system of a Newton iteration with GMRES and restarts, as
-   !! [[dslvk]]. The weights `wt` are scaled by `1/sqrt(neq)` during the call, which
+   !! Solve the linear system of a Newton iteration with GMRES and restarts.
+   !! The weights `wt` are scaled by `1/sqrt(neq)` during the call, which
    !! changes their last bits.
       class(krylov_solver), intent(inout) :: self
          !! The solver.
@@ -249,119 +237,6 @@ contains
       call dscal(self%neq, self%sqrtn, wt, 1)
 
    end subroutine krylov_solver_precondition
-
-   impure subroutine dslvk(neq, y, t, ydot, savr, x, ewt, rwm, iwm, problem, stats, &
-                           ires, iersl, cj, epslin, sqrtn, rsqrtn, rhok)
-   !! This routine uses a restart algorithm and interfaces to [[dspigm]] for the solution
-   !! of the linear system arising from a Newton iteration.
-
-
-      integer, intent(in) :: neq
-         !! Problem size.
-      real(dp), intent(in) :: y(neq)
-         !! Current dependent variables.
-      real(dp), intent(in) :: t
-         !! Current independent variable.
-      real(dp), intent(in) :: ydot(neq)
-         !! Current derivatives of dependent variables.
-      real(dp), intent(in) :: savr(neq)
-         !! Current residual evaluated at `(t, y, ydot)`.
-      real(dp), intent(inout) :: x(neq)
-         !! On entry, the right-hand side vector of the linear system to be solved,
-         !! and, on exit, the solution vector.
-      real(dp), intent(inout) :: ewt(neq)
-         !! Nonzero elements of the diagonal scaling matrix.
-      real(dp), intent(inout) :: rwm(*)
-         !! Real work space containing data for the algorithm (Krylov basis vectors,
-         !! Hessenberg matrix, etc.).
-      integer, intent(inout) :: iwm(*)
-         !! Integer work space containing data for the algorithm.
-      class(dae_problem), intent(inout) :: problem
-         !! The problem: residual and preconditioner routines.
-      type(daskr_statistics), intent(inout) :: stats
-         !! Counters; `nli`, `nps`, `ncfl` and `nre` are updated.
-      integer, intent(out) :: ires
-         !! Error flag from `res`.
-      integer, intent(out) :: iersl
-         !! Error flag.
-         !!  `0`: no trouble occurred (or user `res` routine returned `ires < 0`).
-         !!  `1`: iterative method failed to converge ([[dspigm]] returned `iflag > 0`).
-         !! `-1`: nonrecoverable error in the iterative solver, and an error exit will
-         !! occur.
-      real(dp), intent(in) :: cj
-         !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: epslin
-         !! Tolerance for linear system solver.
-      real(dp), intent(in) :: sqrtn
-         !! Square root of `neq`.
-      real(dp), intent(in) :: rsqrtn
-         !! Reciprocal of square root of `neq`.
-      real(dp), intent(out) :: rhok
-         !! Weighted norm of the final preconditioned residual.
-
-      integer, parameter :: irst = 1
-      integer :: i, iflag, kmp, ldl, lhes, lgmr, lq, lr, lv, lwk, lz, maxl, maxlp1, &
-                 miter, npsol, nres, nrmax, nrsts
-
-      maxl = iwm(iwloc_maxl)
-      kmp = iwm(iwloc_kmp)
-      nrmax = iwm(iwloc_nrmax)
-      miter = iwm(iwloc_miter)
-      iersl = 0
-      ires = 0
-
-      ! Use a restarting strategy to solve the linear system P*X = -F. Parse the work
-      ! vector, and perform initializations. Note that zero is the initial guess for X.
-      maxlp1 = maxl + 1
-      lv = 1
-      lr = lv + neq*maxl
-      lhes = lr + neq + 1
-      lq = lhes + maxl*maxlp1
-      lwk = lq + 2*maxl
-      ldl = lwk + min(1, maxl - kmp)*neq
-      lz = ldl + neq
-      call dscal(neq, rsqrtn, ewt, 1)
-      call dcopy(neq, x, 1, rwm(lr), 1)
-      x = zero
-
-      ! Top of loop for the restart algorithm. Initial pass approximates X and sets up a
-      ! transformed system to perform subsequent restarts to update X. NRSTS is
-      ! initialized to -1, because restarting does not occur until after the first pass.
-      ! Update NRSTS; conditionally copy DL to R; call the DSPIGM algorithm to solve A*Z =
-      ! R; updated counters; update X with the residual solution.
-      ! Note: if convergence is not achieved after NRMAX restarts, then the linear solver
-      ! is considered to have failed.
-      iflag = 1
-      nrsts = -1
-      do while ((iflag == 1) .and. (nrsts < nrmax) .and. (ires == 0))
-         nrsts = nrsts + 1
-         if (nrsts > 0) call dcopy(neq, rwm(ldl), 1, rwm(lr), 1)
-         call dspigm(neq, t, y, ydot, savr, rwm(lr), ewt, maxl, &
-                     kmp, epslin, cj, problem, ires, nres, npsol, rwm(lz), rwm(lv), &
-                     rwm(lhes), rwm(lq), lgmr, rwm(lwk), &
-                     rwm(ldl), rhok, iflag, irst, nrsts)
-         stats%nli = stats%nli + lgmr
-         stats%nps = stats%nps + npsol
-         stats%nre = stats%nre + nres
-         do i = 1, neq
-            x(i) = x(i) + rwm(lz + i - 1)
-         end do
-      end do
-
-      ! The restart scheme is finished. Test IRES and IFLAG to see if convergence was not
-      ! achieved, and set flags accordingly.
-      if (ires < 0) then
-         stats%ncfl = stats%ncfl + 1
-      elseif (iflag /= 0) then
-         stats%ncfl = stats%ncfl + 1
-         if (iflag > 0) iersl = 1
-         if (iflag < 0) iersl = -1
-      end if
-
-      ! Rescale EWT, and return.
-      call dscal(neq, sqrtn, ewt, 1)
-
-   end subroutine dslvk
 
    impure subroutine dspigm(neq, t, y, ydot, savr, r, wght, maxl, kmp, epslin, cj, &
                             problem, ires, nres, npsol, z, v, hes, q, lgmr, wk, dl, &

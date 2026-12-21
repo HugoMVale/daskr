@@ -36,16 +36,8 @@ module daskr_state
          !! for too much accuracy only if it is `1`.
       logical :: intermediate_output = .false.
          !! Return after each step (`info(3) /= 0`).
-      logical :: intermediate_at_start = .false.
-         !! As `intermediate_output`, but tested at the start of a continuation call
-         !! (`info(3) == 1`). In DASKR the two tests differ if `info(3)` has an illegal
-         !! value in a continuation call, which is not checked; the original and this
-         !! code do the same.
       logical :: use_tstop = .false.
          !! The integration must not pass `tstop` (`info(4) /= 0`).
-      logical :: tstop_at_start = .false.
-         !! As `use_tstop`, but tested at the start of a continuation call
-         !! (`info(4) == 1`); see `intermediate_at_start`.
       real(dp) :: tstop = zero
          !! Value of the independent variable that the integration must not pass
          !! (`rwork(1)`).
@@ -886,7 +878,7 @@ contains
       ierr = 0
       done = .false.
 
-      if (state%config%tstop_at_start) then
+      if (state%config%use_tstop) then
          tstop = state%config%tstop
          if ((tn - tstop)*h > zero) then
             ierr = illegal_tstop_behind_t
@@ -898,7 +890,7 @@ contains
          end if
       end if
 
-      if (.not. state%config%intermediate_at_start) then
+      if (.not. state%config%intermediate_output) then
          ! Interval-output mode.
          if ((tn - tout)*h >= zero) then
             call interpolate_output(state, tout, idid_tout_reached, tn, y, ydot, t, idid)
@@ -913,7 +905,7 @@ contains
          end if
          done = .true.
       end if
-      if (done .or. .not. state%config%tstop_at_start) return
+      if (done .or. .not. state%config%use_tstop) return
 
       ! Check whether we are within roundoff of `tstop`.
       if (abs(tn - tstop) > 100.0_dp*state%uround*(abs(tn) + abs(h))) then

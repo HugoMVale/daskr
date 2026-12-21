@@ -138,18 +138,20 @@ contains
 end module direct_solver_problem
 
 program test_direct_solver
-!! The type `direct_solver` against `dmatd` and `dslvd`: the results must be identical
-!! bit by bit.
+!! The type `direct_solver` against independent computations in this file: the iteration
+!! matrix from the Jacobian routine of the problem, or from finite differences taken one
+!! column at a time (the type groups the columns of a banded matrix), factorized and
+!! solved with the LINPACK routines called directly. The results must be identical bit by
+!! bit. As the components of the type are private, only its behavior is tested: the
+!! flags, the counters, the arguments that must be restored, and the solutions of `solve`
+!! and `precondition`.
 
    use daskr_kinds, only: dp, zero
    use direct_solver_problem, only: test_problem, normal, singular, failing
    use daskr_stats, only: daskr_statistics
-   use daskr_linear_solver, only: iwloc_liwp, iwloc_ml, iwloc_mtype, iwloc_mu, iwloc_npd
-   use daskr_linear_solver, only: direct_solver, dmatd, dslvd
+   use daskr_linear_solver, only: direct_solver
+   use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
    implicit none
-
-   integer, parameter :: liwp = 41
-
 
    integer :: ncases = 0
 
@@ -183,26 +185,95 @@ contains
       end do
    end subroutine run_all
 
+   impure subroutine reference_matrix(p, neq, banded, user_jac, ml, mu, t, y, ydot, &
+                                      delta, wt, cj, h, uround, a, piv, ierr)
+   !! Independent iteration matrix, LU factors and pivots, in the storage of LINPACK.
+   !! `p` is a copy of the problem that is not counted.
+      type(test_problem), intent(inout) :: p
+      integer, intent(in) :: neq, ml, mu
+      logical, intent(in) :: banded, user_jac
+      real(dp), intent(in) :: t, y(neq), ydot(neq), delta(neq), wt(neq), cj, h, uround
+      real(dp), allocatable, intent(out) :: a(:)
+      integer, intent(out) :: piv(neq), ierr
+
+      real(dp) :: dm(neq, neq), yp(neq), ydp(neq), wk(neq), del
+      integer :: i, j, meband, ires
+
+      meband = 2*ml + mu + 1
+      ires = 0
+      if (banded) then
+         allocate (a(meband*neq), source=zero)
+      else
+         allocate (a(neq**2), source=zero)
+      end if
+
+      if (user_jac) then
+         call p%jacobian(t, y, ydot, cj, size(a), a, ires)
+      else
+         ! Finite differences, one column at a time.
+         do j = 1, neq
+            del = max(sqrt(uround)*max(abs(y(j)), abs(h*ydot(j))), 1/wt(j))
+            del = sign(del, h*ydot(j))
+            del = (y(j) + del) - y(j)
+            yp = y
+            ydp = ydot
+            yp(j) = yp(j) + del
+            ydp(j) = ydp(j) + cj*del
+            call p%residual(t, yp, ydp, cj, wk, ires)
+            dm(:, j) = (wk - delta)*(1/del)
+         end do
+         if (banded) then
+            do j = 1, neq
+               do i = max(1, j - mu), min(neq, j + ml)
+                  a((j - 1)*meband + ml + mu + 1 + i - j) = dm(i, j)
+               end do
+            end do
+         else
+            a = reshape(dm, [neq**2])
+         end if
+      end if
+
+      if (banded) then
+         call dgbfa(a, meband, neq, ml, mu, piv, ierr)
+      else
+         call dgefa(a, neq, neq, piv, ierr)
+      end if
+   end subroutine reference_matrix
+
+   pure subroutine reference_solve(a, piv, neq, banded, ml, mu, b)
+      real(dp), intent(in) :: a(:)
+      integer, intent(in) :: piv(:), neq, ml, mu
+      logical, intent(in) :: banded
+      real(dp), intent(inout) :: b(neq)
+
+      if (banded) then
+         call dgbsl(a, 2*ml + mu + 1, neq, ml, mu, piv, b, 0)
+      else
+         call dgesl(a, neq, neq, piv, b, 0)
+      end if
+   end subroutine reference_solve
+
    impure subroutine run_stale(neq, banded, ml, mu)
    !! Two setups with a user Jacobian that writes only its nonzero entries, on a matrix
-   !! that is not zero (garbage before the first, the factors of the first before the
-   !! second), against `dmatd`, which zeroes it: the matrices must be equal. The coupling
-   !! is banded (`ml`, `mu`), also if the storage is dense, so that there are zero entries
-   !! in the Jacobian, and fill-in in the factors.
+   !! that is not zero (the factors of the first before the second), against a new
+   !! solver with one setup at the same point: the solutions must be identical, which
+   !! they are only if the setup zeroes the matrix. The coupling is banded (`ml`, `mu`),
+   !! also if the storage is dense, so that there are zero entries in the Jacobian, and
+   !! fill-in in the factors. The matrix of the second point is also compared with the
+   !! independent matrix.
       integer, intent(in) :: neq, ml, mu
       logical, intent(in) :: banded
 
-      type(test_problem) :: p1, p2
-      type(direct_solver) :: ds
-      type(daskr_statistics) :: st1, st2
-      real(dp), allocatable :: rwm(:), y(:), yd(:), d(:), wt(:), e(:)
-      integer, allocatable :: iwm(:)
+      type(test_problem) :: p1, p2, p3
+      type(direct_solver) :: ds, fresh
+      type(daskr_statistics) :: st
+      real(dp), allocatable :: a(:), y(:), yd(:), d(:), wt(:), e(:), b1(:), b2(:), b3(:)
+      real(dp), allocatable :: s(:)
+      integer, allocatable :: piv(:)
       real(dp) :: cj, uround
-      integer :: i, k, lenpd, mtype, ires1, ires2, ierr1, ierr2
+      integer :: i, k, ires, ierr, ierr_ref
       character(len=80) :: name
 
-      mtype = merge(4, 1, banded)
-      lenpd = merge((2*ml + mu + 1)*neq, neq**2, banded)
       write (name, '(a,l1,a,i0,a,i0)') 'stale matrix: banded=', banded, ' ml=', ml, &
          ' mu=', mu
 
@@ -212,38 +283,45 @@ contains
       p1%packed = banded
       p1%ldab = merge(2*ml + mu + 1, neq, banded)
       p2 = p1
+      p3 = p1
 
       call ds%init(neq, banded, .true., ml, mu)
-      allocate (rwm(lenpd), iwm(liwp + neq))
-      iwm = 0
-      iwm(iwloc_mtype) = mtype
-      iwm(iwloc_ml) = merge(ml, 0, banded)
-      iwm(iwloc_mu) = merge(mu, 0, banded)
-      iwm(iwloc_npd) = lenpd
-      iwm(iwloc_liwp) = liwp
-      allocate (y(neq), yd(neq), d(neq), wt(neq), e(neq))
+      call fresh%init(neq, banded, .true., ml, mu)
+      allocate (y(neq), yd(neq), d(neq), wt(neq), e(neq), b1(neq), b2(neq), b3(neq), &
+                s(neq), piv(neq))
       uround = epsilon(1.0_dp)
+      s = zero
 
-      ds%matrix = 1.0e3_dp
-      rwm = 1.0e3_dp
       do k = 1, 2
          do i = 1, neq
             y(i) = 1.0_dp + 0.3_dp*real(i, dp) - 0.05_dp*real(i*i, dp) + 0.1_dp*k
             yd(i) = 0.2_dp*real(i, dp) - 0.7_dp
             wt(i) = 1/(1.0e-4_dp*abs(y(i)) + 1.0e-6_dp)
+            b1(i) = sin(real(i, dp))
          end do
+         b2 = b1
+         b3 = b1
          d = zero
          e = zero
          cj = 0.7_dp*k
-         ires1 = 0
-         ires2 = 0
-         call dmatd(neq, 0.1_dp, y, yd, d, cj, 0.0123_dp, ierr1, wt, e, rwm, iwm, p1, &
-                    st1, ires1, uround)
-         call ds%setup(p2, st2, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, ires2, &
-                       ierr2)
-         call check(ierr1 == ierr2 .and. ires1 == ires2, name, 'setup flags')
-         call check(all(rwm(1:lenpd) == ds%matrix), name, 'matrix')
-         call check(all(iwm(liwp:liwp + neq - 1) == ds%pivots), name, 'pivots')
+         ires = 0
+         call ds%setup(p2, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, ires, ierr)
+         call check(ierr == 0 .and. ires == 0, name, 'setup flags')
+         call ds%solve(p2, st, 0.1_dp, y, yd, s, b1, wt, cj, 0.05_dp, ires, ierr)
+         call check(ierr == 0, name, 'solve')
+
+         ! A new solver, one setup.
+         call fresh%setup(p3, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, ires, &
+                          ierr)
+         call fresh%solve(p3, st, 0.1_dp, y, yd, s, b2, wt, cj, 0.05_dp, ires, ierr)
+         call check(all(b1 == b2), name, 'matrix zeroed by setup')
+
+         ! Independent computation.
+         call reference_matrix(p3, neq, banded, .true., ml, mu, 0.1_dp, y, yd, d, wt, &
+                               cj, 0.0123_dp, uround, a, piv, ierr_ref)
+         call check(ierr_ref == 0, name, 'reference factorization')
+         call reference_solve(a, piv, neq, banded, ml, mu, b3)
+         call check(all(b1 == b3), name, 'solution')
       end do
 
       ncases = ncases + 1
@@ -254,115 +332,97 @@ contains
       integer, intent(in) :: neq, ml, mu, mode
       logical, intent(in) :: banded, user_jac
 
-      type(test_problem) :: p1, p2
+      type(test_problem) :: p, pref
       type(direct_solver) :: ds
-      type(daskr_statistics) :: st1, st2
-      real(dp), allocatable :: rwm(:), y1(:), y2(:), yd1(:), yd2(:), d1(:), d2(:)
-      real(dp), allocatable :: wt1(:), wt2(:), e1(:), e2(:), b1(:), b2(:), s(:)
-      integer, allocatable :: iwm(:)
+      type(daskr_statistics) :: st
+      real(dp), allocatable :: a(:), y(:), yd(:), d(:), wt(:), e(:), b(:), bref(:), s(:)
+      real(dp), allocatable :: y0(:), yd0(:), d0(:), wt0(:)
+      integer, allocatable :: piv(:)
       real(dp) :: cj, h, uround
-      integer :: i, lenpd, msave, mtype, ires1, ires2, ierr1, ierr2, ierr3, ierr4
+      integer :: i, ires, ierr, ierr_ref, nre_expected
+      logical :: fd_failure
       character(len=80) :: name
 
-      ! Expected mtype as in the driver.
-      if (.not. banded) then
-         mtype = merge(1, 2, user_jac)
-         lenpd = neq**2
-         msave = 0
-      else
-         mtype = merge(4, 5, user_jac)
-         lenpd = (2*ml + mu + 1)*neq
-         msave = neq/(ml + mu + 1) + 1
-      end if
-      write (name, '(a,i0,a,l1,a,i0,a,i0,a,i0,a,i0)') 'neq=', neq, ' banded=', banded, &
-         ' ml=', ml, ' mu=', mu, ' mtype=', mtype, ' mode=', mode
+      write (name, '(a,i0,a,l1,a,i0,a,i0,a,l1,a,i0)') 'neq=', neq, ' banded=', banded, &
+         ' ml=', ml, ' mu=', mu, ' user_jac=', user_jac, ' mode=', mode
 
-      call setup_problem(p1, neq, banded, ml, mu, mode)
-      call setup_problem(p2, neq, banded, ml, mu, mode)
+      call setup_problem(p, neq, banded, ml, mu, mode)
+      pref = p
+      pref%mode = merge(normal, mode, mode == failing)
 
-      ! The new type.
       call ds%init(neq, banded, user_jac, ml, mu)
-      call check(ds%mtype == mtype, name, 'mtype')
       call check(.not. ds%iterative .and. ds%has_setup, name, 'flags')
-      call check(size(ds%matrix) == lenpd, name, 'lenpd')
-      call check(size(ds%pivots) == neq, name, 'pivots')
-      if (mtype == 5) then
-         call check(size(ds%y_save) == msave .and. size(ds%ydot_save) == msave, name, &
-                    'msave')
-      end if
-
-      ! Legacy workspace, as the driver sets it up.
-      allocate (rwm(lenpd + 2*msave), iwm(liwp + neq))
-      rwm = zero
-      iwm = 0
-      iwm(iwloc_mtype) = mtype
-      iwm(iwloc_ml) = ml
-      iwm(iwloc_mu) = mu
-      iwm(iwloc_npd) = lenpd
-      iwm(iwloc_liwp) = liwp
-      if (.not. banded) then
-         iwm(iwloc_ml) = 0
-         iwm(iwloc_mu) = 0
-      end if
 
       ! Inputs.
-      allocate (y1(neq), yd1(neq), d1(neq), wt1(neq), e1(neq), b1(neq), s(neq))
+      allocate (y(neq), yd(neq), d(neq), wt(neq), e(neq), b(neq), s(neq), piv(neq))
       do i = 1, neq
-         y1(i) = 1.0_dp + 0.3_dp*real(i, dp) - 0.05_dp*real(i*i, dp)
-         yd1(i) = 0.2_dp*real(i, dp) - 0.7_dp
-         wt1(i) = 1/(1.0e-4_dp*abs(y1(i)) + 1.0e-6_dp)
-         e1(i) = 0.01_dp*real(i, dp)
-         b1(i) = sin(real(i, dp))
+         y(i) = 1.0_dp + 0.3_dp*real(i, dp) - 0.05_dp*real(i*i, dp)
+         yd(i) = 0.2_dp*real(i, dp) - 0.7_dp
+         wt(i) = 1/(1.0e-4_dp*abs(y(i)) + 1.0e-6_dp)
+         e(i) = 0.01_dp*real(i, dp)
+         b(i) = sin(real(i, dp))
          s(i) = cos(real(i, dp))
       end do
       cj = 0.7_dp
       h = 0.0123_dp
       uround = epsilon(1.0_dp)
-      y2 = y1
-      yd2 = yd1
-      wt2 = wt1
-      e2 = e1
-      b2 = b1
-      d1 = zero
-      ires1 = 0
-      if (mode /= singular) call p1%residual(0.0_dp, y1, yd1, cj, d1, ires1)
-      p1%ncalls = 0
-      d2 = d1
+      d = zero
+      ires = 0
+      if (mode /= singular) call p%residual(0.0_dp, y, yd, cj, d, ires)
+      p%ncalls = 0
+      pref%ncalls = 0
+      y0 = y
+      yd0 = yd
+      d0 = d
+      wt0 = wt
+
+      ! The independent matrix and solution (before the setup, which changes `e`).
+      call reference_matrix(pref, neq, banded, user_jac, ml, mu, 0.1_dp, y, yd, d, wt, &
+                            cj, h, uround, a, piv, ierr_ref)
+      bref = b
+      if (ierr_ref == 0) call reference_solve(a, piv, neq, banded, ml, mu, bref)
 
       ! Setup.
-      ires1 = 5
-      ires2 = 5
-      call dmatd(neq, 0.1_dp, y1, yd1, d1, cj, h, ierr1, wt1, e1, rwm, iwm, p1, st1, &
-                 ires1, uround)
-      st1%nje = st1%nje + 1
-      call ds%setup(p2, st2, 0.1_dp, y2, yd2, d2, wt2, e2, cj, h, uround, ires2, ierr2)
+      ires = 5
+      call ds%setup(p, st, 0.1_dp, y, yd, d, wt, e, cj, h, uround, ires, ierr)
 
-      call check(ierr1 == ierr2, name, 'setup ierr')
-      call check(ires1 == ires2, name, 'setup ires')
-      call check(st1%nre == st2%nre .and. st1%nje == st2%nje, name, 'stats')
-      call check(all(y1 == y2) .and. all(yd1 == yd2), name, 'y, ydot')
-      call check(all(d1 == d2) .and. all(wt1 == wt2) .and. all(e1 == e2), name, 'work')
-      call check(all(rwm(1:lenpd) == ds%matrix), name, 'matrix')
-      call check(all(iwm(liwp:liwp + neq - 1) == ds%pivots), name, 'pivots')
-      call check(p1%ncalls == p2%ncalls, name, 'calls')
-      if (mode == singular) call check(ierr1 /= 0, name, 'singular expected')
-      if (mode == failing .and. .not. user_jac) call check(ires1 < 0, name, 'ires < 0')
-      if (mode == normal) call check(ierr1 == 0 .and. ires1 >= 0, name, 'normal')
+      fd_failure = mode == failing .and. .not. user_jac
+      call check(st%nje == 1, name, 'nje')
+      if (fd_failure) then
+         ! The residual fails at the call `fail_at`, which is the last.
+         call check(ires < 0 .and. ierr == 0, name, 'ires < 0')
+         call check(p%ncalls == p%fail_at .and. st%nre == p%fail_at, name, 'calls')
+      else
+         if (user_jac) then
+            nre_expected = 0
+         else if (banded) then
+            nre_expected = min(ml + mu + 1, neq)
+         else
+            nre_expected = neq
+         end if
+         call check(st%nre == nre_expected .and. p%ncalls == nre_expected, name, &
+                    'calls')
+         call check(ierr == ierr_ref, name, 'setup ierr')
+         call check(ires == merge(5, 0, user_jac), name, 'setup ires')
+         call check(all(y == y0) .and. all(yd == yd0), name, 'y, ydot restored')
+         call check(all(d == d0) .and. all(wt == wt0), name, 'delta, wt unchanged')
+         if (mode == singular) call check(ierr /= 0, name, 'singular expected')
+         if (mode == normal) call check(ierr == 0, name, 'normal')
+      end if
 
       ! Solve and precondition.
-      if (ierr1 == 0 .and. ires1 >= 0) then
-         call dslvd(neq, b1, rwm, iwm)
-         call ds%solve(p2, st2, 0.1_dp, y2, yd2, s, b2, wt2, cj, 0.05_dp, ires2, ierr3)
-         call check(ires2 == 0 .and. ierr3 == 0, name, 'solve ires, ierr')
-         call check(all(b1 == b2), name, 'solution')
-         call check(.not. all(b1 == sin([(real(i, dp), i=1, neq)])), name, 'changed')
-         b1 = cos([(real(i, dp), i=1, neq)])
-         b2 = b1
-         call dslvd(neq, b1, rwm, iwm)
-         call ds%precondition(p2, 0.1_dp, y2, yd2, s, e2, cj, wt2, b2, 0.05_dp, ierr4)
-         call check(ierr4 == 0, name, 'precondition ierr')
-         call check(all(b1 == b2), name, 'precondition')
-         call check(all(y1 == y2) .and. all(yd1 == yd2), name, 'y, ydot after solve')
+      if (.not. fd_failure .and. ierr == 0) then
+         call ds%solve(p, st, 0.1_dp, y, yd, s, b, wt, cj, 0.05_dp, ires, ierr)
+         call check(ires == 0 .and. ierr == 0, name, 'solve ires, ierr')
+         call check(all(b == bref), name, 'solution')
+         call check(.not. all(b == sin([(real(i, dp), i=1, neq)])), name, 'changed')
+         call check(all(y == y0) .and. all(yd == yd0), name, 'y, ydot after solve')
+         b = cos([(real(i, dp), i=1, neq)])
+         bref = b
+         call reference_solve(a, piv, neq, banded, ml, mu, bref)
+         call ds%precondition(p, 0.1_dp, y, yd, s, e, cj, wt, b, 0.05_dp, ierr)
+         call check(ierr == 0, name, 'precondition ierr')
+         call check(all(b == bref), name, 'precondition')
       end if
 
       ncases = ncases + 1
