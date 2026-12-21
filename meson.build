@@ -120,6 +120,7 @@ daskr_source = files(
   'src/daskr_ilupre.f90',
   'src/daskr_rbdpre.f90',
   'src/daskr_rbgpre.f90',
+  'src/daskr_capi.f90',
   'src/daskr.f90',
 )
 
@@ -161,6 +162,7 @@ else
   )
 endif
 
+install_headers('c/include/daskr/daskr.h', subdir: 'daskr')
 install_data('LICENSE', install_dir: get_option('datadir') / 'licenses' / 'daskr')
 
 # Fortran modules

@@ -1,0 +1,136 @@
+/* Life cycle of a handle of the C API: create, configure, initialize, start, solve,
+   statistics, re-initialize, destroy. */
+
+#include "check.h"
+
+static void solve_robertson(daskr_solver *s, const daskr_config *config, int use_jac,
+                            int nroots)
+{
+    daskr_callbacks cb = {robertson_res, use_jac ? robertson_jac : NULL, NULL, NULL,
+                          nroots > 0 ? robertson_roots : NULL};
+    double y[3] = {1.0, 0.0, 0.0}, ydot[3] = {-0.04, 0.04, 0.0};
+    double t = -1.0, tol[3], atol[3];
+    int roots[2] = {-9, -9}, nres = 0, code, nfound = 0;
+    daskr_statistics st;
+    double tout;
+
+    CHECK(daskr_initialize(s, 3, nroots, &cb, &nres, config) == DASKR_SUCCESS);
+    CHECK(daskr_status_detail(s) == 0);
+    CHECK(strcmp(daskr_message(s), "success") == 0);
+    CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_SUCCESS);
+
+    for (tout = 0.4; tout < 5.0e10; tout *= 10.0) {
+        do {
+            code = daskr_solve(s, tout, NULL, &t, y, ydot, nroots > 0 ? roots : NULL);
+            if (code == DASKR_ROOT_FOUND) {
+                nfound++;
+                CHECK(roots[0] != 0 || roots[1] != 0);
+            }
+        } while (code == DASKR_ROOT_FOUND || code == DASKR_TOO_MANY_STEPS);
+        CHECK(code == DASKR_TOUT_REACHED);
+        CHECK(fabs(t - tout) < 1.0e-12 * tout);
+        CHECK(strcmp(daskr_message(s), "tout was reached") == 0);
+    }
+    CHECK(fabs(y[0] + y[1] + y[2] - 1.0) < 1.0e-6);
+    CHECK(y[0] >= -1.0e-6 && y[0] < 1.0e-3);
+    if (nroots > 0) CHECK(nfound >= 2);
+
+    CHECK(daskr_get_statistics(s, &st) == DASKR_SUCCESS);
+    CHECK(st.nst > 100 && st.nre > st.nst && st.nni >= st.nst);
+    CHECK(st.nre_precond == 0 && st.nli == 0);
+    CHECK(st.order_last >= 1 && st.order_last <= 5);
+    CHECK(st.h_last > 0.0 && st.tn >= t);
+    CHECK(nres >= st.nre);
+    if (use_jac) CHECK(st.nje > 0);
+
+    CHECK(daskr_get_tolerances(s, tol, atol) == DASKR_SUCCESS);
+    CHECK(tol[0] == config->rtol[0] && atol[0] == config->atol[0]);
+}
+
+int main(void)
+{
+    daskr_solver *s = daskr_create();
+    daskr_config config;
+    double rtol = 1.0e-6, atol = 1.0e-9;
+    double rtol3[3] = {1.0e-6, 1.0e-6, 1.0e-6}, atol3[3] = {1.0e-8, 1.0e-12, 1.0e-8};
+    double y[3] = {1.0, 0.0, 0.0}, ydot[3] = {-0.04, 0.04, 0.0};
+    double t, tstop = 1.0;
+    int code;
+
+    CHECK(s != NULL);
+    CHECK(daskr_abi_version() == DASKR_ABI_VERSION);
+    CHECK(daskr_status_detail(s) == 0);
+    CHECK(strlen(daskr_message(s)) == 0);
+
+    /* Defaults, then the required tolerances */
+    daskr_config_defaults(&config);
+    CHECK(config.ntol == 0 && config.rtol == NULL && config.atol == NULL);
+    CHECK(config.linear_solver == DASKR_DENSE && config.max_order == 5);
+    CHECK(config.max_steps == 500 && config.krylov_max_restarts == 5);
+    CHECK(config.krylov_tolerance == 0.05 && config.initial_line_search == 1);
+    CHECK(config.preconditioner == DASKR_PRECOND_USER && config.ilu_method == DASKR_ILU_ILUT);
+
+    /* Scalar tolerances, without and with the Jacobian, and with roots */
+    config.ntol = 1;
+    config.rtol = &rtol;
+    config.atol = &atol;
+    solve_robertson(s, &config, 0, 0);
+    solve_robertson(s, &config, 1, 0);
+    solve_robertson(s, &config, 1, 2);
+
+    /* Vector tolerances, in another handle at the same time */
+    {
+        daskr_solver *s2 = daskr_create();
+        daskr_config config2;
+        daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
+        double rt[3], at[3], y2[3] = {1.0, 0.0, 0.0}, yd2[3] = {-0.04, 0.04, 0.0};
+
+        CHECK(s2 != NULL && s2 != s);
+        daskr_config_defaults(&config2);
+        config2.ntol = 3;
+        config2.rtol = rtol3;
+        config2.atol = atol3;
+        CHECK(daskr_initialize(s2, 3, 0, &cb, NULL, &config2) == DASKR_SUCCESS);
+        CHECK(daskr_start(s2, 0.0, y2, yd2) == DASKR_SUCCESS);
+        CHECK(daskr_solve(s2, 0.4, NULL, &t, y2, yd2, NULL) == DASKR_TOUT_REACHED);
+        /* The configuration was copied */
+        rtol3[0] = 5.0;
+        CHECK(daskr_get_tolerances(s2, rt, at) == DASKR_SUCCESS);
+        CHECK(rt[0] == 1.0e-6 && rt[1] == 1.0e-6 && at[1] == 1.0e-12 && at[2] == 1.0e-8);
+        /* tstop and step mode */
+        CHECK(daskr_start(s2, 0.0, y, ydot) == DASKR_SUCCESS);
+        code = daskr_step(s2, 1.0, &tstop, &t, y, ydot, NULL);
+        CHECK(code == DASKR_STEP_TAKEN);
+        CHECK(strcmp(daskr_message(s2), "a step was taken") == 0);
+        while (code == DASKR_STEP_TAKEN) code = daskr_step(s2, 1.0, &tstop, &t, y, ydot, NULL);
+        CHECK(code == DASKR_TOUT_REACHED || code == DASKR_TSTOP_REACHED);
+        CHECK(fabs(t - 1.0) < 1.0e-12);
+        CHECK(daskr_set_max_step(s2, 0.1) == DASKR_SUCCESS);
+        CHECK(daskr_set_max_order(s2, 3) == DASKR_SUCCESS || daskr_status_detail(s2) == 3);
+        daskr_destroy(s2);
+    }
+
+    /* A handle is released after use, and NULL is ignored */
+    daskr_destroy(s);
+    daskr_destroy(NULL);
+
+    /* Many cycles: the memory goes back (checked by valgrind) */
+    for (code = 0; code < 20; code++) {
+        s = daskr_create();
+        CHECK(s != NULL);
+        config.ntol = 1;
+        {
+            daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
+            CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
+            CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
+        }
+        daskr_destroy(s);
+    }
+
+    if (nfail != 0) {
+        printf("test_lifecycle: %d FAILED\n", nfail);
+        return 1;
+    }
+    printf("test_lifecycle: all passed\n");
+    return 0;
+}

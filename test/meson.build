@@ -8,6 +8,7 @@ tests = [
   'krylov_solver',
   'preconditioners',
   'api',
+  'capi',
 ]
 
 foreach t : tests
@@ -50,5 +51,28 @@ foreach c : reference_cases
       'ref_' + c, reference_exe, args: [c],
       suite: 'reference', workdir: meson.project_source_root(),
     )
+  endif
+endforeach
+
+# C tests of the C API (`c/test`), compiled with -Wall -Wextra -pedantic
+c_inc = include_directories('../c/include')
+c_tests = ['lifecycle', 'errors']
+foreach t : c_tests
+  exe = executable(
+    'test-c-@0@'.format(t),
+    sources: files('../c/test/test_@0@.c'.format(t)),
+    c_args: ['-std=c99', '-Wall', '-Wextra', '-pedantic'],
+    include_directories: c_inc,
+    dependencies: cc.find_library('m', required: false),
+    link_language: 'fortran',
+    link_with: daskr_lib,
+  )
+  if use_valgrind
+    test(
+      'c_' + t, valgrind, args: valgrind_args + [exe], suite: 'unit', timeout: 120,
+      workdir: meson.project_source_root(),
+    )
+  else
+    test('c_' + t, exe, suite: 'unit', workdir: meson.project_source_root())
   endif
 endforeach

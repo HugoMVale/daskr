@@ -431,7 +431,9 @@ DASKR_EXTERN int daskr_abi_version(void);
  *         the program. */
 DASKR_EXTERN daskr_solver *daskr_create(void);
 
-/** @brief Releases a handle and all its memory. NULL is ignored. */
+/** @brief Releases a handle and all its memory. NULL is ignored, and so is a handle whose
+ *         daskr_solve(), daskr_step() or daskr_correct_initial() is running (a callback
+ *         cannot destroy its own handle). */
 DASKR_EXTERN void daskr_destroy(daskr_solver *s);
 
 /** @brief Fills a configuration with the default values; pointers are NULL, `ntol` is 0. */
@@ -447,7 +449,9 @@ DASKR_EXTERN void daskr_config_defaults(daskr_config *config);
  * @param cb      Callbacks (copied).
  * @param data    User data, passed to all the callbacks; may be NULL.
  * @param config  Options (copied, with their arrays).
- * @return DASKR_SUCCESS, or DASKR_ILLEGAL_INPUT.
+ * @return DASKR_SUCCESS, or DASKR_ILLEGAL_INPUT. After a failure the handle is not
+ *         initialized. The built-in preconditioners count their calls of `res` from
+ *         initialization (daskr_start() resets the counter).
  */
 DASKR_EXTERN int daskr_initialize(daskr_solver *s, int neq, int nroots,
                                   const daskr_callbacks *cb, void *data,
@@ -513,6 +517,8 @@ DASKR_EXTERN int daskr_set_max_order(daskr_solver *s, int max_order);
 
 /** @brief Counters, step sizes and orders of the integration. */
 DASKR_EXTERN int daskr_get_statistics(const daskr_solver *s, daskr_statistics *stats);
+/* The getters store the status only if they fail: after a success, daskr_message() and
+   daskr_status_detail() still describe the last call that changed the handle. */
 
 /**
  * @brief Current tolerances (`ntol` elements each): those of the configuration, increased if
@@ -526,6 +532,8 @@ DASKR_EXTERN int daskr_get_tolerances(const daskr_solver *s, double *rtol, doubl
  *        is NULL.
  */
 DASKR_EXTERN int daskr_status_detail(const daskr_solver *s);
+/* While a call of the solver is running, a refused call on the same handle (a callback)
+   stores DASKR_ILLEGAL_REENTRANT_CALL; the running call replaces it when it returns. */
 
 /**
  * @brief Text of the last status of the handle, null-terminated, at most DASKR_MESSAGE_LEN
