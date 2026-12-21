@@ -24,6 +24,13 @@ HEADER = EXPORT_DIR.parent / "c" / "include" / "daskr" / "daskr.h"
 IGNORED = {"_init", "_fini", "_edata", "_end", "__bss_start", "_bss_start"}
 # Import-library stubs that MinGW adds when linking against a DLL (e.g. OpenBLAS)
 IGNORED_PREFIXES = ("__IMPORT_DESCRIPTOR_", "__NULL_IMPORT_DESCRIPTOR")
+# GCC on macOS links its static support libraries libemutls_w (emulated thread-local
+# storage) and libheapt_w (heap trampolines) into every dylib, and ld64 exports their
+# symbols in spite of the export list. They are not code of daskr, and with the two-level
+# namespace of macOS they cannot interpose the symbols of other libraries. Names as `nm`
+# prints them, with the leading underscore of Mach-O.
+IGNORED_DARWIN = {"___emutls_get_address", "___emutls_register_common",
+                  "___gcc_nested_func_ptr_created", "___gcc_nested_func_ptr_deleted"}
 
 
 def exported_names(library: str, tool: str) -> list[str] | None:
@@ -124,8 +131,10 @@ def main(library: str, tool: str) -> int:
         print(f"No C API functions found in {HEADER}")
         return 1
     # Mach-O prefixes every C symbol with an underscore
-    offset = 1 if platform.system() == "Darwin" else 0
-    exported = {n[offset:] for n in names if n not in IGNORED
+    darwin = platform.system() == "Darwin"
+    offset = 1 if darwin else 0
+    ignored = IGNORED | IGNORED_DARWIN if darwin else IGNORED
+    exported = {n[offset:] for n in names if n not in ignored
                 and not n.startswith(IGNORED_PREFIXES)}
     missing = required - exported
     extra = exported - required
