@@ -22,6 +22,14 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: task 3.4 done: `bdf_state` (`daskr_bdf`), `newton_state` (`daskr_nonlinear`) and
+  `root_state` (`daskr_roots`). `ddstp`, `nonlinear_solve`, `newton_iterate`, `drchek` and
+  `droots` take them instead of pieces of `rwork`/`iwork`. `rwork`/`iwork` still own the state:
+  the driver copies the types in and out around each `ddstp` and `drchek` (`load_*`/`store_*`);
+  task 3.5 moves the copies to the start and end of a call. `nonlinear_solve` takes `phi`,
+  `gamma` and `cj` as arrays, because `daskr_bdf` uses `daskr_nonlinear`. The state of `droots`
+  (`alpha`, `x2`, `imax`, `last`) is reset on each call of `drchek`, as before. Results identical
+  to the previous commit bit by bit (reference cases, 40 000 random cases, failure paths).
 - 2026-12-21: change of behavior, found in task 3.4: a continuation (`info(1) = 1`) before
   the first step, with the order still `k = 0`, now starts the steps as on the first call
   (`jstart = 0` in `take_step`), and a first call sets `iwork(7) = 0`. DASKR documents this

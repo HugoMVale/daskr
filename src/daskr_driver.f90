@@ -30,11 +30,12 @@ module daskr_driver
       rwloc_psi, rwloc_round, rwloc_rsqrn, rwloc_s, rwloc_sigma, rwloc_sqrn, &
       rwloc_stol, rwloc_t0, rwloc_tlast, rwloc_tn, rwloc_tstop
    use daskr_norms, only: dcnst0, ddawts, ddwnrm, dinvwt
-   use daskr_bdf, only: ddatrp, ddstp
+   use daskr_bdf, only: bdf_init, bdf_state, ddatrp, ddstp
+   use daskr_nonlinear, only: newton_init, newton_state
    use daskr_linear_solver, only: linear_solver, direct_solver
    use daskr_krylov, only: krylov_solver
    use daskr_initial, only: ddasic
-   use daskr_roots, only: drchek
+   use daskr_roots, only: drchek, root_init, root_state
    implicit none
    private
 
@@ -1113,12 +1114,21 @@ contains
       type(solver_statistics) :: stats
       type(direct_solver) :: direct
       type(krylov_solver) :: krylov
+      type(bdf_state) :: bdf
+      type(newton_state) :: newton
+      type(root_state) :: root
       integer :: ierr
 
       ! The problem with the callbacks of DASKR, and the counters
       call init_problem(problem, neq, nrt, res, psol, rt, jac, info(12), rpar, ipar, &
                         rwork, iwork, map)
       call load_statistics(iwork, stats)
+
+      ! The state of the integration: it is copied from and to `rwork` and `iwork` around
+      ! the calls of `ddstp` and `drchek`.
+      call bdf_init(bdf, neq, map%ncphi)
+      call newton_init(newton, neq)
+      call root_init(root, nrt)
 
       ! The linear solver: the matrix and the pivots of a direct method, and the value
       ! of `cj` at the last setup, are kept in `rwork` and `iwork` between the calls; the
@@ -1127,7 +1137,8 @@ contains
          call load_direct_solver(neq, rwork, iwork, map, direct)
          direct%cj_setup = rwork(rwloc_cjold)
          call run_steps(problem, stats, direct, neq, nrt, t, tout, y, yprime, info, &
-                        rtol, atol, idid, rwork, iwork, jroot, map, ierr)
+                        rtol, atol, idid, rwork, iwork, jroot, map, bdf, newton, root, &
+                        ierr)
          call store_direct_solver(neq, direct, rwork, iwork, map)
          rwork(rwloc_cjold) = direct%cj_setup
       else
@@ -1135,7 +1146,8 @@ contains
                           info(15) == 1)
          krylov%cj_setup = rwork(rwloc_cjold)
          call run_steps(problem, stats, krylov, neq, nrt, t, tout, y, yprime, info, &
-                        rtol, atol, idid, rwork, iwork, jroot, map, ierr)
+                        rtol, atol, idid, rwork, iwork, jroot, map, bdf, newton, root, &
+                        ierr)
          rwork(rwloc_cjold) = krylov%cj_setup
       end if
       call store_statistics(stats, iwork)
@@ -1144,7 +1156,8 @@ contains
    end subroutine run_call
 
    subroutine run_steps(problem, stats, solver, neq, nrt, t, tout, y, yprime, info, &
-                        rtol, atol, idid, rwork, iwork, jroot, map, ierr)
+                        rtol, atol, idid, rwork, iwork, jroot, map, bdf, newton, root, &
+                        ierr)
    !! Prepares the integration (first call or continuation) and integrates. `ierr /= 0`
    !! if the input is illegal.
       class(dae_problem), intent(inout) :: problem
@@ -1161,6 +1174,9 @@ contains
       integer, intent(inout) :: iwork(*)
       integer, intent(inout) :: jroot(*)
       type(workspace_map), intent(in) :: map
+      type(bdf_state), intent(inout) :: bdf
+      type(newton_state), intent(inout) :: newton
+      type(root_state), intent(inout) :: root
       integer, intent(out) :: ierr
 
       logical :: finished
@@ -1174,16 +1190,17 @@ contains
       if (info(1) == 0) then
          call start_first_call(problem, stats, solver, neq, nrt, t, tout, y, yprime, &
                                info, rtol, atol, idid, rwork, iwork, jroot, map, &
-                               tn, h, tstop, ierr, finished)
+                               bdf, root, tn, h, tstop, ierr, finished)
       else
          call start_continuation(problem, stats, neq, nrt, t, tout, y, yprime, info, &
-                                 idid, rwork, iwork, jroot, map, tn, h, tstop, ierr, &
-                                 finished)
+                                 idid, rwork, iwork, jroot, map, bdf, root, tn, h, &
+                                 tstop, ierr, finished)
       end if
       if (ierr /= 0 .or. finished) return
 
       call integrate(problem, stats, solver, neq, nrt, t, tout, y, yprime, info, rtol, &
-                     atol, idid, rwork, iwork, jroot, map, tn, h, tstop)
+                     atol, idid, rwork, iwork, jroot, map, bdf, newton, root, tn, h, &
+                     tstop)
 
    end subroutine run_steps
 
@@ -1649,6 +1666,123 @@ contains
       iwork(lipvt:lipvt + neq - 1) = direct%pivots
    end subroutine store_direct_solver
 
+   subroutine load_bdf(neq, rwork, iwork, map, bdf)
+   !! Copies the state of the BDF method from `rwork` and `iwork`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: rwork(*)
+      integer, intent(in) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+      type(bdf_state), intent(inout) :: bdf
+
+      integer :: j
+
+      do j = 1, size(bdf%phi, 2)
+         bdf%phi(:, j) = rwork(map%lphi + (j - 1)*neq:map%lphi + j*neq - 1)
+      end do
+      bdf%alpha = rwork(rwloc_alpha:rwloc_alpha + 5)
+      bdf%beta = rwork(rwloc_beta:rwloc_beta + 5)
+      bdf%gamma = rwork(rwloc_gamma:rwloc_gamma + 5)
+      bdf%psi = rwork(rwloc_psi:rwloc_psi + 5)
+      bdf%sigma = rwork(rwloc_sigma:rwloc_sigma + 5)
+      bdf%cj = rwork(rwloc_cj)
+      bdf%hold = rwork(rwloc_hold)
+      bdf%k = iwork(iwloc_k)
+      bdf%kold = iwork(iwloc_kold)
+      bdf%ns = iwork(iwloc_ns)
+      bdf%iphase = iwork(iwloc_phase)
+      bdf%maxord = iwork(iwloc_mxord)
+   end subroutine load_bdf
+
+   subroutine store_bdf(neq, bdf, rwork, iwork, map)
+   !! Copies the state of the BDF method to `rwork` and `iwork`.
+      integer, intent(in) :: neq
+      type(bdf_state), intent(in) :: bdf
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+
+      integer :: j
+
+      do j = 1, size(bdf%phi, 2)
+         rwork(map%lphi + (j - 1)*neq:map%lphi + j*neq - 1) = bdf%phi(:, j)
+      end do
+      rwork(rwloc_alpha:rwloc_alpha + 5) = bdf%alpha
+      rwork(rwloc_beta:rwloc_beta + 5) = bdf%beta
+      rwork(rwloc_gamma:rwloc_gamma + 5) = bdf%gamma
+      rwork(rwloc_psi:rwloc_psi + 5) = bdf%psi
+      rwork(rwloc_sigma:rwloc_sigma + 5) = bdf%sigma
+      rwork(rwloc_cj) = bdf%cj
+      rwork(rwloc_hold) = bdf%hold
+      iwork(iwloc_k) = bdf%k
+      iwork(iwloc_kold) = bdf%kold
+      iwork(iwloc_ns) = bdf%ns
+      iwork(iwloc_phase) = bdf%iphase
+   end subroutine store_bdf
+
+   subroutine load_newton(neq, rwork, iwork, map, newton)
+   !! Copies the state of the Newton iteration from `rwork` and `iwork`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: rwork(*)
+      integer, intent(in) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+      type(newton_state), intent(inout) :: newton
+
+      newton%s = rwork(rwloc_s)
+      newton%jcalc = iwork(iwloc_jcalc)
+      newton%savr = rwork(map%lsavr:map%lsavr + neq - 1)
+      newton%delta = rwork(rwloc_delta:rwloc_delta + neq - 1)
+      newton%e = rwork(map%le:map%le + neq - 1)
+   end subroutine load_newton
+
+   subroutine store_newton(neq, newton, rwork, iwork, map)
+   !! Copies the state of the Newton iteration to `rwork` and `iwork`. With a direct
+   !! method, `savr` and `delta` are the same location in `rwork`: `delta` is stored
+   !! last, so that it prevails.
+      integer, intent(in) :: neq
+      type(newton_state), intent(in) :: newton
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+
+      rwork(rwloc_s) = newton%s
+      iwork(iwloc_jcalc) = newton%jcalc
+      rwork(map%lsavr:map%lsavr + neq - 1) = newton%savr
+      rwork(rwloc_delta:rwloc_delta + neq - 1) = newton%delta
+      rwork(map%le:map%le + neq - 1) = newton%e
+   end subroutine store_newton
+
+   subroutine load_root(nrt, rwork, iwork, map, root)
+   !! Copies the state of the root search from `rwork` and `iwork`.
+      integer, intent(in) :: nrt
+      real(dp), intent(in) :: rwork(*)
+      integer, intent(in) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+      type(root_state), intent(inout) :: root
+
+      root%r0 = rwork(map%lr0:map%lr0 + nrt - 1)
+      root%r1 = rwork(map%lr1:map%lr1 + nrt - 1)
+      root%rx = rwork(map%lrx:map%lrx + nrt - 1)
+      root%t0 = rwork(rwloc_t0)
+      root%tlast = rwork(rwloc_tlast)
+      root%irfnd = iwork(iwloc_irfnd)
+   end subroutine load_root
+
+   subroutine store_root(nrt, root, rwork, iwork, map)
+   !! Copies the state of the root search to `rwork` and `iwork`.
+      integer, intent(in) :: nrt
+      type(root_state), intent(in) :: root
+      real(dp), intent(inout) :: rwork(*)
+      integer, intent(inout) :: iwork(*)
+      type(workspace_map), intent(in) :: map
+
+      rwork(map%lr0:map%lr0 + nrt - 1) = root%r0
+      rwork(map%lr1:map%lr1 + nrt - 1) = root%r1
+      rwork(map%lrx:map%lrx + nrt - 1) = root%rx
+      rwork(rwloc_t0) = root%t0
+      rwork(rwloc_tlast) = root%tlast
+      iwork(iwloc_irfnd) = root%irfnd
+   end subroutine store_root
+
    !--------------------------------------------------------------------------------------
    ! Layout of the work arrays
    !--------------------------------------------------------------------------------------
@@ -1690,7 +1824,7 @@ contains
 
    subroutine start_first_call(problem, stats, solver, neq, nrt, t, tout, y, yprime, &
                                info, rtol, atol, idid, rwork, iwork, jroot, map, &
-                               tn, h, tstop, ierr, finished)
+                               bdf, root, tn, h, tstop, ierr, finished)
    !! First call: sets the initial step size, the error weights and `phi`, and computes
    !! the unknown initial components of `y` and `yprime`, if requested. If it is enough
    !! to return (initial condition calculation failed, or `info(14) = 1`), it does so and
@@ -1709,6 +1843,8 @@ contains
       integer, intent(inout) :: iwork(*)
       integer, intent(inout) :: jroot(*)
       type(workspace_map), intent(in) :: map
+      type(bdf_state), intent(inout) :: bdf
+      type(root_state), intent(inout) :: root
       real(dp), intent(out) :: tn, h, tstop
       integer, intent(out) :: ierr
       logical, intent(out) :: finished
@@ -1816,10 +1952,11 @@ contains
       rwork(rwloc_psi + 1) = 2.0_dp*h
       iwork(iwloc_kold) = 1
       if (nrt /= 0) then
-         call drchek(1, problem, stats, nrt, neq, t, tout, y, yprime, rwork(map%lphi), &
-                     rwork(rwloc_psi), iwork(iwloc_kold), rwork(map%lr0), &
-                     rwork(map%lr1), rwork(map%lrx), jroot, irt, rwork(rwloc_round), &
-                     info(3), rwork, iwork)
+         call load_bdf(neq, rwork, iwork, map, bdf)
+         call load_root(nrt, rwork, iwork, map, root)
+         call drchek(1, problem, stats, nrt, neq, t, tout, y, yprime, bdf, root, jroot, &
+                     irt, rwork(rwloc_round))
+         call store_root(nrt, root, rwork, iwork, map)
          if (irt < 0) ierr = illegal_roots_too_close
       end if
    end subroutine start_first_call
@@ -2037,8 +2174,8 @@ contains
    end subroutine call_ddasic
 
    subroutine start_continuation(problem, stats, neq, nrt, t, tout, y, yprime, info, &
-                                 idid, rwork, iwork, jroot, map, tn, h, tstop, ierr, &
-                                 finished)
+                                 idid, rwork, iwork, jroot, map, bdf, root, tn, h, &
+                                 tstop, ierr, finished)
    !! Continuation call: checks for a root near `tn`, and the stop conditions before
    !! taking a step. If one of them is enough to return, it does so and sets `finished`.
    !! Adjusts `h` if necessary to meet the `hmax` bound.
@@ -2054,6 +2191,8 @@ contains
       integer, intent(inout) :: iwork(*)
       integer, intent(inout) :: jroot(*)
       type(workspace_map), intent(in) :: map
+      type(bdf_state), intent(inout) :: bdf
+      type(root_state), intent(inout) :: root
       real(dp), intent(out) :: tn, h
       real(dp), intent(inout) :: tstop
       integer, intent(out) :: ierr
@@ -2068,10 +2207,11 @@ contains
 
       if (nrt /= 0) then
          ! Check for a zero of `r` near `tn`.
-         call drchek(2, problem, stats, nrt, neq, tn, tout, y, yprime, rwork(map%lphi), &
-                     rwork(rwloc_psi), iwork(iwloc_kold), rwork(map%lr0), &
-                     rwork(map%lr1), rwork(map%lrx), jroot, irt, rwork(rwloc_round), &
-                     info(3), rwork, iwork)
+         call load_bdf(neq, rwork, iwork, map, bdf)
+         call load_root(nrt, rwork, iwork, map, root)
+         call drchek(2, problem, stats, nrt, neq, tn, tout, y, yprime, bdf, root, jroot, &
+                     irt, rwork(rwloc_round))
+         call store_root(nrt, root, rwork, iwork, map)
          if (irt < 0) then
             ierr = illegal_roots_too_close
             return
@@ -2105,7 +2245,8 @@ contains
    !--------------------------------------------------------------------------------------
 
    subroutine integrate(problem, stats, solver, neq, nrt, t, tout, y, yprime, info, &
-                        rtol, atol, idid, rwork, iwork, jroot, map, tn, h, tstop)
+                        rtol, atol, idid, rwork, iwork, jroot, map, bdf, newton, root, &
+                        tn, h, tstop)
    !! Loop of the integration steps: checks for too many steps, updates the error
    !! weights, checks for too much accuracy requested, computes the minimum step size,
    !! calls the one-step integrator, and tests for roots and for the stop conditions.
@@ -2124,6 +2265,9 @@ contains
       integer, intent(inout) :: iwork(*)
       integer, intent(inout) :: jroot(*)
       type(workspace_map), intent(in) :: map
+      type(bdf_state), intent(inout) :: bdf
+      type(newton_state), intent(inout) :: newton
+      type(root_state), intent(inout) :: root
       real(dp), intent(inout) :: tn, h, tstop
 
       integer :: ier, irt
@@ -2165,7 +2309,7 @@ contains
          if (info(7) /= 0) call apply_hmax(rwork(rwloc_hmax), h)
 
          call take_step(problem, stats, solver, neq, tn, y, yprime, h, info, idid, &
-                        rwork, iwork, map, hmin)
+                        rwork, iwork, map, hmin, bdf, newton)
          if (idid < 0) then
             call failure_return(tn, h, rwork, info, t)
             return
@@ -2174,11 +2318,11 @@ contains
          ! Successful step (`idid = 1`). Test for roots and for stop conditions.
          if (nrt /= 0) then
             ! Check for a zero of `r` near `tn`.
-            call drchek(3, problem, stats, nrt, neq, tn, tout, y, yprime, &
-                        rwork(map%lphi), &
-                        rwork(rwloc_psi), iwork(iwloc_kold), rwork(map%lr0), &
-                        rwork(map%lr1), rwork(map%lrx), jroot, irt, rwork(rwloc_round), &
-                        info(3), rwork, iwork)
+            call load_bdf(neq, rwork, iwork, map, bdf)
+            call load_root(nrt, rwork, iwork, map, root)
+            call drchek(3, problem, stats, nrt, neq, tn, tout, y, yprime, bdf, root, &
+                        jroot, irt, rwork(rwloc_round))
+            call store_root(nrt, root, rwork, iwork, map)
             if (irt == 1) then
                call root_found(t, idid, rwork, iwork)
                call success_return(tn, t, h, rwork)
@@ -2222,8 +2366,9 @@ contains
    end subroutine check_accuracy
 
    subroutine take_step(problem, stats, solver, neq, tn, y, yprime, h, info, idid, &
-                        rwork, iwork, map, hmin)
-   !! Calls the one-step integrator `ddstp`.
+                        rwork, iwork, map, hmin, bdf, newton)
+   !! Calls the one-step integrator `ddstp`, with the state copied from `rwork` and
+   !! `iwork`, and copies it back.
       class(dae_problem), intent(inout) :: problem
       type(solver_statistics), intent(inout) :: stats
       class(linear_solver), intent(inout) :: solver
@@ -2235,6 +2380,8 @@ contains
       integer, intent(inout) :: iwork(*)
       type(workspace_map), intent(in) :: map
       real(dp), intent(in) :: hmin
+      type(bdf_state), intent(inout) :: bdf
+      type(newton_state), intent(inout) :: newton
 
       integer :: jstart
 
@@ -2245,16 +2392,14 @@ contains
       jstart = info(1)
       if (jstart /= 0 .and. iwork(iwloc_k) < 1) jstart = 0
 
+      call load_bdf(neq, rwork, iwork, map, bdf)
+      call load_newton(neq, rwork, iwork, map, newton)
       call ddstp(tn, y, yprime, neq, problem, stats, solver, h, rwork(map%lwt), &
-                 rwork(map%lvt), jstart, idid, rwork(map%lphi), rwork(map%lsavr), &
-                 rwork(rwloc_delta), rwork(map%le), iwork, &
-                 rwork(rwloc_alpha), rwork(rwloc_beta), rwork(rwloc_gamma), &
-                 rwork(rwloc_psi), rwork(rwloc_sigma), rwork(rwloc_cj), &
-                 rwork(rwloc_hold), rwork(rwloc_s), hmin, rwork(rwloc_round), &
-                 rwork(rwloc_epli), rwork(rwloc_epcon), iwork(iwloc_phase), &
-                 iwork(iwloc_jcalc), iwork(iwloc_k), iwork(iwloc_kold), iwork(iwloc_ns), &
-                 map%nonneg)
+                 rwork(map%lvt), jstart, idid, bdf, newton, hmin, rwork(rwloc_round), &
+                 rwork(rwloc_epli), rwork(rwloc_epcon), map%nonneg)
       info(1) = jstart
+      call store_bdf(neq, bdf, rwork, iwork, map)
+      call store_newton(neq, newton, rwork, iwork, map)
    end subroutine take_step
 
    !--------------------------------------------------------------------------------------

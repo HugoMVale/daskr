@@ -14,13 +14,45 @@ module daskr_nonlinear
    implicit none
    private
 
-   public :: nonlinear_solve
+   public :: newton_state, newton_init, nonlinear_solve
+
+   type :: newton_state
+   !! State of the Newton iteration that is kept between the steps.
+      real(dp) :: s = zero
+         !! Convergence factor for the Newton iteration. See [[newton_iterate]]. The value
+         !! is preserved from step to step, so that the rate estimate from a previous step
+         !! can be applied to the current step.
+      integer :: jcalc = 0
+         !! Flag used to determine when to update the matrix or the preconditioner.
+         !! `-1`: call `solver%setup` to update it; `0`: it was updated for the current
+         !! step; `1`: it is from a previous step.
+      real(dp), allocatable :: savr(:)
+         !! Saved residual vector (Krylov method).
+      real(dp), allocatable :: delta(:)
+         !! Residual and Newton correction; also a work array of the step.
+      real(dp), allocatable :: e(:)
+         !! Error accumulation vector.
+   end type newton_state
 
 contains
 
+   subroutine newton_init(newton, neq)
+   !! Allocates the arrays of `newton` for a problem of size `neq`, and sets all values to
+   !! zero.
+      type(newton_state), intent(out) :: newton
+         !! State of the Newton iteration.
+      integer, intent(in) :: neq
+         !! Problem size.
+
+      allocate (newton%savr(neq), newton%delta(neq), newton%e(neq))
+      newton%savr = zero
+      newton%delta = zero
+      newton%e = zero
+   end subroutine newton_init
+
    subroutine nonlinear_solve( &
-      t, y, ydot, neq, problem, stats, solver, h, wt, jstart, idid, phi, gama, savr, &
-      delta, e, cj, cjlast, s, uround, epli, epscon, jcalc, kp1, nonneg, iernls)
+      t, y, ydot, neq, problem, stats, solver, h, wt, jstart, idid, phi, gama, newton, &
+      cj, cjlast, uround, epli, epscon, kp1, nonneg, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
@@ -71,21 +103,14 @@ contains
          !! Array of divided differences used by the predictor.
       real(dp), intent(in) :: gama(kp1)
          !! Array used to predict `y` and `ydot`.
-      real(dp), intent(inout) :: savr(neq)
-         !! Saved residual vector (Krylov method).
-      real(dp), intent(inout) :: delta(neq)
-         !! Real workspace.
-      real(dp), intent(out) :: e(neq)
-         !! Error accumulation vector.
+      type(newton_state), intent(inout) :: newton
+         !! State of the Newton iteration: `s` (on the first Newton iteration with an
+         !! updated matrix or preconditioner, `s = 100`), `jcalc` (flag used to determine
+         !! when to update the matrix or the preconditioner), `savr`, `delta` and `e`.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
       real(dp), intent(in) :: cjlast
          !! Previous value of `cj`.
-      real(dp), intent(inout) :: s
-         !! Convergence factor for the Newton iteration. See [[newton_iterate]]. On the
-         !! first Newton iteration with an updated matrix or preconditioner, `s = 100`.
-         !! The value of `s` is preserved from call to call so that the rate estimate
-         !! from a previous step can be applied to the current step.
       real(dp), intent(in) :: uround
          !! Unit roundoff.
       real(dp), intent(in) :: epli
@@ -93,11 +118,6 @@ contains
          !! `epslin`, the tolerance of the linear solver).
       real(dp), intent(in) :: epscon
          !! Tolerance for convergence of the Newton iteration.
-      integer, intent(inout) :: jcalc
-         !! Flag used to determine when to update the matrix or the preconditioner.
-         !! `jcalc = -1`: call `solver%setup` to update it.
-         !! `jcalc = 0`: it was updated for the current step.
-         !! `jcalc = 1`: it is from a previous step.
       integer, intent(in) :: nonneg
          !! Flag indicating whether nonnegativity constraints are imposed on the
          !! solution. `0`: no constraints; `1`: constraints are imposed.
@@ -115,8 +135,8 @@ contains
       ! If this is the first step, perform initializations.
       if (jstart == 0) then
          solver%cj_setup = cj
-         jcalc = -1
-         if (solver%iterative) s = 1e2_dp
+         newton%jcalc = -1
+         if (solver%iterative) newton%s = 1e2_dp
       end if
 
       ! Perform all other initializations.
@@ -127,10 +147,12 @@ contains
       if (solver%has_setup) then
          temp1 = (one - xrate)/(one + xrate)
          temp2 = 1/temp1
-         if ((cj/solver%cj_setup < temp1) .or. (cj/solver%cj_setup > temp2)) jcalc = -1
-         if (cj /= cjlast) s = 1e2_dp
+         if ((cj/solver%cj_setup < temp1) .or. (cj/solver%cj_setup > temp2)) then
+            newton%jcalc = -1
+         end if
+         if (cj /= cjlast) newton%s = 1e2_dp
       else
-         jcalc = 0
+         newton%jcalc = 0
       end if
 
       ! Loop for updating the matrix or the preconditioner with the current stepsize.
@@ -162,26 +184,26 @@ contains
          end if
 
          ! Call RES to initialize DELTA.
-         call problem%residual(t, y, ydot, cj, delta, ires)
+         call problem%residual(t, y, ydot, cj, newton%delta, ires)
          stats%nre = stats%nre + 1
          if (ires < 0) then
             call nonlinear_failure(solver%iterative, ires, ierj, iersl, idid, iernls, &
-                                   jcalc)
+                                   newton%jcalc)
             return
          end if
 
          ! If indicated, reevaluate the iteration matrix J = dG/dY + CJ*dG/dYPRIME
          ! (where G(X,Y,YPRIME)=0), or update the preconditioner. Set JCALC to 0 as an
          ! indicator that this has been done.
-         if (jcalc == -1) then
-            jcalc = 0
-            call solver%setup(problem, stats, t, y, ydot, delta, wt, e, cj, h, uround, &
-                              ires, ierj)
+         if (newton%jcalc == -1) then
+            newton%jcalc = 0
+            call solver%setup(problem, stats, t, y, ydot, newton%delta, wt, newton%e, &
+                              cj, h, uround, ires, ierj)
             solver%cj_setup = cj
-            s = 1e2_dp
+            newton%s = 1e2_dp
             if (ires < 0 .or. ierj /= 0) then
                call nonlinear_failure(solver%iterative, ires, ierj, iersl, idid, &
-                                      iernls, jcalc)
+                                      iernls, newton%jcalc)
                return
             end if
          end if
@@ -189,20 +211,21 @@ contains
          ! Call the nonlinear Newton solver.
          confac = one
          if (.not. solver%iterative) confac = 2/(one + cj/solver%cj_setup)
-         call newton_iterate(t, y, ydot, neq, problem, stats, solver, wt, savr, delta, &
-                             e, cj, epslin, epscon, s, confac, tolnew, maxit, ires, &
-                             iersl, iernew)
+         call newton_iterate(t, y, ydot, neq, problem, stats, solver, wt, newton, cj, &
+                             epslin, epscon, confac, tolnew, maxit, ires, iersl, &
+                             iernew)
 
-         if (.not. (iernew > 0 .and. jcalc /= 0)) exit
+         if (.not. (iernew > 0 .and. newton%jcalc /= 0)) exit
 
          ! The Newton iteration had a recoverable failure with an old iteration matrix
          ! or preconditioner. Retry the step with a new one.
-         jcalc = -1
+         newton%jcalc = -1
 
       end do
 
       if (iernew /= 0) then
-         call nonlinear_failure(solver%iterative, ires, ierj, iersl, idid, iernls, jcalc)
+         call nonlinear_failure(solver%iterative, ires, ierj, iersl, idid, iernls, &
+                                newton%jcalc)
          return
       end if
 
@@ -210,17 +233,17 @@ contains
       ! the solution nonnegative, if the perturbation to do it is small enough. If the
       ! change is too large, then consider the corrector iteration to have failed.
       if (nonneg /= 0) then
-         delta = min(y, zero)
-         deltanorm = ddwnrm(neq, delta, wt)
+         newton%delta = min(y, zero)
+         deltanorm = ddwnrm(neq, newton%delta, wt)
          if (deltanorm > epscon) then
             call nonlinear_failure(solver%iterative, ires, ierj, iersl, idid, iernls, &
-                                   jcalc)
+                                   newton%jcalc)
             return
          end if
-         e = e - delta
+         newton%e = newton%e - newton%delta
       end if
 
-      jcalc = 1
+      newton%jcalc = 1
 
    end subroutine nonlinear_solve
 
@@ -265,8 +288,8 @@ contains
    end subroutine nonlinear_failure
 
    subroutine newton_iterate( &
-      t, y, ydot, neq, problem, stats, solver, wt, savr, delta, e, cj, epslin, epscon, &
-      s, confac, tolnew, maxit, ires, iersl, iernew)
+      t, y, ydot, neq, problem, stats, solver, wt, newton, cj, epslin, epscon, confac, &
+      tolnew, maxit, ires, iersl, iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
@@ -289,23 +312,18 @@ contains
          !! Linear solver of the Newton iterations.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error criterion.
-      real(dp), intent(inout) :: savr(neq)
-         !! Saved residual vector (Krylov method).
-      real(dp), intent(inout) :: delta(neq)
-         !! Real workspace.
-      real(dp), intent(out) :: e(neq)
-         !! Error accumulation vector.
+      type(newton_state), intent(inout) :: newton
+         !! State of the Newton iteration: `s`, `savr`, `delta` and `e`. On entry, `delta`
+         !! is the residual; on return, `e` is the accumulated correction. `s` is
+         !! `rate/(1 - rate)`, where `rate` is the estimated rate of convergence of the
+         !! Newton iteration. The closer `rate` is to 0, the faster the Newton iteration
+         !! is converging; the closer `rate` is to 1, the slower it is converging.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
       real(dp), intent(in) :: epslin
          !! Tolerance for linear system solver (Krylov method).
       real(dp), intent(in) :: epscon
          !! Tolerance for convergence of the Newton iteration.
-      real(dp), intent(inout) :: s
-         !! Convergence factor for the Newton iteration. `s = rate/(1 - rate)`, where
-         !! `rate` is the estimated rate of convergence of the Newton iteration.
-         !! The closer `rate` is to 0, the faster the Newton iteration is converging;
-         !! the closer `rate` is to 1, the slower the Newton iteration is converging.
       real(dp), intent(in) :: confac
          !! Residual scale factor to improve convergence (direct method).
       real(dp), intent(in) :: tolnew
@@ -328,7 +346,7 @@ contains
 
       ! Initialize Newton counter M and accumulation vector E.
       m = 0
-      e = zero
+      newton%e = zero
       iersl = 0
 
       ! Corrector loop.
@@ -338,24 +356,24 @@ contains
 
          if (solver%iterative) then
             ! Save residual in SAVR.
-            savr = delta
+            newton%savr = newton%delta
          else
             ! Multiply residual by convergence factor.
-            delta = delta*confac
+            newton%delta = newton%delta*confac
          end if
 
          ! Compute a new iterate. Store the correction in DELTA.
-         call solver%solve(problem, stats, t, y, ydot, savr, delta, wt, cj, epslin, &
-                           ires, iersl)
+         call solver%solve(problem, stats, t, y, ydot, newton%savr, newton%delta, wt, &
+                           cj, epslin, ires, iersl)
          if ((ires /= 0) .or. (iersl /= 0)) exit
 
          ! Update Y, E, and YDOT.
-         y = y - delta
-         e = e - delta
-         ydot = ydot - cj*delta
+         y = y - newton%delta
+         newton%e = newton%e - newton%delta
+         ydot = ydot - cj*newton%delta
 
          ! Test for convergence of the iteration.
-         deltanorm = ddwnrm(neq, delta, wt)
+         deltanorm = ddwnrm(neq, newton%delta, wt)
          if (m == 0) then
             oldnorm = deltanorm
             if (deltanorm <= tolnew) then
@@ -365,10 +383,10 @@ contains
          else
             rate = (deltanorm/oldnorm)**(one/m)
             if (rate > 0.9_dp) exit
-            s = rate/(one - rate)
+            newton%s = rate/(one - rate)
          end if
 
-         if (s*deltanorm <= epscon) then
+         if (newton%s*deltanorm <= epscon) then
             converged = .true.
             exit
          end if
@@ -380,7 +398,7 @@ contains
 
          ! Evaluate the residual, and go back to do another iteration.
          ires = 0
-         call problem%residual(t, y, ydot, cj, delta, ires)
+         call problem%residual(t, y, ydot, cj, newton%delta, ires)
          stats%nre = stats%nre + 1
          if (ires < 0) exit
 

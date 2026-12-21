@@ -9,21 +9,73 @@ module daskr_bdf
    use daskr_problem, only: dae_problem
    use daskr_statistics, only: solver_statistics
    use daskr_linear_solver, only: linear_solver
-   use daskr_workspace, only: iwloc_mxord
    use daskr_norms, only: ddwnrm
-   use daskr_nonlinear, only: nonlinear_solve
+   use daskr_nonlinear, only: newton_state, nonlinear_solve
    implicit none
    private
 
-   public :: ddstp, ddatrp
+   public :: bdf_state, bdf_init, ddstp, ddatrp
+
+   type :: bdf_state
+   !! State of the BDF method that is kept between the steps. The step size `h`, the
+   !! independent variable `tn` and the flag `jstart` are arguments of [[ddstp]].
+      integer :: maxord = 5
+         !! Maximum order of the method (at most 5).
+      real(dp), allocatable :: phi(:, :)
+         !! Divided differences, `neq` by `maxord + 1`.
+      real(dp), allocatable :: alpha(:)
+         !! Ratios of `h` to the sums of the last step sizes: `h/psi(i)` (6 elements).
+      real(dp), allocatable :: beta(:)
+         !! Factors that change `phi` to the differences for the current step size (6
+         !! elements).
+      real(dp), allocatable :: gamma(:)
+         !! Coefficients of the predictor of `ydot` (6 elements).
+      real(dp), allocatable :: psi(:)
+         !! Sums of the last step sizes: `psi(i)` is the distance from the new `t` to the
+         !! `i`-th point before it (6 elements).
+      real(dp), allocatable :: sigma(:)
+         !! Coefficients of the error estimates (6 elements).
+      real(dp) :: cj = zero
+         !! Scalar used in forming the system Jacobian.
+      real(dp) :: hold = zero
+         !! Step size of the last successful step.
+      integer :: k = 0
+         !! Order of the method for the current step; on return of [[ddstp]], for the next
+         !! step.
+      integer :: kold = 0
+         !! Order of the last successful step.
+      integer :: ns = 0
+         !! Number of steps taken with the current step size and order.
+      integer :: iphase = 0
+         !! `0` in the initial phase, where the order is raised and the step size doubled
+         !! at every step; `1` afterwards.
+   end type bdf_state
 
 contains
 
+   subroutine bdf_init(bdf, neq, ncphi)
+   !! Allocates the arrays of `bdf` for a problem of size `neq`, and sets all values to
+   !! zero (the maximum order to 5).
+      type(bdf_state), intent(out) :: bdf
+         !! State of the BDF method.
+      integer, intent(in) :: neq
+         !! Problem size.
+      integer, intent(in) :: ncphi
+         !! Number of columns of `phi`: the maximum order + 1.
+
+      allocate (bdf%phi(neq, ncphi))
+      allocate (bdf%alpha(6), bdf%beta(6), bdf%gamma(6), bdf%psi(6), bdf%sigma(6))
+      bdf%phi = zero
+      bdf%alpha = zero
+      bdf%beta = zero
+      bdf%gamma = zero
+      bdf%psi = zero
+      bdf%sigma = zero
+   end subroutine bdf_init
+
    subroutine ddstp( &
       t, y, ydot, neq, problem, stats, solver, h, wt, vt, &
-      jstart, idid, phi, savr, delta, e, iwm, &
-      alpha, beta, gama, psi, sigma, cj, hold, s, hmin, uround, &
-      epli, epscon, iphase, jcalc, k, kold, ns, nonneg)
+      jstart, idid, bdf, newton, hmin, uround, epli, epscon, nonneg)
 
    !! This routine solves a system of differential/algebraic equations of the form:
    !!
@@ -59,33 +111,12 @@ contains
          !! If `jstart = 0`, then this is the first call, otherwise it is not.
       integer, intent(inout) :: idid
          !! Completion flag.
-      real(dp), intent(inout) :: phi(neq, *)
-         !! Array of divided differences used by the Newton iteration.
-      real(dp), intent(inout) :: savr(neq)
-         !! Real work array.
-      real(dp), intent(inout) :: delta(neq)
-         !! Real work array.
-      real(dp), intent(out) :: e(neq)
-         !! Error accumulation vector.
-      integer, intent(inout) :: iwm(*)
-         !! Integer work array of DASKR: the maximum order.
-      real(dp), intent(inout) :: alpha(*)
-         !! Ratios of `h` to the sums of the last step sizes: `h/psi(i)`.
-      real(dp), intent(inout) :: beta(*)
-         !! Factors that change `phi` to the differences for the current step size.
-      real(dp), intent(inout) :: gama(*)
-         !! Coefficients of the predictor of `ydot`.
-      real(dp), intent(inout) :: psi(*)
-         !! Sums of the last step sizes: `psi(i)` is the distance from the new `t` to the
-         !! `i`-th point before it.
-      real(dp), intent(inout) :: sigma(*)
-         !! Coefficients of the error estimates.
-      real(dp), intent(inout) :: cj
-         !! Scalar used in forming the system Jacobian.
-      real(dp), intent(inout) :: hold
-         !! Step size of the last successful step.
-      real(dp), intent(inout) :: s
-         !! Convergence factor for the Newton iteration.
+      type(bdf_state), intent(inout) :: bdf
+         !! State of the BDF method: `phi`, `alpha`, `beta`, `gamma`, `psi`, `sigma`,
+         !! `cj`, `hold`, `k`, `kold`, `ns`, `iphase` and the maximum order `maxord`.
+      type(newton_state), intent(inout) :: newton
+         !! State of the Newton iteration: `s`, `jcalc`, `savr`, `delta` and `e`. `delta`
+         !! is also a work array of the step; `e` is the error accumulation vector.
       real(dp), intent(in) :: hmin
          !! Minimum step size.
       real(dp), intent(in) :: uround
@@ -95,17 +126,6 @@ contains
          !! [[ddaskr]] for details.
       real(dp), intent(in) :: epscon
          !! Tolerance for convergence of the Newton iteration.
-      integer, intent(inout) :: iphase
-         !! `0` in the initial phase, where the order is raised and the step size doubled
-         !! at every step; `1` afterwards.
-      integer, intent(inout) :: jcalc
-         !! Flag indicating whether the Jacobian matrix needs to be updated.
-      integer, intent(inout) :: k
-         !! Order of the method for the current step; on return, for the next step.
-      integer, intent(inout) :: kold
-         !! Order of the last successful step.
-      integer, intent(inout) :: ns
-         !! Number of steps taken with the current step size and order.
       integer, intent(in) :: nonneg
          !! Flag indicating whether nonnegativity constraints are imposed on the solution.
 
@@ -120,13 +140,13 @@ contains
 
       ! On the first step, set the order to 1 and initialize other variables.
       if (jstart == 0) then
-         k = 1
-         kold = 0
-         hold = zero
-         psi(1) = h
-         cj = 1/h
-         iphase = 0
-         ns = 0
+         bdf%k = 1
+         bdf%kold = 0
+         bdf%hold = zero
+         bdf%psi(1) = h
+         bdf%cj = 1/h
+         bdf%iphase = 0
+         bdf%ns = 0
       end if
 
       ! Try the step, until it is successful or there have been too many failures.
@@ -136,49 +156,49 @@ contains
          ! Compute the coefficients of the formulas for this step.
          !--------------------------------------------------------------------------------
 
-         kp1 = k + 1
-         kp2 = k + 2
-         km1 = k - 1
-         if ((h /= hold) .or. (k /= kold)) ns = 0
-         ns = min(ns + 1, kold + 2)
-         nsp1 = ns + 1
+         kp1 = bdf%k + 1
+         kp2 = bdf%k + 2
+         km1 = bdf%k - 1
+         if ((h /= bdf%hold) .or. (bdf%k /= bdf%kold)) bdf%ns = 0
+         bdf%ns = min(bdf%ns + 1, bdf%kold + 2)
+         nsp1 = bdf%ns + 1
 
-         if (kp1 >= ns) then
-            beta(1) = one
-            alpha(1) = one
+         if (kp1 >= bdf%ns) then
+            bdf%beta(1) = one
+            bdf%alpha(1) = one
             temp1 = h
-            gama(1) = zero
-            sigma(1) = one
+            bdf%gamma(1) = zero
+            bdf%sigma(1) = one
             do i = 2, kp1
-               temp2 = psi(i - 1)
-               psi(i - 1) = temp1
-               beta(i) = beta(i - 1)*psi(i - 1)/temp2
+               temp2 = bdf%psi(i - 1)
+               bdf%psi(i - 1) = temp1
+               bdf%beta(i) = bdf%beta(i - 1)*bdf%psi(i - 1)/temp2
                temp1 = temp2 + h
-               alpha(i) = h/temp1
-               sigma(i) = (i - 1)*sigma(i - 1)*alpha(i)
-               gama(i) = gama(i - 1) + alpha(i - 1)/h
+               bdf%alpha(i) = h/temp1
+               bdf%sigma(i) = (i - 1)*bdf%sigma(i - 1)*bdf%alpha(i)
+               bdf%gamma(i) = bdf%gamma(i - 1) + bdf%alpha(i - 1)/h
             end do
-            psi(kp1) = temp1
+            bdf%psi(kp1) = temp1
          end if
 
          alphas = zero
          alpha0 = zero
-         do i = 1, k
+         do i = 1, bdf%k
             alphas = alphas - one/i
-            alpha0 = alpha0 - alpha(i)
+            alpha0 = alpha0 - bdf%alpha(i)
          end do
 
          ! Leading coefficient
-         cjlast = cj
-         cj = -alphas/h
+         cjlast = bdf%cj
+         bdf%cj = -alphas/h
 
          ! Error coefficient for variable step size
-         ck = abs(alpha(kp1) + alphas - alpha0)
-         ck = max(ck, alpha(kp1))
+         ck = abs(bdf%alpha(kp1) + alphas - alpha0)
+         ck = max(ck, bdf%alpha(kp1))
 
          ! Change PHI to PHI STAR
          do j = nsp1, kp1
-            phi(:, j) = beta(j)*phi(:, j)
+            bdf%phi(:, j) = bdf%beta(j)*bdf%phi(:, j)
          end do
 
          t = t + h
@@ -189,8 +209,8 @@ contains
          !--------------------------------------------------------------------------------
 
          call nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, jstart, &
-                              idid, phi, gama, savr, delta, e, cj, cjlast, s, uround, &
-                              epli, epscon, jcalc, kp1, nonneg, iernls)
+                              idid, bdf%phi, bdf%gamma, newton, bdf%cj, cjlast, uround, &
+                              epli, epscon, kp1, nonneg, iernls)
 
          if (iernls == 0) then
 
@@ -199,20 +219,20 @@ contains
             ! size was used, and decide whether to lower the order.
             !-----------------------------------------------------------------------------
 
-            enorm = ddwnrm(neq, e, vt)
-            erk = sigma(k + 1)*enorm
-            terk = (k + 1)*erk
+            enorm = ddwnrm(neq, newton%e, vt)
+            erk = bdf%sigma(bdf%k + 1)*enorm
+            terk = (bdf%k + 1)*erk
             est = erk
-            knew = k
+            knew = bdf%k
 
-            if (k /= 1) then
-               delta = phi(:, kp1) + e
-               erkm1 = sigma(k)*ddwnrm(neq, delta, vt)
-               terkm1 = k*erkm1
-               if (k > 2) then
-                  delta = delta + phi(:, k)
-                  erkm2 = sigma(k - 1)*ddwnrm(neq, delta, vt)
-                  terkm2 = (k - 1)*erkm2
+            if (bdf%k /= 1) then
+               newton%delta = bdf%phi(:, kp1) + newton%e
+               erkm1 = bdf%sigma(bdf%k)*ddwnrm(neq, newton%delta, vt)
+               terkm1 = bdf%k*erkm1
+               if (bdf%k > 2) then
+                  newton%delta = newton%delta + bdf%phi(:, bdf%k)
+                  erkm2 = bdf%sigma(bdf%k - 1)*ddwnrm(neq, newton%delta, vt)
+                  terkm2 = (bdf%k - 1)*erkm2
                   lower = .not. (max(terkm1, terkm2) > terk)
                else
                   lower = terkm1 <= terk/2
@@ -234,13 +254,13 @@ contains
          ! size and try again, or return with an error flag.
          !--------------------------------------------------------------------------------
 
-         iphase = 1
+         bdf%iphase = 1
          t = told
          do j = nsp1, kp1
-            temp1 = 1/beta(j)
-            phi(:, j) = temp1*phi(:, j)
+            temp1 = 1/bdf%beta(j)
+            bdf%phi(:, j) = temp1*bdf%phi(:, j)
          end do
-         psi(1:kp1 - 1) = psi(2:kp1) - h
+         bdf%psi(1:kp1 - 1) = bdf%psi(2:kp1) - h
 
          if (iernls < 0) then
 
@@ -268,15 +288,15 @@ contains
             nef = nef + 1
             stats%netf = stats%netf + 1
             if (nef == 1) then
-               k = knew
-               temp2 = real(k + 1, dp)
+               bdf%k = knew
+               temp2 = real(bdf%k + 1, dp)
                r = 0.9_dp*(2*est + 1e-4_dp)**(-1/temp2)
                r = max(0.25_dp, min(0.9_dp, r))
             else if (nef == 2) then
-               k = knew
+               bdf%k = knew
                r = 0.25_dp
             else
-               k = 1
+               bdf%k = 1
                r = 0.25_dp
             end if
             h = h*r
@@ -288,16 +308,16 @@ contains
          if (.not. retry) then
             ! Restore `y` to its last value, and interpolate to find `ydot`. The callbacks
             ! could have changed `idid` to a nonnegative value.
-            call ddatrp(t, t, y, ydot, neq, k, phi, psi)
+            call ddatrp(t, t, y, ydot, neq, bdf%k, bdf%phi, bdf%psi)
             jstart = 1
             if (idid >= 0) idid = -7
             return
          end if
 
-         if (kold == 0) then
+         if (bdf%kold == 0) then
             ! First step
-            psi(1) = h
-            phi(:, 2) = r*phi(:, 2)
+            bdf%psi(1) = h
+            bdf%phi(:, 2) = r*bdf%phi(:, 2)
          end if
 
       end do
@@ -308,48 +328,48 @@ contains
 
       idid = 1
       stats%nst = stats%nst + 1
-      kdiff = k - kold
-      kold = k
-      hold = h
+      kdiff = bdf%k - bdf%kold
+      bdf%kold = bdf%k
+      bdf%hold = h
 
-      if (knew == km1 .or. k == iwm(iwloc_mxord)) iphase = 1
+      if (knew == km1 .or. bdf%k == bdf%maxord) bdf%iphase = 1
 
-      if (iphase == 0) then
+      if (bdf%iphase == 0) then
 
          ! Initial phase: raise the order and double the step size.
-         k = kp1
+         bdf%k = kp1
          h = 2*h
 
       else
 
          if (knew == km1) then
 
-            k = km1
+            bdf%k = km1
             est = erkm1
 
-         else if (.not. (k == iwm(iwloc_mxord) .or. kp1 >= ns .or. kdiff == 1)) then
+         else if (.not. (bdf%k == bdf%maxord .or. kp1 >= bdf%ns .or. kdiff == 1)) then
 
             ! Estimate the error at order `k+1`, unless the order is already the maximum,
             ! the step size was not constant, or the previous step raised the order.
-            delta = e - phi(:, kp2)
-            erkp1 = (one/(k + 2))*ddwnrm(neq, delta, vt)
-            terkp1 = (k + 2)*erkp1
-            if (k > 1) then
+            newton%delta = newton%e - bdf%phi(:, kp2)
+            erkp1 = (one/(bdf%k + 2))*ddwnrm(neq, newton%delta, vt)
+            terkp1 = (bdf%k + 2)*erkp1
+            if (bdf%k > 1) then
                if (terkm1 <= min(terk, terkp1)) then
-                  k = km1
+                  bdf%k = km1
                   est = erkm1
                else if (.not. (terkp1 >= terk)) then
-                  k = kp1
+                  bdf%k = kp1
                   est = erkp1
                end if
             else if (.not. (terkp1 >= terk/2)) then
-               k = kp1
+               bdf%k = kp1
                est = erkp1
             end if
 
          end if
 
-         temp2 = real(k + 1, dp)
+         temp2 = real(bdf%k + 1, dp)
          r = (2*est + 1e-4_dp)**(-1/temp2)
          if (.not. (r < two)) then
             h = 2*h
@@ -361,10 +381,10 @@ contains
       end if
 
       ! Update the differences for the next step.
-      if (kold /= iwm(iwloc_mxord)) phi(:, kp2) = e
-      phi(:, kp1) = phi(:, kp1) + e
+      if (bdf%kold /= bdf%maxord) bdf%phi(:, kp2) = newton%e
+      bdf%phi(:, kp1) = bdf%phi(:, kp1) + newton%e
       do j = kp1 - 1, 1, -1
-         phi(:, j) = phi(:, j) + phi(:, j + 1)
+         bdf%phi(:, j) = bdf%phi(:, j) + bdf%phi(:, j + 1)
       end do
       jstart = 1
 
