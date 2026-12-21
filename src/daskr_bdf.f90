@@ -1,7 +1,7 @@
 module daskr_bdf
 !! One step of the variable-order BDF method, and interpolation of the solution.
 
-   use daskr_kinds, only: dp, zero, one, two
+   use daskr_kinds, only: dp, i8, zero, one, two
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_linear_solver, only: linear_solver
@@ -49,7 +49,7 @@ module daskr_bdf
 
 contains
 
-   pure subroutine bdf_init(bdf, neq, ncphi)
+   pure subroutine bdf_init(bdf, neq, ncphi, ierr)
    !! Allocates the arrays of `bdf` for a problem of size `neq`, and sets all values to
    !! zero (the maximum order to 5).
       type(bdf_state), intent(out) :: bdf
@@ -58,9 +58,25 @@ contains
          !! Problem size.
       integer, intent(in) :: ncphi
          !! Number of columns of `phi`: the maximum order + 1.
+      integer, intent(out) :: ierr
+         !! `0` success; `1` out of memory (or `phi` has more elements than `huge(0)`).
+         !! After an error the arrays are not allocated.
 
-      allocate (bdf%phi(neq, ncphi))
-      allocate (bdf%alpha(6), bdf%beta(6), bdf%gamma(6), bdf%psi(6), bdf%sigma(6))
+      ierr = 0
+      if (int(neq, i8)*ncphi > huge(0)) then
+         ierr = 1
+         return
+      end if
+      allocate (bdf%phi(neq, ncphi), stat=ierr)
+      if (ierr == 0) then
+         allocate (bdf%alpha(6), bdf%beta(6), bdf%gamma(6), bdf%psi(6), bdf%sigma(6), &
+                   stat=ierr)
+      end if
+      if (ierr /= 0) then
+         ierr = 1
+         call bdf_free(bdf)
+         return
+      end if
       bdf%phi = zero
       bdf%alpha = zero
       bdf%beta = zero
@@ -68,6 +84,18 @@ contains
       bdf%psi = zero
       bdf%sigma = zero
    end subroutine bdf_init
+
+   pure subroutine bdf_free(bdf)
+   !! Deallocates the arrays of `bdf` that are allocated.
+      type(bdf_state), intent(inout) :: bdf
+
+      if (allocated(bdf%phi)) deallocate (bdf%phi)
+      if (allocated(bdf%alpha)) deallocate (bdf%alpha)
+      if (allocated(bdf%beta)) deallocate (bdf%beta)
+      if (allocated(bdf%gamma)) deallocate (bdf%gamma)
+      if (allocated(bdf%psi)) deallocate (bdf%psi)
+      if (allocated(bdf%sigma)) deallocate (bdf%sigma)
+   end subroutine bdf_free
 
    impure subroutine bdf_step(t, y, ydot, neq, problem, stats, solver, h, wt, vt, &
                               jstart, idid, bdf, newton, hmin, uround, epli, epscon, &

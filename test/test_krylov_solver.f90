@@ -156,6 +156,7 @@ contains
       real(dp) :: y(neq), ydot(neq), wt(neq), wt0(neq), x(neq), b(neq), savr(neq)
       real(dp) :: wk(neq), tol, rnorm, r0
       integer :: ires, ierr, ires0, ierr0
+      integer :: ierr_init
 
       call make_inputs(y, ydot, wt, x)
       wt0 = wt
@@ -172,7 +173,8 @@ contains
       p%nres = 0
       call p%psetup(t, y, ydot, wt, savr, wk, h, cj, ires0, ierr0)
 
-      call ks%init(neq, maxl, kmp, nrmax, .true.)
+      call ks%init(neq, maxl, kmp, nrmax, .true., ierr_init)
+      if (ierr_init /= 0) call fail('init', 'init failed')
       call ks%solve(p, s, t, y, ydot, savr, x, wt, cj, epslin, ires, ierr)
 
       if (ires /= expect(1)) call fail(name, "ires")
@@ -234,6 +236,7 @@ contains
       real(dp) :: y1(neq), y2(neq), ydot1(neq), ydot2(neq), wt(neq), x(neq)
       real(dp) :: delta1(neq), delta2(neq), wk1(neq), wk2(neq)
       integer :: ires1, ires2, ierr1, ierr2
+      integer :: ierr_init
       p1%neq = neq
       call make_inputs(y1, ydot1, wt, x)
       y2 = y1
@@ -246,7 +249,8 @@ contains
       ires2 = 0
       ierr2 = 5
       p2 = p1
-      call ks%init(neq, 4, 4, 2, .true.)
+      call ks%init(neq, 4, 4, 2, .true., ierr_init)
+      if (ierr_init /= 0) call fail('init', 'init failed')
       call p1%psetup(0.2_dp, y1, ydot1, wt, delta1, wk1, 0.05_dp, 3.0_dp, ires1, ierr1)
       call ks%setup(p2, s, 0.2_dp, y2, ydot2, delta2, wt, wk2, 3.0_dp, 0.05_dp, &
                     1.0e-16_dp, ires2, ierr2)
@@ -263,6 +267,7 @@ contains
       real(dp) :: y(neq), ydot(neq), wt1(neq), wt2(neq), x(neq), savr(neq)
       real(dp) :: wk1(neq), wk2(neq), r1(neq), r2(neq), sqrtn, rsqrtn
       integer :: ierr1, ierr2, code
+      integer :: ierr_init
       sqrtn = sqrt(real(neq, dp))
       rsqrtn = 1.0_dp/sqrtn
       do code = 0, 2
@@ -284,7 +289,8 @@ contains
          call dscal(neq, rsqrtn, wt1, 1)
          call p1%psolve(0.2_dp, y, ydot, savr, wk1, 3.0_dp, wt1, r1, 1.0e-3_dp, ierr1)
          call dscal(neq, sqrtn, wt1, 1)
-         call ks%init(neq, 4, 2, 2, .false.)
+         call ks%init(neq, 4, 2, 2, .false., ierr_init)
+         if (ierr_init /= 0) call fail('init', 'init failed')
          call ks%precondition(p2, 0.2_dp, y, ydot, savr, wk2, 3.0_dp, wt2, r2, &
                               1.0e-3_dp, ierr2)
          if (any(r1 /= r2) .or. any(wt1 /= wt2) .or. ierr1 /= ierr2 &

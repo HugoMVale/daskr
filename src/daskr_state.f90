@@ -24,7 +24,8 @@ module daskr_state
    implicit none
    private
 
-   public :: solver_options, solver_state, solver_state_init
+   public :: solver_options, solver_state, solver_state_init, release_state, &
+      copy_options
    public :: phi_columns, krylov_defaults, ic_defaults, default_stptol
 
    type :: solver_options
@@ -167,18 +168,22 @@ module daskr_state
 
 contains
 
-   pure subroutine solver_state_configure(self)
+   pure subroutine solver_state_configure(self, ierr)
    !! Sets up the linear solver (`direct` or `krylov`, as `config%krylov` says) and the
    !! maximum order of the BDF method from `config`. Call it after `init` and after
    !! `config` is set; the arrays of the solvers are zero.
       class(solver_state), intent(inout) :: self
+      integer, intent(out) :: ierr
+         !! `0` success; `1` out of memory (the arrays of the linear solver are not
+         !! allocated).
 
       associate (c => self%config)
          self%bdf%maxord = c%max_order
          if (c%krylov) then
-            call self%krylov%init(self%neq, c%maxl, c%kmp, c%nrmax, c%has_psetup)
+            call self%krylov%init(self%neq, c%maxl, c%kmp, c%nrmax, c%has_psetup, ierr)
          else
-            call self%direct%init(self%neq, c%banded, c%analytic_jacobian, c%ml, c%mu)
+            call self%direct%init(self%neq, c%banded, c%analytic_jacobian, c%ml, c%mu, &
+                                  ierr)
          end if
       end associate
    end subroutine solver_state_configure
@@ -238,7 +243,7 @@ contains
       stptol = epsilon(one)**0.6667_dp
    end function default_stptol
 
-   pure subroutine solver_state_init(self, neq, nrt, ncphi, with_vt)
+   pure subroutine solver_state_init(self, neq, nrt, ncphi, with_vt, ierr)
    !! Allocates the arrays of the state for a problem of size `neq` with `nrt` root
    !! functions and `ncphi` columns of `phi`, and sets all values to zero, except `id`,
    !! which is `1` (all variables differential). The linear solver is not initialized.
@@ -253,25 +258,66 @@ contains
          !! Number of columns of `phi`: the maximum order + 1 or more.
       logical, intent(in) :: with_vt
          !! The algebraic variables are excluded from the error test.
+      integer, intent(out) :: ierr
+         !! `0` success; `1` out of memory. After an error nothing is allocated.
 
       self%neq = neq
       self%nrt = nrt
-      allocate (self%config%icnstr(neq), self%config%id(neq))
+      allocate (self%config%icnstr(neq), self%config%id(neq), stat=ierr)
+      if (ierr /= 0) then
+         call release_state(self)
+         ierr = 1
+         return
+      end if
       self%config%icnstr = 0
       self%config%id = 1
-      call bdf_init(self%bdf, neq, ncphi)
-      call newton_init(self%newton, neq)
-      call root_init(self%roots, nrt)
-      allocate (self%wt(neq), self%yic(neq), self%ypic(neq), self%pwk(neq))
+      call bdf_init(self%bdf, neq, ncphi, ierr)
+      if (ierr == 0) call newton_init(self%newton, neq, ierr)
+      if (ierr == 0) call root_init(self%roots, nrt, ierr)
+      if (ierr == 0) then
+         allocate (self%wt(neq), self%yic(neq), self%ypic(neq), self%pwk(neq), stat=ierr)
+      end if
+      if (ierr == 0 .and. with_vt) allocate (self%vt(neq), stat=ierr)
+      if (ierr /= 0) then
+         call release_state(self)
+         ierr = 1
+         return
+      end if
       self%wt = zero
       self%yic = zero
       self%ypic = zero
       self%pwk = zero
-      if (with_vt) then
-         allocate (self%vt(neq))
-         self%vt = zero
-      end if
+      if (with_vt) self%vt = zero
    end subroutine solver_state_init
+
+   pure subroutine copy_options(dst, src)
+   !! `dst = src`, without allocating: the intrinsic assignment of a derived type with
+   !! allocatable components allocates them again, with no `stat=` (it would stop the
+   !! program, or crash, if memory ran out). The arrays `icnstr` and `id` of `dst` must be
+   !! allocated, with the shape of those of `src`. `src` is not changed.
+      type(solver_options), intent(inout) :: dst
+      type(solver_options), intent(inout) :: src
+
+      integer, allocatable :: src_icnstr(:), src_id(:), dst_icnstr(:), dst_id(:)
+
+      call move_alloc(src%icnstr, src_icnstr)
+      call move_alloc(src%id, src_id)
+      call move_alloc(dst%icnstr, dst_icnstr)
+      call move_alloc(dst%id, dst_id)
+      dst = src
+      call move_alloc(dst_icnstr, dst%icnstr)
+      call move_alloc(dst_id, dst%id)
+      dst%icnstr = src_icnstr
+      dst%id = src_id
+      call move_alloc(src_icnstr, src%icnstr)
+      call move_alloc(src_id, src%id)
+   end subroutine copy_options
+
+   pure subroutine release_state(self)
+   !! Deallocates all the arrays of the state, those of the linear solvers included, and
+   !! resets it.
+      type(solver_state), intent(out) :: self
+   end subroutine release_state
 
    impure subroutine solver_state_run(self, problem, t, tout, y, ydot, rtol, atol, &
                                       jroot, idid, ierr)

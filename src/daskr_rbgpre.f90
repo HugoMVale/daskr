@@ -81,7 +81,7 @@ module daskr_rbgpre
 !!    Consistent Initial Condition Calculation for Differential-Algebraic Systems,
 !!    SIAM Journal on Scientific Computing 19.5 (1998): 1495-1512.
 
-   use daskr_kinds, only: dp, one, half
+   use daskr_kinds, only: dp, i8, one, half
    use daskr_rbdpre, only: rblock_t
    implicit none
    private
@@ -293,6 +293,20 @@ contains
 
    end subroutine rbg_solve
 
+   pure subroutine rbg_preconditioner_free(self)
+   !! Deallocates the arrays that are allocated.
+      type(rbg_preconditioner), intent(inout) :: self
+
+      if (allocated(self%jigx)) deallocate (self%jigx)
+      if (allocated(self%jigy)) deallocate (self%jigy)
+      if (allocated(self%jxr)) deallocate (self%jxr)
+      if (allocated(self%jyr)) deallocate (self%jyr)
+      if (allocated(self%bd)) deallocate (self%bd)
+      if (allocated(self%ipbd)) deallocate (self%ipbd)
+      if (allocated(self%r1)) deallocate (self%r1)
+      if (allocated(self%uw)) deallocate (self%uw)
+   end subroutine rbg_preconditioner_free
+
    pure subroutine rbg_preconditioner_init(self, mx, my, ns, nsd, nxg, nyg, ierr)
    !! Sets the mesh and grouping parameters and allocates the arrays. It can be called
    !! again to change them.
@@ -313,8 +327,9 @@ contains
       integer, intent(in) :: nyg
          !! Number of groups in y-direction, `1 <= nyg <= my`.
       integer, intent(out) :: ierr
-         !! `0` success; `1` to `6`: illegal `mx`, `my`, `ns`, `nsd`, `nxg`, `nyg`. The
-         !! object is unusable after an error.
+         !! `0` success; `1` to `6`: illegal `mx`, `my`, `ns`, `nsd`, `nxg`, `nyg`; `7`:
+         !! out of memory (or an array with more than `huge(0)` elements). The object is
+         !! unusable after an error, and holds no memory.
 
       integer :: maxm
       integer, allocatable :: jgx(:), jgy(:)
@@ -346,15 +361,28 @@ contains
       self%ngy = nyg
 
       maxm = max(mx, my)
-      allocate (jgx(maxm + 1), jgy(maxm + 1))
-      if (allocated(self%jigx)) deallocate (self%jigx, self%jigy, self%jxr, self%jyr)
-      allocate (self%jigx(maxm), self%jigy(maxm), self%jxr(maxm), self%jyr(maxm))
+      call rbg_preconditioner_free(self)
+      if (int(ns, i8)*ns*nxg*nyg > huge(0) .or. int(ns, i8)*mx*my > huge(0) &
+          .or. int(maxm, i8) + 1 > huge(0)) then
+         ierr = 7
+         self%ns = 0
+         return
+      end if
+      allocate (jgx(maxm + 1), jgy(maxm + 1), self%jigx(maxm), self%jigy(maxm), &
+                self%jxr(maxm), self%jyr(maxm), stat=ierr)
+      if (ierr == 0) then
+         allocate (self%bd(ns*ns*nxg*nyg), self%ipbd(ns*nxg*nyg), self%r1(ns), &
+                   self%uw(ns*mx*my), stat=ierr)
+      end if
+      if (ierr /= 0) then
+         ierr = 7
+         self%ns = 0
+         call rbg_preconditioner_free(self)
+         return
+      end if
       call set_grouping(mx, nxg, jgx, self%jigx, self%jxr)
       call set_grouping(my, nyg, jgy, self%jigy, self%jyr)
 
-      if (allocated(self%bd)) deallocate (self%bd, self%ipbd, self%r1, self%uw)
-      allocate (self%bd(ns*ns*nxg*nyg), self%ipbd(ns*nxg*nyg), self%r1(ns), &
-                self%uw(ns*mx*my))
       self%bd = 0
       self%ipbd = 0
 

@@ -76,7 +76,7 @@ module daskr_rbdpre
 !!    Consistent Initial Condition Calculation for Differential-Algebraic Systems,
 !!    SIAM Journal on Scientific Computing 19.5 (1998): 1495-1512.
 
-   use daskr_kinds, only: dp, one
+   use daskr_kinds, only: dp, i8, one
    implicit none
    private
 
@@ -229,6 +229,16 @@ contains
 
    end subroutine rbd_solve
 
+   pure subroutine rbd_preconditioner_free(self)
+   !! Deallocates the arrays that are allocated.
+      type(rbd_preconditioner), intent(inout) :: self
+
+      if (allocated(self%bd)) deallocate (self%bd)
+      if (allocated(self%ipbd)) deallocate (self%ipbd)
+      if (allocated(self%r1)) deallocate (self%r1)
+      if (allocated(self%uw)) deallocate (self%uw)
+   end subroutine rbd_preconditioner_free
+
    pure subroutine rbd_preconditioner_init(self, mx, my, ns, nsd, ierr)
    !! Sets the mesh parameters and allocates the arrays. It can be called again to change
    !! the mesh.
@@ -245,9 +255,9 @@ contains
          !! point have time derivatives, and the remaining `ns - nsd` do not;
          !! `0 <= nsd <= ns`.
       integer, intent(out) :: ierr
-         !! `0` success; `1`, `2`, `3`, `4`: illegal `mx`, `my`, `ns`, `nsd`. The object
-         !! is
-         !! unusable after an error.
+         !! `0` success; `1`, `2`, `3`, `4`: illegal `mx`, `my`, `ns`, `nsd`; `5`: out of
+         !! memory (or an array with more than `huge(0)` elements). The object is
+         !! unusable after an error, and holds no memory.
 
       self%ns = 0
       self%factored = .false.
@@ -268,8 +278,20 @@ contains
       self%my = my
       self%ns = ns
       self%nsd = nsd
-      if (allocated(self%bd)) deallocate (self%bd, self%ipbd, self%r1, self%uw)
-      allocate (self%bd(ns*ns*mx*my), self%ipbd(ns*mx*my), self%r1(ns), self%uw(ns*mx*my))
+      call rbd_preconditioner_free(self)
+      if (int(ns, i8)*ns*mx*my > huge(0)) then
+         ierr = 5
+         self%ns = 0
+         return
+      end if
+      allocate (self%bd(ns*ns*mx*my), self%ipbd(ns*mx*my), self%r1(ns), &
+                self%uw(ns*mx*my), stat=ierr)
+      if (ierr /= 0) then
+         ierr = 5
+         self%ns = 0
+         call rbd_preconditioner_free(self)
+         return
+      end if
       self%bd = 0
       self%ipbd = 0
 

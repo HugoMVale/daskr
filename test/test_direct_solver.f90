@@ -272,6 +272,7 @@ contains
       integer, allocatable :: piv(:)
       real(dp) :: cj, uround
       integer :: i, k, ires, ierr, ierr_ref
+      integer :: ierr_init
       character(len=80) :: name
 
       write (name, '(a,l1,a,i0,a,i0)') 'stale matrix: banded=', banded, ' ml=', ml, &
@@ -285,8 +286,10 @@ contains
       p2 = p1
       p3 = p1
 
-      call ds%init(neq, banded, .true., ml, mu)
-      call fresh%init(neq, banded, .true., ml, mu)
+      call ds%init(neq, banded, .true., ml, mu, ierr_init)
+      call check(ierr_init == 0, 'init', 'init failed')
+      call fresh%init(neq, banded, .true., ml, mu, ierr_init)
+      call check(ierr_init == 0, 'init', 'init failed')
       allocate (y(neq), yd(neq), d(neq), wt(neq), e(neq), b1(neq), b2(neq), b3(neq), &
                 s(neq), piv(neq))
       uround = epsilon(1.0_dp)
@@ -340,6 +343,7 @@ contains
       integer, allocatable :: piv(:)
       real(dp) :: cj, h, uround
       integer :: i, ires, ierr, ierr_ref, nre_expected
+      integer :: ierr_init
       logical :: fd_failure
       character(len=80) :: name
 
@@ -350,7 +354,8 @@ contains
       pref = p
       pref%mode = merge(normal, mode, mode == failing)
 
-      call ds%init(neq, banded, user_jac, ml, mu)
+      call ds%init(neq, banded, user_jac, ml, mu, ierr_init)
+      call check(ierr_init == 0, 'init', 'init failed')
       call check(.not. ds%iterative .and. ds%has_setup, name, 'flags')
 
       ! Inputs.

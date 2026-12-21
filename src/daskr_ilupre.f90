@@ -53,7 +53,7 @@ module daskr_ilupre
 !! The program [[example_heat_ilu]] demonstrates the use of this preconditioner.
 
    use, intrinsic :: iso_c_binding, only: c_ptr
-   use daskr_kinds, only: dp, zero, one
+   use daskr_kinds, only: dp, i8, zero, one
    use daskr_problem, only: res_t
    implicit none
    private
@@ -476,7 +476,8 @@ contains
       type(ilu_options), intent(in) :: o
          !! Options.
       integer, intent(out) :: ierr
-         !! `0` success; else the error flag of `init`.
+         !! `0` success; else the error flag of `init` (`41` if a length is larger than
+         !! `huge(0)`).
       integer, intent(out) :: nnzmx
          !! Maximum number of nonzeros of the Jacobian.
       integer, intent(out) :: lenplumx
@@ -506,9 +507,36 @@ contains
       end if
       if (ierr /= 0) return
 
+      ! The lengths, in 64 bits: they must not overflow.
+      if (int(o%lenpfac, i8)*neq + int(o%lenplufac, i8)*neq > huge(0) &
+          .or. 2_i8*neq + 1 > huge(0)) then
+         ierr = 41
+         return
+      end if
       nnzmx = o%lenpfac*neq
       lenplumx = nnzmx + o%lenplufac*neq
    end subroutine ilu_check
+
+   pure subroutine ilu_preconditioner_free(self)
+   !! Deallocates the arrays that are allocated.
+      type(ilu_preconditioner), intent(inout) :: self
+
+      if (allocated(self%jac)) deallocate (self%jac)
+      if (allocated(self%jac_ja)) deallocate (self%jac_ja)
+      if (allocated(self%jac_ia)) deallocate (self%jac_ia)
+      if (allocated(self%rownrms)) deallocate (self%rownrms)
+      if (allocated(self%plu)) deallocate (self%plu)
+      if (allocated(self%jlu)) deallocate (self%jlu)
+      if (allocated(self%ju)) deallocate (self%ju)
+      if (allocated(self%perm)) deallocate (self%perm)
+      if (allocated(self%qperm)) deallocate (self%qperm)
+      if (allocated(self%rwk1)) deallocate (self%rwk1)
+      if (allocated(self%iwk1)) deallocate (self%iwk1)
+      if (allocated(self%iperm)) deallocate (self%iperm)
+      if (allocated(self%yw)) deallocate (self%yw)
+      if (allocated(self%ydw)) deallocate (self%ydw)
+      if (allocated(self%wk)) deallocate (self%wk)
+   end subroutine ilu_preconditioner_free
 
    pure subroutine ilu_preconditioner_init(self, neq, options, ierr)
    !! Checks the options and allocates the storage. It can be called again to change them.
@@ -520,8 +548,9 @@ contains
       integer, intent(out) :: ierr
          !! `0` success; `1`, `2`, `3`, `4`, `5`, `6`, `9` illegal `ml`, `mu`, `lenpfac`,
          !! `lenplufac`, `method`, `lfil`, `norm_type`; `21` illegal `tolilut`; `22`
-         !! illegal `permtol` (only for `ILUTP`); `40` illegal `neq` (`< 1`). The object
-         !! is unusable after an error.
+         !! illegal `permtol` (only for `ILUTP`); `40` illegal `neq` (`< 1`); `41` out of
+         !! memory (or an array with more than `huge(0)` elements). The object is
+         !! unusable after an error, and holds no memory.
 
       integer :: nnzmx, lenplumx, nnorm, nperm, niperm
 
@@ -543,16 +572,18 @@ contains
       nnorm = merge(neq, 0, options%row_norm)
       nperm = merge(neq, 0, options%reorder)
       niperm = merge(2*neq, 0, options%method == ILU_METHOD_ILUTP)
-      if (allocated(self%jac)) then
-         deallocate (self%jac, self%jac_ja, self%jac_ia, self%rownrms, self%plu, &
-                     self%jlu, self%ju, self%perm, self%qperm, self%rwk1, self%iwk1, &
-                     self%iperm, self%yw, self%ydw, self%wk)
-      end if
+      call ilu_preconditioner_free(self)
       allocate (self%jac(nnzmx), self%jac_ja(nnzmx), self%jac_ia(neq + 1), &
                 self%rownrms(nnorm), self%plu(lenplumx), self%jlu(lenplumx), &
                 self%ju(lenplumx), self%perm(nperm), self%qperm(nperm), &
                 self%rwk1(neq), self%iwk1(2*neq), self%iperm(niperm), self%yw(neq), &
-                self%ydw(neq), self%wk(neq))
+                self%ydw(neq), self%wk(neq), stat=ierr)
+      if (ierr /= 0) then
+         ierr = 41
+         self%neq = 0
+         call ilu_preconditioner_free(self)
+         return
+      end if
       self%jac = 0
       self%jac_ja = 0
       self%jac_ia = 0

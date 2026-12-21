@@ -9,6 +9,8 @@ module daskr_status_codes
 !!   29 do not exist; 1, 4, 5 and 12 concern only its calling sequence and do not occur
 !!   here), 40 and above are those of the Fortran API, 50 and above those of the C
 !!   API.
+!! * `DASKR_OUT_OF_MEMORY = -20`, outside the values of `idid` (-15 was an internal error
+!!   of DASKR): an allocation failed. The library never stops the program for it.
 
    implicit none
    private
@@ -172,6 +174,10 @@ module daskr_status_codes
       !! the Krylov iteration did not converge
    integer, parameter, public :: DASKR_ILLEGAL_INPUT = idid_illegal_input
       !! illegal input; the reason is in `detail`
+   integer, parameter, public :: DASKR_OUT_OF_MEMORY = -20
+      !! the memory for the arrays of the solver could not be allocated (or their size is
+      !! larger than the largest default integer): after `initialize` the solver is not
+      !! initialized, after `start` it is not started. Not a value of `idid` of DASKR.
 
    integer, parameter, public :: DASKR_MESSAGE_LEN = 160
       !! Length of the result of `message`.
@@ -242,6 +248,8 @@ contains
          text = 'the Krylov iteration did not converge'
       case (DASKR_ILLEGAL_INPUT)
          text = 'illegal input: '//trim(illegal_text(self%detail))
+      case (DASKR_OUT_OF_MEMORY)
+         text = 'out of memory: an array of the solver could not be allocated'
       case default
          text = 'unknown status code'
       end select

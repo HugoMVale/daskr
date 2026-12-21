@@ -1,7 +1,7 @@
 module daskr_krylov
 !! Preconditioned GMRES for the Krylov methods.
 
-   use daskr_kinds, only: dp, zero, one
+   use daskr_kinds, only: dp, i8, zero, one
    use daskr_blas_interfaces, only: daxpy, dcopy, ddot, dnrm2, dscal
    use daskr_linear_solver, only: linear_solver
    use daskr_problem, only: dae_problem
@@ -50,7 +50,7 @@ module daskr_krylov
 
 contains
 
-   pure subroutine krylov_solver_init(self, neq, maxl, kmp, nrmax, has_setup)
+   pure subroutine krylov_solver_init(self, neq, maxl, kmp, nrmax, has_setup, ierr)
    !! Set the parameters of the solver and allocate its work arrays. The arguments
    !! are not checked: the driver does it.
       class(krylov_solver), intent(inout) :: self
@@ -65,10 +65,18 @@ contains
          !! Maximum number of restarts.
       logical, intent(in) :: has_setup
          !! `.true.` if the preconditioner has a setup (`info(15) = 1`).
+      integer, intent(out) :: ierr
+         !! `0` success; `1` out of memory, or an array with more elements than
+         !! `huge(0)`. After an error the arrays are not allocated.
 
       ! A pure procedure cannot have a polymorphic `intent(out)` argument: reset by hand
-      if (allocated(self%v)) deallocate (self%v, self%r, self%hes, self%q, self%wk, &
-                                         self%dl, self%z)
+      call krylov_solver_free(self)
+      ierr = 0
+      if (int(neq, i8)*(int(maxl, i8) + 1) > huge(0) .or. int(neq, i8) + 1 > huge(0) &
+          .or. (int(maxl, i8) + 1)*maxl > huge(0) .or. 2_i8*maxl > huge(0)) then
+         ierr = 1
+         return
+      end if
       self%cj_setup = zero
       self%neq = neq
       self%iterative = .true.
@@ -78,11 +86,29 @@ contains
       self%nrmax = nrmax
       self%sqrtn = sqrt(real(neq, dp))
       self%rsqrtn = 1.0_dp/self%sqrtn
-      allocate (self%v(neq, maxl + 1), self%r(neq + 1), self%hes(maxl + 1, maxl))
-      allocate (self%q(2*maxl), self%wk(neq))
-      allocate (self%dl(neq), self%z(neq))
+      allocate (self%v(neq, maxl + 1), self%r(neq + 1), self%hes(maxl + 1, maxl), &
+                stat=ierr)
+      if (ierr == 0) allocate (self%q(2*maxl), self%wk(neq), stat=ierr)
+      if (ierr == 0) allocate (self%dl(neq), self%z(neq), stat=ierr)
+      if (ierr /= 0) then
+         ierr = 1
+         call krylov_solver_free(self)
+      end if
 
    end subroutine krylov_solver_init
+
+   pure subroutine krylov_solver_free(self)
+   !! Deallocates the work arrays that are allocated.
+      class(krylov_solver), intent(inout) :: self
+
+      if (allocated(self%v)) deallocate (self%v)
+      if (allocated(self%r)) deallocate (self%r)
+      if (allocated(self%hes)) deallocate (self%hes)
+      if (allocated(self%q)) deallocate (self%q)
+      if (allocated(self%wk)) deallocate (self%wk)
+      if (allocated(self%dl)) deallocate (self%dl)
+      if (allocated(self%z)) deallocate (self%z)
+   end subroutine krylov_solver_free
 
    impure subroutine krylov_solver_setup(self, problem, stats, t, y, ydot, delta, wt, &
                                          wk, cj, h, uround, ires, ierr)

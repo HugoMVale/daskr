@@ -20,7 +20,8 @@ module daskr_capi
       DASKR_ERROR_TEST_FAILED, DASKR_CONVERGENCE_FAILED, DASKR_SINGULAR_MATRIX, &
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
       DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
-      DASKR_KRYLOV_FAILED, DASKR_ILLEGAL_INPUT, illegal_callback, illegal_neq, &
+      DASKR_KRYLOV_FAILED, DASKR_ILLEGAL_INPUT, DASKR_OUT_OF_MEMORY, illegal_callback, &
+      illegal_neq, &
       illegal_not_initialized, illegal_nrt, illegal_option, illegal_size
    use daskr_api, only: daskr_solver, daskr_config, DASKR_KRYLOV
    use daskr_banpre, only: banded_preconditioner
@@ -45,6 +46,10 @@ module daskr_capi
    integer, parameter :: illegal_reentrant_call = 52
       !! A callback called a function of the C API on its own handle.
    integer, parameter :: illegal_preconditioner = 53
+
+   ! Error flags of `init` of the built-in preconditioners that mean out of memory
+   integer, parameter :: oom_banded = 4
+   integer, parameter :: oom_ilu = 41
       !! An option of the built-in preconditioner is illegal.
 
    ! Preconditioners of the configuration (`enum daskr_preconditioner`)
@@ -243,7 +248,7 @@ module daskr_capi
    ! never written, so that all threads can read them without a race (a function that
    ! builds a text at each call would need a buffer, and `write` is forbidden in `src/`).
    integer, parameter :: NAME_LEN = 48
-   integer, parameter :: NCODES = 20
+   integer, parameter :: NCODES = 21
    integer, parameter :: CODES(NCODES) = [DASKR_SUCCESS, DASKR_STEP_TAKEN, &
       DASKR_TSTOP_REACHED, DASKR_TOUT_REACHED, DASKR_INITIAL_CONDITIONS, &
       DASKR_ROOT_FOUND, DASKR_TOO_MANY_STEPS, DASKR_TOO_MUCH_ACCURACY, &
@@ -251,7 +256,7 @@ module daskr_capi
       DASKR_CONVERGENCE_FAILED, DASKR_SINGULAR_MATRIX, &
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
       DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
-      DASKR_KRYLOV_FAILED, DASKR_ILLEGAL_INPUT]
+      DASKR_KRYLOV_FAILED, DASKR_ILLEGAL_INPUT, DASKR_OUT_OF_MEMORY]
    character(kind=c_char, len=NAME_LEN), target :: status_names(NCODES) = &
       [character(kind=c_char, len=NAME_LEN) :: &
        'DASKR_SUCCESS'//c_null_char, 'DASKR_STEP_TAKEN'//c_null_char, &
@@ -265,7 +270,7 @@ module daskr_capi
        'DASKR_CALLBACK_RECOVERABLE'//c_null_char, 'DASKR_CALLBACK_STOP'//c_null_char, &
        'DASKR_INITIAL_CONDITIONS_FAILED'//c_null_char, &
        'DASKR_PSOLVE_FAILED'//c_null_char, 'DASKR_KRYLOV_FAILED'//c_null_char, &
-       'DASKR_ILLEGAL_INPUT'//c_null_char]
+       'DASKR_ILLEGAL_INPUT'//c_null_char, 'DASKR_OUT_OF_MEMORY'//c_null_char]
    character(kind=c_char, len=8), target :: unknown_name = 'unknown'//c_null_char
       !! Result of `daskr_status_string` for a value that is not a code. Read-only.
    character(kind=c_char, len=40), target :: null_handle_message = &
@@ -542,6 +547,7 @@ contains
       type(daskr_config) :: fc
       type(daskr_status) :: status
       integer :: ierr, n
+      logical :: oom
       character(len=40) :: name
 
       if (.not. enter(s, ctx, code)) return
@@ -593,7 +599,11 @@ contains
       call check_precond(ctx, cfg, cbf, code, ok)
       if (.not. ok) return
 
-      call to_fortran_config(cfg, n, fc)
+      call to_fortran_config(cfg, n, fc, ierr)
+      if (ierr /= 0) then
+         call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
+         return
+      end if
       fcb%res => ctx_res
       if (c_associated(cbf%jac)) fcb%jac => ctx_jac
       if (c_associated(cbf%roots)) fcb%roots => ctx_roots
@@ -626,6 +636,12 @@ contains
          call ctx%ilupre%init(n, to_ilu_options(cfg), ierr)
          name = ilu_option_name(ierr)
       end select
+      oom = (cfg%preconditioner == DASKR_PRECOND_BANDED .and. ierr == oom_banded) &
+            .or. (cfg%preconditioner == DASKR_PRECOND_ILU .and. ierr == oom_ilu)
+      if (oom) then
+         call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
+         return
+      end if
       if (ierr /= 0) then
          call reject(ctx, illegal_preconditioner, 'illegal '//trim(name), code)
          return
@@ -636,7 +652,11 @@ contains
       ctx%nroots = nroots
       ctx%ntol = cfg%ntol
       if (allocated(ctx%jroot)) deallocate (ctx%jroot)
-      allocate (ctx%jroot(nroots))
+      allocate (ctx%jroot(nroots), stat=ierr)
+      if (ierr /= 0) then
+         call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
+         return
+      end if
       ctx%jroot = 0
       ctx%initialized = .true.
       call store(ctx, status, code)
@@ -670,15 +690,30 @@ contains
       ok = .true.
    end subroutine check_precond
 
-   impure subroutine to_fortran_config(cfg, neq, fc)
+   impure subroutine to_fortran_config(cfg, neq, fc, ierr)
    !! The configuration of the Fortran API for `cfg`, whose pointers are checked.
       type(config_c), intent(in) :: cfg
       integer, intent(in) :: neq
       type(daskr_config), intent(out) :: fc
+      integer, intent(out) :: ierr
+         !! `0` success; `1` out of memory.
 
+      integer :: i
       real(c_double), pointer :: x(:)
       integer(c_int), pointer :: k(:)
 
+      ierr = 0
+      allocate (fc%rtol(cfg%ntol), fc%atol(cfg%ntol), stat=ierr)
+      if (ierr == 0 .and. c_associated(cfg%constraints)) then
+         allocate (fc%constraints(neq), stat=ierr)
+      end if
+      if (ierr == 0 .and. c_associated(cfg%algebraic)) then
+         allocate (fc%algebraic(neq), stat=ierr)
+      end if
+      if (ierr /= 0) then
+         ierr = 1
+         return
+      end if
       call c_f_pointer(cfg%rtol, x, [int(cfg%ntol)])
       fc%rtol = x
       call c_f_pointer(cfg%atol, x, [int(cfg%ntol)])
@@ -698,7 +733,9 @@ contains
       fc%initial_conditions = cfg%initial_conditions
       if (c_associated(cfg%algebraic)) then
          call c_f_pointer(cfg%algebraic, k, [neq])
-         fc%algebraic = k /= 0
+         do i = 1, neq
+            fc%algebraic(i) = k(i) /= 0
+         end do
       end if
       fc%exclude_algebraic = cfg%exclude_algebraic /= 0
       fc%initial_max_iterations = cfg%initial_max_iterations
@@ -823,6 +860,7 @@ contains
       real(c_double), pointer :: ts, yp(:), ydp(:)
       real(c_double), allocatable, target :: ytmp(:), ydtmp(:)
       type(daskr_status) :: status
+      integer :: ierr
 
       if (.not. enter(s, ctx, code)) return
       call ready(ctx, code, ok)
@@ -830,13 +868,21 @@ contains
       if (c_associated(y)) then
          call c_f_pointer(y, yp, [ctx%neq])
       else
-         allocate (ytmp(ctx%neq))
+         allocate (ytmp(ctx%neq), stat=ierr)
+         if (ierr /= 0) then
+            call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
+            return
+         end if
          yp => ytmp
       end if
       if (c_associated(ydot)) then
          call c_f_pointer(ydot, ydp, [ctx%neq])
       else
-         allocate (ydtmp(ctx%neq))
+         allocate (ydtmp(ctx%neq), stat=ierr)
+         if (ierr /= 0) then
+            call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
+            return
+         end if
          ydp => ydtmp
       end if
       ctx%busy = .true.
@@ -1048,6 +1094,7 @@ contains
       logical :: ok
       real(c_double), pointer :: r(:), a(:)
       real(dp), allocatable :: rt(:), at(:)
+      type(daskr_status) :: status
 
       if (.not. enter(s, ctx, code)) return
       call ready(ctx, code, ok)
@@ -1062,7 +1109,11 @@ contains
       end if
       call c_f_pointer(rtol, r, [ctx%ntol])
       call c_f_pointer(atol, a, [ctx%ntol])
-      call ctx%solver%tolerances(rt, at)
+      call ctx%solver%tolerances(rt, at, status)
+      if (status%code /= DASKR_SUCCESS) then
+         call store(ctx, status, code)
+         return
+      end if
       r = rt(1:ctx%ntol)
       a = at(1:ctx%ntol)
       code = DASKR_SUCCESS

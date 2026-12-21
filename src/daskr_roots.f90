@@ -39,15 +39,24 @@ module daskr_roots
 
 contains
 
-   pure subroutine root_init(root, nrt)
+   pure subroutine root_init(root, nrt, ierr)
    !! Allocates the arrays of `root` for `nrt` root functions, and sets all values to
    !! zero.
       type(root_state), intent(out) :: root
          !! State of the root search.
       integer, intent(in) :: nrt
          !! Number of root functions.
+      integer, intent(out) :: ierr
+         !! `0` success; `1` out of memory. After an error the arrays are not allocated.
 
-      allocate (root%r0(nrt), root%r1(nrt), root%rx(nrt))
+      allocate (root%r0(nrt), root%r1(nrt), root%rx(nrt), stat=ierr)
+      if (ierr /= 0) then
+         ierr = 1
+         if (allocated(root%r0)) deallocate (root%r0)
+         if (allocated(root%r1)) deallocate (root%r1)
+         if (allocated(root%rx)) deallocate (root%rx)
+         return
+      end if
       root%r0 = zero
       root%r1 = zero
       root%rx = zero

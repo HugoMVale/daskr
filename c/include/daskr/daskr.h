@@ -10,8 +10,8 @@
  *
  * Conventions:
  * - All functions that take a handle return a status code (enum daskr_status_code): success
- *   if it is not negative. The library never stops the program, except when memory runs out
- *   (see daskr_create()).
+ *   if it is not negative. The library never stops the program: when memory runs out, the
+ *   function returns DASKR_OUT_OF_MEMORY (daskr_create(): NULL).
  * - Arrays: indices start at 0; matrices are stored by columns (column-major).
  * - Booleans are `int`: 0 is false, any other value is true.
  * - The solver copies every array that it receives (configuration, initial values), so that
@@ -94,7 +94,14 @@ enum daskr_status_code {
     DASKR_KRYLOV_FAILED = -14,
     /** Illegal input; daskr_status_detail() gives the reason (enum daskr_illegal_reason)
      *  and daskr_message() describes it. */
-    DASKR_ILLEGAL_INPUT = -33
+    DASKR_ILLEGAL_INPUT = -33,
+    /** An allocation failed (or an array would have more than INT_MAX elements). It is
+     *  returned by daskr_initialize(), after which the handle is not initialized, by
+     *  daskr_start(), after which no integration is started, and by the functions that
+     *  allocate a temporary array. The handle is still valid: a correct call sequence
+     *  (daskr_initialize(), daskr_start(), ...) works again, and daskr_destroy() releases
+     *  everything. It is not a value of `idid` of the original DASKR. */
+    DASKR_OUT_OF_MEMORY = -20
 };
 
 /**
@@ -427,8 +434,7 @@ typedef struct {
 /** @brief Version of the ABI of the library; compare it with DASKR_ABI_VERSION. */
 DASKR_EXTERN int daskr_abi_version(void);
 
-/** @brief Creates a handle; NULL if memory runs out. Elsewhere, running out of memory stops
- *         the program. */
+/** @brief Creates a handle; NULL if memory runs out. */
 DASKR_EXTERN daskr_solver *daskr_create(void);
 
 /** @brief Releases a handle and all its memory. NULL is ignored, and so is a handle whose
@@ -449,8 +455,8 @@ DASKR_EXTERN void daskr_config_defaults(daskr_config *config);
  * @param cb      Callbacks (copied).
  * @param data    User data, passed to all the callbacks; may be NULL.
  * @param config  Options (copied, with their arrays).
- * @return DASKR_SUCCESS, or DASKR_ILLEGAL_INPUT. After a failure the handle is not
- *         initialized. The built-in preconditioners count their calls of `res` from
+ * @return DASKR_SUCCESS, DASKR_ILLEGAL_INPUT or DASKR_OUT_OF_MEMORY. After a failure the
+ *         handle is not initialized. The built-in preconditioners count their calls of `res` from
  *         initialization (daskr_start() resets the counter).
  */
 DASKR_EXTERN int daskr_initialize(daskr_solver *s, int neq, int nroots,
@@ -461,7 +467,9 @@ DASKR_EXTERN int daskr_initialize(daskr_solver *s, int neq, int nroots,
  * @brief Begins an integration at `t0` with the values `y0` and `ydot0` (`neq` elements,
  *        copied). It resets the counters, the tolerances, and the options that
  *        daskr_set_max_step() and daskr_set_max_order() changed.
- * @return DASKR_SUCCESS, or DASKR_ILLEGAL_INPUT.
+ * @return DASKR_SUCCESS, DASKR_ILLEGAL_INPUT or DASKR_OUT_OF_MEMORY; after the latter, no
+ *         integration is started: daskr_solve() and daskr_step() are illegal until a
+ *         daskr_start() succeeds.
  */
 DASKR_EXTERN int daskr_start(daskr_solver *s, double t0, const double *y0,
                              const double *ydot0);
@@ -476,7 +484,8 @@ DASKR_EXTERN int daskr_start(daskr_solver *s, double t0, const double *y0,
  *               step size, which the calculation uses).
  * @param y      NULL, or `neq` elements: the computed `y`.
  * @param ydot   NULL, or `neq` elements: the computed `ydot`.
- * @return DASKR_INITIAL_CONDITIONS on success, or a negative code.
+ * @return DASKR_INITIAL_CONDITIONS on success, or a negative code (DASKR_OUT_OF_MEMORY if
+ *         a temporary array cannot be allocated: nothing was done).
  */
 DASKR_EXTERN int daskr_correct_initial(daskr_solver *s, double tout, const double *tstop,
                                        double *y, double *ydot);

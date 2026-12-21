@@ -630,7 +630,9 @@ program test_api
       DASKR_ZERO_WEIGHT, DASKR_PRECONDITIONER_FAILED, DASKR_ERROR_TEST_FAILED, &
       DASKR_CONVERGENCE_FAILED, DASKR_SINGULAR_MATRIX, &
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
-      DASKR_PSOLVE_FAILED, DASKR_KRYLOV_FAILED, DASKR_MESSAGE_LEN
+      DASKR_PSOLVE_FAILED, DASKR_KRYLOV_FAILED, DASKR_MESSAGE_LEN, DASKR_OUT_OF_MEMORY, &
+      banded_preconditioner, ilu_options, ilu_preconditioner, rbd_preconditioner, &
+      rbg_preconditioner
    use daskr_status_codes, only: illegal_atol, illegal_callback, illegal_epli, &
       illegal_h0, illegal_hmax, illegal_ic_after_step, illegal_ic_controls, &
       illegal_icnstr, &
@@ -660,6 +662,7 @@ program test_api
    call test_max_order_and_ic_sizes()
    call test_start_resets()
    call test_status_messages()
+   call test_out_of_memory()
 
    if (nfail > 0) then
       print '(a,i0,a)', 'test_api: ', nfail, ' failures'
@@ -1982,6 +1985,10 @@ contains
       call same_value(DASKR_PSOLVE_FAILED, -13, 'DASKR_PSOLVE_FAILED')
       call same_value(DASKR_KRYLOV_FAILED, -14, 'DASKR_KRYLOV_FAILED')
       call same_value(DASKR_ILLEGAL_INPUT, -33, 'DASKR_ILLEGAL_INPUT')
+      call same_value(DASKR_OUT_OF_MEMORY, -20, 'DASKR_OUT_OF_MEMORY')
+      call text_is(daskr_status(DASKR_OUT_OF_MEMORY, 0), 'out of memory: an array of '// &
+                   'the solver could not be allocated', 'message: out of memory')
+      call check_ok(daskr_status(DASKR_OUT_OF_MEMORY, 0), .false., 'ok: out of memory')
       call same_value(illegal_epli, 23, 'illegal_epli')
       call same_value(illegal_nrmax, 22, 'illegal_nrmax')
       call same_value(illegal_kmp, 21, 'illegal_kmp')
@@ -2114,6 +2121,125 @@ contains
       if (s3%nst /= s2%nst .or. s3%nre /= s2%nre &
           .or. s3%nrte /= s2%nrte) call fail('interleaved: counters of b')
    end subroutine test_interleaved
+
+   impure subroutine test_out_of_memory()
+   !! Out of memory is a status. Sizes that cannot be allocated, because an array would
+   !! have more than `huge(0)` elements (a dense matrix of `neq >= 46341`, ...): the same
+   !! code as an allocation that fails, but reproducible, with the small arrays that are
+   !! allocated before. After the failure the solver is not initialized, and a correct
+   !! sequence works and gives what a new solver gives. (The allocation failures of the
+   !! operating system are tested in `c/test/test_memory.c`.)
+      type(daskr_solver) :: s, f
+      type(daskr_config) :: cfg
+      type(daskr_callbacks) :: cb
+      type(ctx_t), target :: ctx
+      type(banded_preconditioner) :: bp
+      type(ilu_preconditioner) :: ip
+      type(rbd_preconditioner) :: rd
+      type(rbg_preconditioner) :: rg
+      real(dp) :: t, y(3), yd(3), t2, y2(3), yd2(3)
+      real(dp), allocatable :: rt(:), at(:)
+      type(daskr_status) :: st
+      integer :: ierr
+
+      ctx%id = 1
+      cb%res => new_res
+      cb%data = c_loc(ctx)
+      cfg%rtol = [1.0e-6_dp]
+      cfg%atol = [1.0e-9_dp]
+
+      ! The result of a solver that never failed
+      call expect(f%initialize(cb, 3, cfg), 0, 0, 'oom: initialize fresh')
+      call expect(f%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), 0, 0, &
+                  'oom: start fresh')
+      call need_ok(f%solve(4.0_dp, t2, y2, yd2), 'oom: solve fresh')
+
+      ! Dense: neq**2 > huge(0)
+      call expect(s%initialize(cb, 46341, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: dense')
+      call ill(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
+               illegal_not_initialized, 'oom: start after dense')
+      call oom_then_normal(s, cb, cfg, 'oom: after dense', t2, y2, yd2)
+
+      ! Banded: (2*ml + mu + 1)*neq > huge(0)
+      cfg%linear_solver = DASKR_BANDED
+      cfg%ml = 39999
+      cfg%mu = 39999
+      call expect(s%initialize(cb, 40000, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: banded')
+      call ill(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
+               illegal_not_initialized, 'oom: start after banded')
+      call oom_then_normal(s, cb, cfg, 'oom: after banded', t2, y2, yd2)
+
+      ! Krylov: neq*(maxl + 1) > huge(0)
+      cfg%linear_solver = DASKR_KRYLOV
+      cfg%krylov_max_dimension = 50000
+      call expect(s%initialize(cb, 50000, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: krylov')
+      call ill(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
+               illegal_not_initialized, 'oom: start after krylov')
+      call oom_then_normal(s, cb, cfg, 'oom: after krylov', t2, y2, yd2)
+
+      ! A failed initialization of an initialized solver leaves it not initialized
+      cfg%linear_solver = DASKR_DENSE
+      cfg%krylov_max_dimension = 0
+      call expect(s%initialize(cb, 3, cfg), 0, 0, 'oom: initialize')
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), 0, 0, &
+                  'oom: start')
+      call expect(s%initialize(cb, 46341, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: again')
+      call ill(s%solve(1.0_dp, t, y, yd), illegal_not_initialized, 'oom: solve')
+      call ill(s%step(1.0_dp, t, y, yd), illegal_not_initialized, 'oom: step')
+      call ill(s%correct_initial(1.0_dp), illegal_not_initialized, 'oom: correct')
+      call ill(s%set_max_step(1.0_dp), illegal_not_initialized, 'oom: set_max_step')
+      call oom_then_normal(s, cb, cfg, 'oom: after again', t2, y2, yd2)
+      call s%tolerances(rt, at, st)
+      call expect(st, DASKR_SUCCESS, 0, 'oom: tolerances')
+      if (size(rt) /= 1 .or. size(at) /= 1) call fail('oom: tolerances size')
+
+      ! The preconditioners: `init` returns its own error flag
+      call bp%init(40000, 39999, 39999, ierr)
+      call same_value(ierr, 4, 'oom: banded preconditioner')
+      call bp%init(10, 1, 1, ierr)
+      call same_value(ierr, 0, 'oom: banded preconditioner again')
+      call ip%init(3, ilu_options(ml=1, mu=1, lenpfac=715827883, lenplufac=2, &
+                                  lfil=1), ierr)
+      call same_value(ierr, 41, 'oom: ilu lenpfac')
+      call ip%init(3, ilu_options(ml=1, mu=1, lenpfac=2, lenplufac=715827882, &
+                                  lfil=1), ierr)
+      call same_value(ierr, 41, 'oom: ilu lenplufac')
+      call ip%init(3, ilu_options(ml=1, mu=1, lenpfac=0, lenplufac=715827882, lfil=1), &
+                   ierr)
+      call same_value(ierr, 3, 'oom: ilu illegal option first')
+      call ip%init(3, ilu_options(ml=1, mu=1, lenpfac=4, lenplufac=4, lfil=1), ierr)
+      call same_value(ierr, 0, 'oom: ilu again')
+      call rd%init(1, 1, 50000, 1, ierr)
+      call same_value(ierr, 5, 'oom: rbd')
+      call rd%init(2, 2, 2, 1, ierr)
+      call same_value(ierr, 0, 'oom: rbd again')
+      call rg%init(1, 1, 50000, 1, 1, 1, ierr)
+      call same_value(ierr, 7, 'oom: rbg')
+      call rg%init(2, 2, 2, 1, 1, 1, ierr)
+      call same_value(ierr, 0, 'oom: rbg again')
+
+   end subroutine test_out_of_memory
+
+   impure subroutine oom_then_normal(s, cb, cfg, name, t2, y2, yd2)
+   !! The same solver, with a normal size: it works, and gives the result of a new one.
+      type(daskr_solver), intent(inout) :: s
+      type(daskr_callbacks), intent(in) :: cb
+      type(daskr_config), intent(inout) :: cfg
+      character(len=*), intent(in) :: name
+      real(dp), intent(in) :: t2, y2(3), yd2(3)
+      real(dp) :: t, y(3), yd(3)
+
+      cfg%linear_solver = DASKR_DENSE
+      cfg%krylov_max_dimension = 0
+      cfg%ml = 0
+      cfg%mu = 0
+      call expect(s%initialize(cb, 3, cfg), 0, 0, name//': initialize')
+      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), 0, 0, &
+                  name//': start')
+      call need_ok(s%solve(4.0_dp, t, y, yd), name//': solve')
+      if (t /= t2 .or. any(y /= y2) .or. any(yd /= yd2)) &
+         call fail(name//': result differs from a new solver')
+   end subroutine oom_then_normal
 
    impure subroutine need_ok_code(status, name)
    !! `initialize` and `start` return the code 0.

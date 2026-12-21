@@ -123,8 +123,12 @@ DASKR.
   (`DASKR_ILLEGAL_RTOL`, `DASKR_ILLEGAL_PRECONDITIONER`, ...), and `daskr_message(s)` describes it
   (for the preconditioner options it names the option). For any other status it returns 0.
 - The getters (`daskr_get_*`) store a status only if they fail.
-- The only error that the library does not return is running out of memory: it stops the
-  program, except in `daskr_create`, which returns `NULL`.
+- Running out of memory is a status, `DASKR_OUT_OF_MEMORY` (-20); `daskr_create` returns
+  `NULL`. After it from `daskr_initialize` the handle is not initialized; after it from
+  `daskr_start` no integration is started. The handle stays valid: call `daskr_initialize`
+  or `daskr_start` again (for example with a smaller problem), or `daskr_destroy`. A size
+  that would need an array of more than `INT_MAX` elements (a dense matrix with
+  `neq >= 46341`, for example) gives the same status.
 
 ```c
 if (code < 0) {

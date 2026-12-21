@@ -3,7 +3,7 @@ module daskr_linear_solver
 !! and the iteration matrix and linear solver for the direct methods (dense and
 !! banded).
 
-   use daskr_kinds, only: dp, zero
+   use daskr_kinds, only: dp, i8, zero
    use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
@@ -150,7 +150,7 @@ module daskr_linear_solver
 
 contains
 
-   pure subroutine direct_solver_init(self, neq, banded, user_jacobian, ml, mu)
+   pure subroutine direct_solver_init(self, neq, banded, user_jacobian, ml, mu, ierr)
    !! Select the type of matrix (as the driver does from `info(5)` and `info(6)`) and
    !! allocate the arrays. `ml` and `mu` are not checked.
       class(direct_solver), intent(inout) :: self
@@ -165,8 +165,12 @@ contains
          !! Lower half-bandwidth (used only if `banded`).
       integer, intent(in) :: mu
          !! Upper half-bandwidth (used only if `banded`).
+      integer, intent(out) :: ierr
+         !! `0` success; `1` out of memory, or a matrix with more elements than
+         !! `huge(0)`. After an error the arrays are not allocated.
 
       integer :: lenpd, msave
+      integer(i8) :: lenpd8
 
       self%neq = neq
       self%iterative = .false.
@@ -174,8 +178,9 @@ contains
       if (banded) then
          self%ml = ml
          self%mu = mu
-         lenpd = (2*ml + mu + 1)*neq
-         msave = neq/(ml + mu + 1) + 1
+         lenpd8 = (2_i8*ml + mu + 1)*neq
+         lenpd = int(min(lenpd8, int(huge(0), i8)))
+         msave = int(min(neq/(int(ml, i8) + mu + 1) + 1, int(huge(0), i8)))
          if (user_jacobian) then
             self%mtype = 4
          else
@@ -184,7 +189,8 @@ contains
       else
          self%ml = 0
          self%mu = 0
-         lenpd = neq**2
+         lenpd8 = int(neq, i8)**2
+         lenpd = int(min(lenpd8, int(huge(0), i8)))
          msave = 0
          if (user_jacobian) then
             self%mtype = 1
@@ -193,20 +199,39 @@ contains
          end if
       end if
 
-      if (allocated(self%matrix)) deallocate (self%matrix)
-      if (allocated(self%pivots)) deallocate (self%pivots)
-      if (allocated(self%y_save)) deallocate (self%y_save)
-      if (allocated(self%ydot_save)) deallocate (self%ydot_save)
-      allocate (self%matrix(lenpd), self%pivots(neq))
+      call direct_solver_free(self)
+      ierr = 0
+      if (lenpd8 > huge(0)) then
+         ierr = 1
+         return
+      end if
+      allocate (self%matrix(lenpd), self%pivots(neq), stat=ierr)
+      if (ierr == 0 .and. self%mtype == 5) then
+         allocate (self%y_save(msave), self%ydot_save(msave), stat=ierr)
+      end if
+      if (ierr /= 0) then
+         ierr = 1
+         call direct_solver_free(self)
+         return
+      end if
       self%matrix = zero
       self%pivots = 0
       if (self%mtype == 5) then
-         allocate (self%y_save(msave), self%ydot_save(msave))
          self%y_save = zero
          self%ydot_save = zero
       end if
 
    end subroutine direct_solver_init
+
+   pure subroutine direct_solver_free(self)
+   !! Deallocates the arrays that are allocated.
+      class(direct_solver), intent(inout) :: self
+
+      if (allocated(self%matrix)) deallocate (self%matrix)
+      if (allocated(self%pivots)) deallocate (self%pivots)
+      if (allocated(self%y_save)) deallocate (self%y_save)
+      if (allocated(self%ydot_save)) deallocate (self%ydot_save)
+   end subroutine direct_solver_free
 
    impure subroutine direct_solver_setup(self, problem, stats, t, y, ydot, delta, wt, &
                                          wk, cj, h, uround, ires, ierr)

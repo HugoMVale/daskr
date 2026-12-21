@@ -40,7 +40,7 @@ module daskr_banpre
 !! The program [[example_heat]] demonstrates the use of this preconditioner.
 
    use, intrinsic :: iso_c_binding, only: c_ptr
-   use daskr_kinds, only: dp, one
+   use daskr_kinds, only: dp, i8, one
    use daskr_problem, only: res_t
    implicit none
    private
@@ -152,6 +152,19 @@ contains
 
    end subroutine ban_difference
 
+   pure subroutine banded_preconditioner_free(self)
+   !! Deallocates the arrays that are allocated.
+      type(banded_preconditioner), intent(inout) :: self
+
+      if (allocated(self%p)) deallocate (self%p)
+      if (allocated(self%ysave)) deallocate (self%ysave)
+      if (allocated(self%ydsave)) deallocate (self%ydsave)
+      if (allocated(self%yw)) deallocate (self%yw)
+      if (allocated(self%ydw)) deallocate (self%ydw)
+      if (allocated(self%wk)) deallocate (self%wk)
+      if (allocated(self%ipvt)) deallocate (self%ipvt)
+   end subroutine banded_preconditioner_free
+
    pure subroutine banded_preconditioner_init(self, neq, ml, mu, ierr)
    !! Sets the dimensions and allocates the arrays of the preconditioner. It can be called
    !! again to change them.
@@ -163,9 +176,11 @@ contains
       integer, intent(in) :: mu
          !! Upper half-bandwidth, `0 <= mu <= neq - 1`.
       integer, intent(out) :: ierr
-         !! `0` success; `1` illegal `neq` (`< 1`); `2` illegal `ml`; `3` illegal `mu`.
-         !! The object is unusable after an error.
+         !! `0` success; `1` illegal `neq` (`< 1`); `2` illegal `ml`; `3` illegal `mu`;
+         !! `4` out of memory (or an array with more than `huge(0)` elements). The object
+         !! is unusable after an error, and holds no memory.
 
+      integer :: nsave
       self%neq = 0
       self%factored = .false.
       if (neq < 1) then
@@ -183,11 +198,21 @@ contains
       self%nre = 0
       self%ml = ml
       self%mu = mu
-      if (allocated(self%p)) deallocate (self%p, self%ysave, self%ydsave, self%yw, &
-                                         self%ydw, self%wk, self%ipvt)
-      allocate (self%p((2*ml + mu + 1)*neq))
-      allocate (self%ysave(neq/(ml + mu + 1) + 1), self%ydsave(neq/(ml + mu + 1) + 1))
-      allocate (self%yw(neq), self%ydw(neq), self%wk(neq), self%ipvt(neq))
+      call banded_preconditioner_free(self)
+      if ((2_i8*ml + mu + 1)*neq > huge(0) .or. int(neq, i8) + 1 > huge(0)) then
+         ierr = 4
+         self%neq = 0
+         return
+      end if
+      nsave = neq/(ml + mu + 1) + 1
+      allocate (self%p((2*ml + mu + 1)*neq), self%ysave(nsave), self%ydsave(nsave), &
+                self%yw(neq), self%ydw(neq), self%wk(neq), self%ipvt(neq), stat=ierr)
+      if (ierr /= 0) then
+         ierr = 4
+         self%neq = 0
+         call banded_preconditioner_free(self)
+         return
+      end if
       self%p = 0
       self%ipvt = 0
 
