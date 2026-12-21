@@ -63,6 +63,26 @@ module reference_adapter
          integer, intent(inout) :: ipar(*)
       end subroutine leg_res_t
 
+      subroutine leg_jac_t(t, y, ydot, pd, cj, rpar, ipar)
+      !! `jac` of the direct methods.
+         import :: dp
+         real(dp), intent(in) :: t, y(*), ydot(*), cj
+         real(dp), intent(inout) :: pd(*), rpar(*)
+         integer, intent(inout) :: ipar(*)
+      end subroutine leg_jac_t
+
+      subroutine leg_pjac_t(res, ires, neq, t, y, ydot, rwt, savr, wk, h, cj, rwp, iwp, &
+                            ier, rpar, ipar)
+      !! `jac` of the Krylov method: the setup of the preconditioner.
+         import :: dp, leg_res_t
+         procedure(leg_res_t) :: res
+         integer, intent(inout) :: ires
+         integer, intent(in) :: neq
+         real(dp), intent(in) :: t, rwt(neq), h, cj
+         real(dp), intent(inout) :: y(neq), ydot(neq), savr(neq), wk(neq), rwp(*), rpar(*)
+         integer, intent(inout) :: iwp(*), ier, ipar(*)
+      end subroutine leg_pjac_t
+
       subroutine leg_psol_t(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, &
                             ierr, rpar, ipar)
          import :: dp
@@ -90,7 +110,9 @@ module reference_adapter
    logical :: after_ic = .false.          ! the last return was `idid = 4`
    integer :: maxord_now = 5
    procedure(leg_res_t), pointer :: res_p => null()
-   procedure(), pointer :: jac_p => null()
+   ! The same `jac` of DASKR, with the arguments of the direct or of the Krylov method
+   procedure(leg_jac_t), pointer :: jac_p => null()
+   procedure(leg_pjac_t), pointer :: pjac_p => null()
    procedure(leg_psol_t), pointer :: psol_p => null()
    procedure(leg_rt_t), pointer :: rt_p => null()
    real(dp), allocatable :: rpar_m(:), wk_m(:)
@@ -146,6 +168,7 @@ contains
       ! Callbacks, and copies of `rpar` and `ipar`
       res_p => res
       jac_p => jac
+      pjac_p => jac
       psol_p => psol
       rt_p => rt
       nrpar = max(neq, nrpar_min)
@@ -421,7 +444,7 @@ contains
       yl = y
       ydl = ydot
       sl = savr
-      call jac_p(res_p, ires, neq, t, yl, ydl, rwt, sl, wk_m, h, cj, dummy_rwp, &
+      call pjac_p(res_p, ires, neq, t, yl, ydl, rwt, sl, wk_m, h, cj, dummy_rwp, &
                  dummy_iwp, ier, rpar_m, ipar_m)
       if (ires < 0) then
          ierr = ires_to_ierr(ires)
