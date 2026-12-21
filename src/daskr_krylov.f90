@@ -349,6 +349,10 @@ contains
       lgmr = 0
       npsol = 0
       nres = 0
+      ! Set in the first iteration of the loop below (maxl >= 1) before any use; the
+      ! assignments only silence -Wmaybe-uninitialized.
+      rho = zero
+      snormw = zero
 
       ! The initial guess for Z is 0. The initial residual is therefore
       ! the vector R. Initialize Z to 0.

@@ -177,6 +177,13 @@ contains
          bdf%ns = 0
       end if
 
+      ! Set before any use (`est`, `knew` after a converged corrector iteration, `erkm1`,
+      ! `terkm1` if k > 1); the assignments only silence -Wmaybe-uninitialized.
+      est = zero
+      knew = bdf%k
+      erkm1 = zero
+      terkm1 = zero
+
       ! Try the step, until it is successful or there have been too many failures.
       do
 
