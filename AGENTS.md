@@ -74,7 +74,10 @@ These apply to new and modified code; not all existing code complies yet.
 - **Operators**: `<`, `==`, `/=`, not `.lt.`, `.eq.`, `.ne.`.
 - **Arguments**: `intent` on all of them. Beware of `intent(out)` on an array that is only read
   or partly set. Use `logical` for flags in internal code.
-- **Precision**: kinds and constants from `daskr_kinds`.
+- **Precision**: in `src/`, kinds and constants from `daskr_kinds`. Tests and examples do
+  not import them (from `daskr_kinds` or `daskr`): they define their own, as a user program
+  does (`integer, parameter :: dp = real64`, with `use iso_fortran_env, only: real64`).
+- **Intrinsic modules**: `use iso_c_binding, only: ...`, not `use, intrinsic :: ...`.
 - **BLAS**: explicit interfaces, from `daskr_blas_interfaces`.
 - **Names**: `ydot` for the derivative, `neq` for the problem size, `ierr` for error flags. The
   suffix `_t` is for abstract interfaces of procedures (`res_t`), not for derived types.

@@ -1,8 +1,11 @@
 module sparskit_test_m
 !! Procedures for [[test_sparskit]].
 
-   use daskr_kinds, only: dp, zero, one
+   use iso_fortran_env, only: real64
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
    private
 
    public :: check, matvec, dense_from_csr, test_matrix, residual_norm, csr_to_dense_perm
@@ -111,9 +114,10 @@ end module sparskit_test_m
 module sparskit_ilupre_m
 !! Linear problem `G = ydot - A y`, to test [[daskr_ilupre]].
 
-   use, intrinsic :: iso_c_binding, only: c_ptr, c_f_pointer
-   use daskr_kinds, only: dp
+   use iso_c_binding, only: c_ptr, c_f_pointer
+   use iso_fortran_env, only: real64
    implicit none
+   integer, parameter :: dp = real64
    private
 
    public :: linear_t, res
@@ -142,13 +146,16 @@ end module sparskit_ilupre_m
 program test_sparskit
 !! Tests of [[daskr_sparskit]], and of the reordering option of [[daskr_ilupre]].
 
-   use daskr_kinds, only: dp, zero, one
+   use iso_fortran_env, only: real64
    use daskr_sparskit
-   use, intrinsic :: iso_c_binding, only: c_loc
+   use iso_c_binding, only: c_loc
    use daskr_ilupre, only: ilu_options, ilu_preconditioner
    use sparskit_test_m
    use sparskit_ilupre_m, only: linear_t, res
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
 
    call test_ilut()
    call test_ilutp()

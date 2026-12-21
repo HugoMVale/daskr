@@ -2,12 +2,14 @@ module krylov_solver_m
 !! Procedures for [[test_krylov_solver]]: the type [[krylov_solver]] against recorded
 !! results.
 
-   use daskr_kinds, only: dp, zero
+   use iso_fortran_env, only: real64
    use daskr_krylov, only: krylov_solver
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_blas_interfaces, only: dscal
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
    private
 
    public :: test_problem, run_case, check_setup, check_precondition
@@ -306,8 +308,9 @@ program test_krylov_solver
 !! it replaces (see [[run_case]]).
 
    use krylov_solver_m, only: run_case, check_setup, check_precondition
-   use daskr_kinds, only: dp
+   use iso_fortran_env, only: real64
    implicit none
+   integer, parameter :: dp = real64
 
    ! name, maxl, kmp, nrmax, epslin, a, res_fail_at, ps_fail_at, ps_fail_code,
    ! [ires, ierr, nli, nps, ncfl, nre], x

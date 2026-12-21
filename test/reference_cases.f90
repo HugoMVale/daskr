@@ -9,8 +9,11 @@ module reference_cases
 !! original code are in
 !! `test/reference/*.txt`.
 
-   use daskr_kinds, only: dp, zero, one
+   use iso_fortran_env, only: real64
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
    private
 
    public :: leg_res_t, leg_jac_t, leg_pjac_t, leg_psol_t, leg_rt_t, leg_rblock_t

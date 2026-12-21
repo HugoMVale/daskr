@@ -1,10 +1,13 @@
 module web_m
 !! Constants and procedures of [[example_web]].
 
-   use, intrinsic :: iso_c_binding, only: c_f_pointer, c_ptr
-   use daskr_kinds, only: dp, zero, one
+   use iso_c_binding, only: c_f_pointer, c_ptr
+   use iso_fortran_env, only: real64
    use daskr, only: rbd_preconditioner, rbg_preconditioner
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
    private
 
    ! Size of the problem.
@@ -564,8 +567,8 @@ program example_web
 !!    Condition Calculation for Differential-Algebraic Systems", LLNL Report
 !!    UCRL-JC-122175, August 1995; SIAM J. Sci. Comput., 19 (1998), pp. 1495 - 1512.
 
-   use, intrinsic :: iso_c_binding, only: c_loc
-   use daskr_kinds, only: dp, zero, one
+   use iso_c_binding, only: c_loc
+   use iso_fortran_env, only: real64
    use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, DASKR_BANDED, DASKR_KRYLOV, DASKR_IC_ALGEBRAIC, &
                     DASKR_ROOT_FOUND
@@ -573,6 +576,9 @@ program example_web
                     np, nrt, ns, web_data, c1_average, cinit, output, output_header, &
                     psetup, psolve, res, root
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
 
    integer, parameter :: nout = 18
    integer :: ierr, iout, jroot(nrt), ldout, lcout, meth, ng, nli_prev, nni_prev, nxg, nyg

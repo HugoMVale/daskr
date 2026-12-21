@@ -1,10 +1,13 @@
 module heat_m
 !! Procedures and constants of [[example_heat]].
 
-   use, intrinsic :: iso_c_binding, only: c_f_pointer, c_ptr
-   use daskr_kinds, only: dp, zero, one
+   use iso_c_binding, only: c_f_pointer, c_ptr
+   use iso_fortran_env, only: real64
    use daskr, only: banded_preconditioner
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
    private
 
    integer, parameter :: m = 10
@@ -226,13 +229,14 @@ program example_heat
 !! [[example_heat_ilu]] solves the same problem, but using sparse incomplete LU
 !! factorization.
 
-   use, intrinsic :: iso_c_binding, only: c_loc
-   use iso_fortran_env, only: stdout => output_unit
-   use daskr_kinds, only: dp, zero
+   use iso_c_binding, only: c_loc
+   use iso_fortran_env, only: stdout => output_unit, real64
    use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, DASKR_KRYLOV, DASKR_ROOT_FOUND
    use heat_m, only: heat_data, m, neq, nrt, psetup, psolve, res, root, uinit
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
 
    integer, parameter :: ml = 1, mu = 1
    integer :: iout, ierr, jroot(nrt), nre

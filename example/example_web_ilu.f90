@@ -1,10 +1,13 @@
 module web_ilu_m
 !! Constants and procedures of [[example_web_ilu]].
 
-   use, intrinsic :: iso_c_binding, only: c_f_pointer, c_ptr
-   use daskr_kinds, only: dp, zero, one
+   use iso_c_binding, only: c_f_pointer, c_ptr
+   use iso_fortran_env, only: real64
    use daskr, only: ilu_preconditioner
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
    private
 
    ! Size of the problem.
@@ -397,8 +400,8 @@ program example_web_ilu
 !! @note
 !! [[example_web]] solves the same problem, but with the reaction-based preconditioner.
 
-   use, intrinsic :: iso_c_binding, only: c_loc
-   use daskr_kinds, only: dp, zero, one
+   use iso_c_binding, only: c_loc
+   use iso_fortran_env, only: real64
    use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, ilu_options, DASKR_KRYLOV, DASKR_IC_ALGEBRAIC, &
                     DASKR_ROOT_FOUND, ILU_METHOD_ILUTP
@@ -406,6 +409,9 @@ program example_web_ilu
                         neq, nrt, ns, web_ilu_data, c1_average, cinit, output, psetup, &
                         psolve, res, root
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
 
    integer, parameter :: nout = 18
    integer :: ierr, iout, jroot(nrt), ldout, lcout, nli_prev, nni_prev

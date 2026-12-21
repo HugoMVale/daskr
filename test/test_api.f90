@@ -5,9 +5,10 @@ module api_problems
 !! (2 equations). `id`, `ml`, `mu` are in [[ctx_t]], which
 !! also keeps the diagonal of the preconditioner.
 
-   use, intrinsic :: iso_c_binding, only: c_f_pointer, c_ptr
-   use daskr_kinds, only: dp
+   use iso_c_binding, only: c_f_pointer, c_ptr
+   use iso_fortran_env, only: real64
    implicit none
+   integer, parameter :: dp = real64
    private
 
    public :: ctx_t, neq_of, core_res, core_jac, core_roots
@@ -233,14 +234,14 @@ module api_pair
 !! again in the same way, without steps, or succeed after taking steps (the new
 !! calculation starts from the partly corrected values).
 
-   use, intrinsic :: iso_c_binding, only: c_loc
-   use, intrinsic :: iso_fortran_env, only: int64
-   use daskr_kinds, only: dp
+   use iso_c_binding, only: c_loc
+   use iso_fortran_env, only: int64, real64
    use daskr, only: daskr_solver, daskr_config, daskr_callbacks, daskr_status, &
       daskr_statistics, DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV, DASKR_ILLEGAL_INPUT, &
       DASKR_SUCCESS
    use api_problems
    implicit none
+   integer, parameter :: dp = real64
    private
 
    public :: case_t, pair_t, nfail, setup_pair, solve_pair, step_pair, ic_pair, &
@@ -619,8 +620,8 @@ program test_api
 !! The Fortran API: life cycle and checks, equality bit by bit with the results of the
 !! legacy driver (see `api_pair`), and two solvers interleaved.
 
-   use, intrinsic :: iso_c_binding, only: c_loc
-   use daskr_kinds, only: dp
+   use iso_c_binding, only: c_loc
+   use iso_fortran_env, only: real64
    use daskr, only: daskr_solver, daskr_config, daskr_callbacks, daskr_status, &
       daskr_statistics, DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV, DASKR_IC_NONE, &
       DASKR_IC_ALGEBRAIC, DASKR_IC_Y, DASKR_ILLEGAL_INPUT, DASKR_INITIAL_CONDITIONS, &
@@ -645,6 +646,7 @@ program test_api
    use api_problems
    use api_pair
    implicit none
+   integer, parameter :: dp = real64
 
    real(dp), parameter :: ydot_ref(3) = [-0.04_dp, 0.04_dp, 0.0_dp]
 

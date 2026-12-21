@@ -10,7 +10,7 @@ module daskr_problem
 !!   the problem, with the error flags of DASKR, and `callback_problem`, its extension
 !!   for the callbacks.
 
-   use, intrinsic :: iso_c_binding, only: c_null_ptr, c_ptr
+   use iso_c_binding, only: c_null_ptr, c_ptr
    use daskr_kinds, only: dp
    implicit none
    private

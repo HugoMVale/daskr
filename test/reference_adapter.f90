@@ -37,8 +37,8 @@ module reference_adapter
 !! a failure of the preconditioner (`idid = -5`). The adapter passes `ires = -1` as
 !! `ierr = 1`.
 
-   use, intrinsic :: iso_c_binding, only: c_null_ptr, c_ptr
-   use daskr_kinds, only: dp
+   use iso_c_binding, only: c_null_ptr, c_ptr
+   use iso_fortran_env, only: real64
    use reference_cases, only: leg_res_t, leg_jac_t, leg_pjac_t, leg_psol_t, leg_rt_t, &
                               leg_rblock_t
    use daskr, only: daskr_solver, daskr_config, daskr_callbacks, daskr_status, &
@@ -47,6 +47,7 @@ module reference_adapter
                     banded_preconditioner, ilu_options, ilu_preconditioner, &
                     rbd_preconditioner, rbg_preconditioner, rblock_t
    implicit none
+   integer, parameter :: dp = real64
    private
 
    public :: adapter_solver, adapter_solver_kry

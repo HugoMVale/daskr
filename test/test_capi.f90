@@ -7,10 +7,12 @@ module capi_support
 !! equations, tridiagonal), 3 index-1 DAE with 2 equations. The residual counts its calls
 !! (`nres`) and can fail on request, to test the return values of the callbacks.
 
-   use, intrinsic :: iso_c_binding, only: c_double, c_f_pointer, c_funptr, c_int, c_loc, &
+   use iso_c_binding, only: c_double, c_f_pointer, c_funptr, c_int, c_loc, &
       c_null_ptr, c_ptr, c_char, c_associated
-   use daskr, only: dp, banded_preconditioner, ilu_preconditioner
+   use iso_fortran_env, only: real64
+   use daskr, only: banded_preconditioner, ilu_preconditioner
    implicit none
+   integer, parameter :: dp = real64
 
    type :: rec_t
    !! What a callback received: the number of calls, the sums of its scalar arguments
@@ -557,10 +559,19 @@ program test_capi
 !! that of a `daskr_solver` used directly, with the same options and the same problem.
 !! Then the errors of the C API (reasons 50 to 53), its texts and its life cycle.
 
-   use, intrinsic :: iso_c_binding, only: c_associated, c_double, c_funloc, c_int, &
+   use iso_c_binding, only: c_associated, c_double, c_funloc, c_int, &
       c_loc, c_null_funptr, c_null_ptr, c_ptr
-   use, intrinsic :: iso_fortran_env, only: int64
-   use daskr
+   use iso_fortran_env, only: int64
+   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
+      daskr_status, ilu_options, DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV, DASKR_IC_NONE, &
+      DASKR_IC_ALGEBRAIC, DASKR_IC_Y, ILU_METHOD_ILUT, ILU_METHOD_ILUTP, DASKR_SUCCESS, &
+      DASKR_STEP_TAKEN, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, DASKR_ROOT_FOUND, &
+      DASKR_INITIAL_CONDITIONS, DASKR_TOO_MANY_STEPS, DASKR_TOO_MUCH_ACCURACY, &
+      DASKR_ZERO_WEIGHT, DASKR_PRECONDITIONER_FAILED, DASKR_ERROR_TEST_FAILED, &
+      DASKR_CONVERGENCE_FAILED, DASKR_SINGULAR_MATRIX, &
+      DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
+      DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
+      DASKR_KRYLOV_FAILED, DASKR_ILLEGAL_INPUT
    use daskr_capi, only: config_c, statistics_c, callbacks_c, ABI_VERSION, &
       DASKR_PRECOND_USER, DASKR_PRECOND_BANDED, DASKR_PRECOND_ILU
    use capi_support

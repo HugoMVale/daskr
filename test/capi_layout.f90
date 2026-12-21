@@ -4,7 +4,7 @@ module capi_layout
 !! compares it with the layout of the structures of the header, member by member. A
 !! difference is a break of the ABI.
 
-   use, intrinsic :: iso_c_binding, only: c_int, c_intptr_t, c_loc, c_ptr
+   use iso_c_binding, only: c_int, c_intptr_t, c_loc, c_ptr
    use daskr_capi, only: config_c, statistics_c, callbacks_c
    implicit none
    private

@@ -1,9 +1,12 @@
 module krdem2_m
 !! Procedures for [[test_krdem2]].
 
-   use, intrinsic :: iso_c_binding, only: c_ptr
-   use daskr_kinds, only: dp, zero, one
+   use iso_c_binding, only: c_ptr
+   use iso_fortran_env, only: real64
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
    private
 
    integer, parameter :: neq = 2, nrt = 1
@@ -114,12 +117,15 @@ program test_krdem2
 !! If the errors are too large, or other difficulty occurs, a warning message is printed.
 !! To run the demonstration problem with full printing, set `iprint = 3`.
 
-   use iso_fortran_env, only: stdout => output_unit
-   use daskr_kinds, only: dp, zero, one, two
+   use iso_fortran_env, only: stdout => output_unit, real64
    use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, DASKR_ROOT_FOUND
    use krdem2_m, only: res, root, jac, neq, nrt
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
+   real(dp), parameter :: two = 2.0_dp
 
    integer :: iout, jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst, kroot
    integer :: jroot(nrt)

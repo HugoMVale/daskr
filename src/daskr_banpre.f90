@@ -39,7 +39,7 @@ module daskr_banpre
 !!
 !! The program [[example_heat]] demonstrates the use of this preconditioner.
 
-   use, intrinsic :: iso_c_binding, only: c_ptr
+   use iso_c_binding, only: c_ptr
    use daskr_kinds, only: dp, i8, one
    use daskr_problem, only: res_t
    implicit none

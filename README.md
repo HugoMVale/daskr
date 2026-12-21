@@ -107,9 +107,10 @@ returns a `daskr_status`.
 
 ```fortran
 module decay_problem
-   use, intrinsic :: iso_c_binding, only: c_ptr
-   use daskr, only: dp
+   use iso_c_binding, only: c_ptr
+   use iso_fortran_env, only: real64
    implicit none
+   integer, parameter :: dp = real64
 contains
    ! G(t, y, y') = y' + y = 0
    subroutine res(neq, t, y, ydot, cj, delta, ierr, data)
@@ -123,9 +124,11 @@ contains
 end module decay_problem
 
 program decay
-   use daskr, only: dp, daskr_callbacks, daskr_config, daskr_solver, daskr_status
+   use iso_fortran_env, only: real64
+   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_status
    use decay_problem, only: res
    implicit none
+   integer, parameter :: dp = real64
 
    type(daskr_callbacks) :: callbacks
    type(daskr_config) :: config

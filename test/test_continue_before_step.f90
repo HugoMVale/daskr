@@ -1,9 +1,10 @@
 module continue_before_step_m
 !! Procedures for [[test_continue_before_step]]: `y' = -y`.
 
-   use, intrinsic :: iso_c_binding, only: c_ptr
-   use daskr_kinds, only: dp
+   use iso_c_binding, only: c_ptr
+   use iso_fortran_env, only: real64
    implicit none
+   integer, parameter :: dp = real64
    private
 
    public :: res
@@ -36,12 +37,13 @@ program test_continue_before_step
 !! * with a smaller `hmax` in the continuation, the first step must not fail the error
 !!   test because `phi(:, 2)` still holds `h*ydot` of the first call.
 
-   use daskr_kinds, only: dp
+   use iso_fortran_env, only: real64
    use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
                    daskr_status, DASKR_STEP_TAKEN, DASKR_TOO_MUCH_ACCURACY, &
                    DASKR_TOUT_REACHED
    use continue_before_step_m, only: res
    implicit none
+   integer, parameter :: dp = real64
 
    integer, parameter :: neq = 1
    integer :: nst_a, nst_b, netf

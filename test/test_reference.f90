@@ -7,9 +7,10 @@ module reference_compare
 !! `iwork(18)`: `extra`), the controls of the initial condition calculation
 !! (`iwork(32:35)`: `xi`) and `rwork(14:15)` (`stptol`, `epinit`: `xr(6:7)`).
 
-   use daskr_kinds, only: dp
+   use iso_fortran_env, only: real64
    use reference_cases, only: record_t
    implicit none
+   integer, parameter :: dp = real64
    private
 
    public :: compare

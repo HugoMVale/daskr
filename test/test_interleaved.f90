@@ -2,12 +2,15 @@ module interleaved_m
 !! Procedures for [[test_interleaved]]: two problems with different options, integrated
 !! with [[daskr_solver]] one after the other, and then call by call in alternation.
 
-   use, intrinsic :: iso_c_binding, only: c_f_pointer, c_loc, c_ptr
-   use daskr_kinds, only: dp, zero, one
+   use iso_c_binding, only: c_f_pointer, c_loc, c_ptr
+   use iso_fortran_env, only: real64
    use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, DASKR_BANDED, DASKR_IC_ALGEBRAIC, DASKR_ROOT_FOUND, &
                     DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
+   real(dp), parameter :: one = 1.0_dp
    private
 
    integer, parameter :: maxcalls = 5000

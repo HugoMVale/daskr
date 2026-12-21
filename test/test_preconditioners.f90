@@ -2,11 +2,13 @@ module preconditioners_m
 !! Procedures for [[test_preconditioners]]: the preconditioner types against the legacy
 !! procedures, bit by bit.
 
-   use, intrinsic :: iso_c_binding, only: c_ptr, c_loc, c_f_pointer
-   use daskr, only: dp, banded_preconditioner, ilu_options, ilu_preconditioner, &
+   use iso_c_binding, only: c_ptr, c_loc, c_f_pointer
+   use iso_fortran_env, only: real64
+   use daskr, only: banded_preconditioner, ilu_options, ilu_preconditioner, &
                     rbd_preconditioner, rbg_preconditioner, ILU_METHOD_ILUT, &
                     ILU_METHOD_ILUTP
    implicit none
+   integer, parameter :: dp = real64
    private
 
    public :: nfail, check, residual_core, res_new, make_state, rates, &
@@ -137,13 +139,14 @@ program test_preconditioners
 !! `DASKR_STRICT=1` (debug, reference BLAS, like the recording), otherwise to a relative
 !! 1e-8.
 
-   use, intrinsic :: iso_c_binding, only: c_loc
-   use, intrinsic :: iso_fortran_env, only: int64
+   use iso_c_binding, only: c_loc
+   use iso_fortran_env, only: int64, real64
    use preconditioners_m
-   use daskr, only: dp, banded_preconditioner, ilu_options, ilu_preconditioner, &
+   use daskr, only: banded_preconditioner, ilu_options, ilu_preconditioner, &
                     rbd_preconditioner, rbg_preconditioner, ILU_METHOD_ILUT, &
                     ILU_METHOD_ILUTP
    implicit none
+   integer, parameter :: dp = real64
 
    character(len=*), parameter :: expected_file = 'test/preconditioners_expected.txt'
 

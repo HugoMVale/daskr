@@ -1,9 +1,11 @@
 module direct_solver_problem
 !! Test problem: \(G_i = \dot y_i (1 + 0.1 y_i) + \sum_j a_{ij} y_j + 0.1 y_i y_{k(i)}\),
 !! with a dense or banded coupling.
-   use daskr_kinds, only: dp, zero
+   use iso_fortran_env, only: real64
    use daskr_problem, only: dae_problem
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
    private
    public :: test_problem, normal, singular, failing
 
@@ -146,12 +148,14 @@ program test_direct_solver
 !! flags, the counters, the arguments that must be restored, and the solutions of `solve`
 !! and `precondition`.
 
-   use daskr_kinds, only: dp, zero
+   use iso_fortran_env, only: real64
    use direct_solver_problem, only: test_problem, normal, singular, failing
    use daskr_stats, only: daskr_statistics
    use daskr_linear_solver, only: direct_solver
    use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
    implicit none
+   integer, parameter :: dp = real64
+   real(dp), parameter :: zero = 0.0_dp
 
    integer :: ncases = 0
 

@@ -7,7 +7,7 @@ module daskr_capi
 !! layouts must match the header exactly: a change of one of them is a change of the ABI
 !! (`DASKR_ABI_VERSION`).
 
-   use, intrinsic :: iso_c_binding, only: c_associated, c_char, c_double, c_f_pointer, &
+   use iso_c_binding, only: c_associated, c_char, c_double, c_f_pointer, &
       c_f_procpointer, c_funptr, c_int, c_loc, c_null_char, c_null_funptr, c_null_ptr, &
       c_ptr
    use daskr_kinds, only: dp
