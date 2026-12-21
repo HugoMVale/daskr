@@ -7,7 +7,7 @@ module daskr_bdf
 
    use daskr_kinds, only: dp, zero, one, two
    use daskr_problem, only: dae_problem
-   use daskr_statistics, only: solver_statistics
+   use daskr_stats, only: daskr_statistics
    use daskr_linear_solver, only: linear_solver
    use daskr_norms, only: ddwnrm
    use daskr_nonlinear, only: newton_state, nonlinear_solve
@@ -96,7 +96,7 @@ contains
          !! Solution vector.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual, Jacobian or preconditioner routines.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nst`, `netf`, `ncfn` and those of the nonlinear solver are updated.
       class(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.

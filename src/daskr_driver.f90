@@ -8,7 +8,7 @@ module daskr_driver
    use daskr_kinds, only: dp, zero, one
    use daskr_legacy, only: legacy_init, legacy_problem, legacy_set_jac, legacy_set_jack
    use daskr_problem, only: ddaskr_psol_t, ddaskr_res_t, ddaskr_rt_t
-   use daskr_statistics, only: solver_statistics
+   use daskr_stats, only: daskr_statistics
    use daskr_status_codes, only: idid_illegal_input, illegal_atol, illegal_hmax, &
       illegal_icnstr, illegal_ic_controls, illegal_id, illegal_epli, illegal_info, &
       illegal_kmp, illegal_liw, illegal_lrw, illegal_maxl, illegal_maxord, illegal_ml, &
@@ -29,7 +29,7 @@ module daskr_driver
    use daskr_nonlinear, only: newton_state
    use daskr_linear_solver, only: direct_solver
    use daskr_roots, only: root_state
-   use daskr_state, only: solver_state
+   use daskr_state, only: solver_state, phi_columns, krylov_defaults, ic_defaults
    implicit none
    private
 
@@ -1235,6 +1235,7 @@ contains
       integer, intent(out) :: ierr
 
       integer :: mxord
+      logical :: lsoff
 
       ierr = 0
       if (neq <= 0) then
@@ -1258,10 +1259,8 @@ contains
       if (info(12) /= 0) then
          iwork(iwloc_miter) = info(12)
          if (info(13) == 0) then
-            iwork(iwloc_maxl) = min(5, neq)
-            iwork(iwloc_kmp) = iwork(iwloc_maxl)
-            iwork(iwloc_nrmax) = 5
-            rwork(rwloc_epli) = 0.05_dp
+            call krylov_defaults(neq, iwork(iwloc_maxl), iwork(iwloc_kmp), &
+                                 iwork(iwloc_nrmax), rwork(rwloc_epli))
          else
             if (iwork(iwloc_maxl) < 1 .or. iwork(iwloc_maxl) > neq) then
                ierr = illegal_maxl
@@ -1280,13 +1279,10 @@ contains
       ! the inputs.
       if (info(11) /= 0) then
          if (info(17) == 0) then
-            iwork(iwloc_mxnit) = 5
-            if (info(12) > 0) iwork(iwloc_mxnit) = 15
-            iwork(iwloc_mxnj) = 6
-            if (info(12) > 0) iwork(iwloc_mxnj) = 2
-            iwork(iwloc_mxnh) = 5
+            call ic_defaults(info(12) > 0, iwork(iwloc_mxnit), iwork(iwloc_mxnj), &
+                             iwork(iwloc_mxnh), lsoff, rwork(rwloc_epin))
             iwork(iwloc_lsoff) = 0
-            rwork(rwloc_epin) = 0.01_dp
+            if (lsoff) iwork(iwloc_lsoff) = 1
          else
             if (iwork(iwloc_mxnit) <= 0 .or. iwork(iwloc_mxnj) <= 0 &
                 .or. iwork(iwloc_mxnh) <= 0 &
@@ -1334,7 +1330,7 @@ contains
       if (info(12) == 0) then
 
          ! Compute `mtype`, etc. Check `ml` and `mu`.
-         ncphi = max(mxord + 1, 4)
+         ncphi = phi_columns(mxord, .false.)
          if (info(6) == 0) then
             lenpd = neq**2
             lenrw = 60 + 3*nrt + (ncphi + 3)*neq + lenpd
@@ -1370,7 +1366,7 @@ contains
          leniwp = 0
 
       else
-         ncphi = mxord + 1
+         ncphi = phi_columns(mxord, .true.)
          maxl = iwork(iwloc_maxl)
          lenwp = iwork(iwloc_lenwp)
          leniwp = iwork(iwloc_leniwp)
@@ -1570,6 +1566,7 @@ contains
          c%epli = rwork(rwloc_epli)
       end associate
 
+      call state%configure()
       call load_statistics(iwork, state%stats)
       call load_bdf(neq, rwork, iwork, map, state%bdf)
       call load_newton(neq, rwork, iwork, map, state%newton)
@@ -1586,8 +1583,6 @@ contains
          state%yic = state%bdf%phi(:, 3)
          state%ypic = state%bdf%phi(:, 4)
       else
-         call state%krylov%init(neq, iwork(iwloc_maxl), iwork(iwloc_kmp), &
-                                iwork(iwloc_nrmax), info(15) == 1)
          state%krylov%cj_setup = rwork(rwloc_cjold)
       end if
 
@@ -1640,7 +1635,7 @@ contains
    subroutine load_statistics(iwork, stats)
    !! Copies the counters from `iwork`.
       integer, intent(in) :: iwork(*)
-      type(solver_statistics), intent(out) :: stats
+      type(daskr_statistics), intent(out) :: stats
 
       stats%nst = iwork(iwloc_nst)
       stats%nre = iwork(iwloc_nre)
@@ -1656,7 +1651,7 @@ contains
 
    subroutine store_statistics(stats, iwork)
    !! Copies the counters to `iwork`.
-      type(solver_statistics), intent(in) :: stats
+      type(daskr_statistics), intent(in) :: stats
       integer, intent(inout) :: iwork(*)
 
       iwork(iwloc_nst) = stats%nst
@@ -1672,19 +1667,16 @@ contains
    end subroutine store_statistics
 
    subroutine load_direct_solver(neq, rwork, iwork, map, direct)
-   !! Sets up the direct solver with the method of `iwork(mtype)`, and copies the
-   !! iteration matrix and the pivots from `rwork` and `iwork`.
+   !! Copies the iteration matrix and the pivots from `rwork` and `iwork` to the direct
+   !! solver, which `state%configure` has set up.
       integer, intent(in) :: neq
       real(dp), intent(in) :: rwork(*)
       integer, intent(in) :: iwork(*)
       type(workspace_map), intent(in) :: map
       type(direct_solver), intent(inout) :: direct
 
-      integer :: lenpd, lipvt, mtype
+      integer :: lenpd, lipvt
 
-      mtype = iwork(iwloc_mtype)
-      call direct%init(neq, mtype >= 4, mtype == 1 .or. mtype == 4, iwork(iwloc_ml), &
-                       iwork(iwloc_mu))
       lenpd = size(direct%matrix)
       lipvt = iwork(iwloc_liwp)
       direct%matrix = rwork(map%lwm:map%lwm + lenpd - 1)
@@ -1732,7 +1724,6 @@ contains
       bdf%kold = iwork(iwloc_kold)
       bdf%ns = iwork(iwloc_ns)
       bdf%iphase = iwork(iwloc_phase)
-      bdf%maxord = iwork(iwloc_mxord)
    end subroutine load_bdf
 
    subroutine store_bdf(neq, bdf, rwork, iwork, map)

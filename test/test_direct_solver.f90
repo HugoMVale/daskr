@@ -143,7 +143,7 @@ program test_direct_solver
 
    use daskr_kinds, only: dp, zero
    use direct_solver_problem, only: test_problem, normal, singular, failing
-   use daskr_statistics, only: solver_statistics
+   use daskr_stats, only: daskr_statistics
    use daskr_workspace, only: iwloc_liwp, iwloc_ml, iwloc_mtype, iwloc_mu, iwloc_npd
    use daskr_linear_solver, only: direct_solver, dmatd, dslvd
    implicit none
@@ -184,7 +184,7 @@ contains
 
       type(test_problem) :: p1, p2
       type(direct_solver) :: ds
-      type(solver_statistics) :: st1, st2
+      type(daskr_statistics) :: st1, st2
       real(dp), allocatable :: rwm(:), y1(:), y2(:), yd1(:), yd2(:), d1(:), d2(:)
       real(dp), allocatable :: wt1(:), wt2(:), e1(:), e2(:), b1(:), b2(:), s(:)
       integer, allocatable :: iwm(:)

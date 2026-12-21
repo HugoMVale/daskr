@@ -130,6 +130,8 @@ module daskr_status_codes
       !! the initial conditions can only be corrected before the first step
 
    ! Codes of the Fortran API
+   integer, parameter, public :: DASKR_SUCCESS = 0
+      !! `initialize`, `start`, `set_*`: success
    integer, parameter, public :: DASKR_STEP_TAKEN = idid_step_taken
       !! `step`: a step was taken, and `tout` was not reached yet
    integer, parameter, public :: DASKR_TSTOP_REACHED = idid_tstop_reached
@@ -178,8 +180,8 @@ module daskr_status_codes
 
    type, public :: daskr_status
    !! Result of a procedure of [[daskr_solver]].
-      integer :: code = 0
-         !! A code `DASKR_*`; `0` before the first call. Positive: success.
+      integer :: code = DASKR_SUCCESS
+         !! A code `DASKR_*`. Success if it is not negative.
       integer :: detail = 0
          !! If `code = DASKR_ILLEGAL_INPUT`: the reason, a code `illegal_*`; else `0`.
    contains
@@ -190,9 +192,9 @@ module daskr_status_codes
 contains
 
    elemental logical function daskr_status_ok(self) result(ok)
-   !! `.true.` if the status is a success.
+   !! `.true.` if the status is a success (`code >= 0`).
       class(daskr_status), intent(in) :: self
-      ok = self%code > 0
+      ok = self%code >= 0
    end function daskr_status_ok
 
    pure function daskr_status_message(self) result(text)
@@ -201,8 +203,8 @@ contains
       character(len=DASKR_MESSAGE_LEN) :: text
 
       select case (self%code)
-      case (0)
-         text = 'no status yet'
+      case (DASKR_SUCCESS)
+         text = 'success'
       case (DASKR_STEP_TAKEN)
          text = 'a step was taken'
       case (DASKR_TSTOP_REACHED)

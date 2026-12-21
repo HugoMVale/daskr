@@ -8,7 +8,7 @@ module daskr_initial
    use daskr_kinds, only: dp, zero, one
    use daskr_blas_interfaces, only: dcopy
    use daskr_problem, only: dae_problem
-   use daskr_statistics, only: solver_statistics
+   use daskr_stats, only: daskr_statistics
    use daskr_norms, only: dcnstr, ddwnrm
    use daskr_linear_solver, only: linear_solver
    implicit none
@@ -54,7 +54,7 @@ contains
          !! \(y_i\) is an algebraic variable.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual, Jacobian or preconditioner routines.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters.
       class(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
@@ -261,7 +261,7 @@ contains
          !! Array indicating which variables are differential and which are algebraic.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual, Jacobian or preconditioner routines.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters.
       class(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
@@ -448,7 +448,7 @@ contains
          !! Array indicating which variables are differential and which are algebraic.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual and preconditioner routines.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters.
       class(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
@@ -669,7 +669,7 @@ contains
          !! `2`: a failure in `res` or in the preconditioner.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual and preconditioner routines.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters.
       integer, intent(inout) :: ires
          !! Error flag of the residual.

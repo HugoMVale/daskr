@@ -4,7 +4,7 @@ module krylov_solver_m
    use daskr_kinds, only: dp, zero
    use daskr_krylov, only: dslvk, krylov_solver
    use daskr_problem, only: dae_problem
-   use daskr_statistics, only: solver_statistics
+   use daskr_stats, only: daskr_statistics
    use daskr_workspace, only: iwloc_kmp, iwloc_maxl, iwloc_miter, iwloc_nrmax
    use daskr_blas_interfaces, only: dscal
    implicit none
@@ -121,7 +121,7 @@ contains
    end subroutine fail
 
    logical function same_stats(a, b)
-      type(solver_statistics), intent(in) :: a, b
+      type(daskr_statistics), intent(in) :: a, b
       same_stats = a%nre == b%nre .and. a%nje == b%nje .and. a%ncfl == b%ncfl .and. &
                    a%nli == b%nli .and. a%nps == b%nps .and. a%nni == b%nni .and. &
                    a%nst == b%nst .and. a%netf == b%netf .and. a%ncfn == b%ncfn
@@ -146,7 +146,7 @@ contains
       integer, intent(in) :: res_fail_at, ps_fail_at, ps_fail_code, expect_ierr
 
       type(test_problem) :: p1, p2
-      type(solver_statistics) :: s1, s2
+      type(daskr_statistics) :: s1, s2
       type(krylov_solver) :: ks
       real(dp), parameter :: t = 0.3_dp, cj = 7.0_dp, h = 0.1_dp
       real(dp) :: y(neq), ydot(neq), wt1(neq), wt2(neq), x1(neq), x2(neq), savr(neq)
@@ -203,7 +203,7 @@ contains
 
    subroutine check_setup()
       type(test_problem) :: p1, p2
-      type(solver_statistics) :: s
+      type(daskr_statistics) :: s
       type(krylov_solver) :: ks
       real(dp) :: y1(neq), y2(neq), ydot1(neq), ydot2(neq), wt(neq), x(neq)
       real(dp) :: delta1(neq), delta2(neq), wk1(neq), wk2(neq)

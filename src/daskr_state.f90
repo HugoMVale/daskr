@@ -10,7 +10,7 @@ module daskr_state
 
    use daskr_kinds, only: dp, zero, one
    use daskr_problem, only: dae_problem
-   use daskr_statistics, only: solver_statistics
+   use daskr_stats, only: daskr_statistics
    use daskr_status_codes, only: idid_initial_conditions, idid_root_found, &
       idid_step_taken, idid_too_many_steps, idid_too_much_accuracy, idid_tout_reached, &
       idid_tstop_reached, idid_zero_weight, illegal_h0, illegal_ic_controls, &
@@ -28,6 +28,7 @@ module daskr_state
    private
 
    public :: solver_options, solver_state
+   public :: phi_columns, krylov_defaults, ic_defaults, default_stptol
 
    type :: solver_options
    !! Options of an integration. The legacy driver translates them from `info` and from
@@ -118,6 +119,8 @@ module daskr_state
          !! Maximum number of restarts of the Krylov iteration (`iwork(26)`).
       real(dp) :: epli = 0.05_dp
          !! Convergence test constant of the Krylov iteration (`rwork(10)`).
+      integer :: max_steps = 500
+         !! Maximum number of steps in one call. The legacy driver keeps the value 500.
    end type solver_options
 
    type :: solver_state
@@ -128,7 +131,7 @@ module daskr_state
          !! Number of root functions.
       type(solver_options) :: config
          !! Options.
-      type(solver_statistics) :: stats
+      type(daskr_statistics) :: stats
          !! Counters.
       type(bdf_state) :: bdf
          !! State of the BDF method.
@@ -171,9 +174,81 @@ module daskr_state
    contains
       procedure :: init => solver_state_init
       procedure :: run => solver_state_run
+      procedure :: configure => solver_state_configure
    end type solver_state
 
 contains
+
+   subroutine solver_state_configure(self)
+   !! Sets up the linear solver (`direct` or `krylov`, as `config%krylov` says) and the
+   !! maximum order of the BDF method from `config`. Call it after `init` and after
+   !! `config` is set; the arrays of the solvers are zero.
+      class(solver_state), intent(inout) :: self
+
+      associate (c => self%config)
+         self%bdf%maxord = c%max_order
+         if (c%krylov) then
+            call self%krylov%init(self%neq, c%maxl, c%kmp, c%nrmax, c%has_psetup)
+         else
+            call self%direct%init(self%neq, c%banded, c%analytic_jacobian, c%ml, c%mu)
+         end if
+      end associate
+   end subroutine solver_state_configure
+
+   pure function phi_columns(max_order, krylov) result(ncphi)
+   !! Number of columns of `phi`, which the first call fixes: the maximum order + 1, and
+   !! at least 4 for the direct methods, whose initial condition calculation uses the
+   !! columns 3 and 4 as work arrays.
+      integer, intent(in) :: max_order
+         !! Maximum order of the method.
+      logical, intent(in) :: krylov
+         !! Krylov linear solver.
+      integer :: ncphi
+
+      if (krylov) then
+         ncphi = max_order + 1
+      else
+         ncphi = max(max_order + 1, 4)
+      end if
+   end function phi_columns
+
+   pure subroutine krylov_defaults(neq, maxl, kmp, nrmax, epli)
+   !! Default values of the parameters of the Krylov method (`info(13) = 0`).
+      integer, intent(in) :: neq
+      integer, intent(out) :: maxl, kmp, nrmax
+      real(dp), intent(out) :: epli
+
+      maxl = min(5, neq)
+      kmp = maxl
+      nrmax = 5
+      epli = 0.05_dp
+   end subroutine krylov_defaults
+
+   pure subroutine ic_defaults(krylov, mxnit, mxnj, mxnh, lsoff, epin)
+   !! Default values of the controls of the initial condition calculation
+   !! (`info(17) = 0`), except `stptol` (see [[default_stptol]]).
+      logical, intent(in) :: krylov
+      integer, intent(out) :: mxnit, mxnj, mxnh
+      logical, intent(out) :: lsoff
+      real(dp), intent(out) :: epin
+
+      mxnit = 5
+      if (krylov) mxnit = 15
+      mxnj = 6
+      if (krylov) mxnj = 2
+      mxnh = 5
+      lsoff = .false.
+      epin = 0.01_dp
+   end subroutine ic_defaults
+
+   function default_stptol() result(stptol)
+   !! Default tolerance of the step in the initial condition calculation: the unit
+   !! roundoff to the power 0.6667. A procedure of its own, so that all callers get
+   !! the same bits.
+      real(dp) :: stptol
+
+      stptol = epsilon(one)**0.6667_dp
+   end function default_stptol
 
    subroutine solver_state_init(self, neq, nrt, ncphi, with_vt)
    !! Allocates the arrays of the state for a problem of size `neq` with `nrt` root
@@ -334,7 +409,7 @@ contains
       ! Set/check `stptol` control for the initial condition calculation.
       if (state%config%ic_mode /= 0) then
          if (.not. state%config%ic_controls_given) then
-            state%config%stptol = uround**0.6667_dp
+            state%config%stptol = default_stptol()
          else if (state%config%stptol <= zero) then
             ierr = illegal_ic_controls
             return
@@ -680,7 +755,7 @@ contains
       do
 
          ! Check for too many steps.
-         if ((state%stats%nst - state%nstl) >= 500) then
+         if ((state%stats%nst - state%nstl) >= state%config%max_steps) then
             idid = idid_too_many_steps
             call failure_return(state, tn, h, t)
             return

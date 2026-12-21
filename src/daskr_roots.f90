@@ -8,7 +8,7 @@ module daskr_roots
    use daskr_kinds, only: dp, zero, half, one, two
    use daskr_blas_interfaces, only: dcopy
    use daskr_problem, only: dae_problem
-   use daskr_statistics, only: solver_statistics
+   use daskr_stats, only: daskr_statistics
    use daskr_bdf, only: bdf_state, ddatrp
    implicit none
    private
@@ -77,7 +77,7 @@ contains
          !!   of the step.
       class(dae_problem), intent(inout) :: problem
          !! The problem; its root functions are called.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nrte` is updated.
       integer, intent(in) :: nrt
          !! Number of root functions.

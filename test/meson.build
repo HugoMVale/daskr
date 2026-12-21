@@ -8,6 +8,7 @@ tests = [
   'direct_solver',
   'krylov_solver',
   'preconditioners',
+  'api',
 ]
 
 foreach t : tests

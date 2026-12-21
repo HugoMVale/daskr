@@ -9,7 +9,7 @@ module daskr_krylov
    use daskr_blas_interfaces, only: daxpy, dcopy, ddot, dnrm2, dscal
    use daskr_linear_solver, only: linear_solver
    use daskr_problem, only: dae_problem
-   use daskr_statistics, only: solver_statistics
+   use daskr_stats, only: daskr_statistics
    use daskr_workspace, only: iwloc_kmp, iwloc_maxl, iwloc_miter, iwloc_nrmax
    implicit none
    private
@@ -98,7 +98,7 @@ contains
          !! The solver.
       class(dae_problem), intent(inout) :: problem
          !! The problem: preconditioner setup.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nje` is updated.
       real(dp), intent(in) :: t
          !! Independent variable.
@@ -138,7 +138,7 @@ contains
          !! The solver.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual and preconditioner solve.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nli`, `nps`, `ncfl` and `nre` are updated.
       real(dp), intent(in) :: t
          !! Independent variable.
@@ -272,7 +272,7 @@ contains
          !! Integer work space containing data for the algorithm.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual and preconditioner routines.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nli`, `nps`, `ncfl` and `nre` are updated.
       integer, intent(out) :: ires
          !! Error flag from `res`.

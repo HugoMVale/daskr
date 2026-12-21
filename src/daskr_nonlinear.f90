@@ -8,7 +8,7 @@ module daskr_nonlinear
 
    use daskr_kinds, only: dp, zero, one
    use daskr_problem, only: dae_problem
-   use daskr_statistics, only: solver_statistics
+   use daskr_stats, only: daskr_statistics
    use daskr_norms, only: ddwnrm
    use daskr_linear_solver, only: linear_solver
    implicit none
@@ -83,7 +83,7 @@ contains
          !! Derivative of solution vector.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual, Jacobian or preconditioner routines.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters.
       class(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations. Its `cj_setup` is the value of `cj`
@@ -306,7 +306,7 @@ contains
          !! Derivative of solution vector.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual and preconditioner routines.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nni`, `nre` and those of the linear solver are updated.
       class(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.

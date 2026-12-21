@@ -22,6 +22,29 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: task 4.1b done: `daskr_solver` and `daskr_config` (module `daskr_api`, file
+  `src/daskr_api.f90`: a module cannot have the name of a type it contains); the statistics
+  are `daskr_statistics` (module `daskr_stats`). `solver_state%configure` sets up the linear
+  solvers and `maxord` from `solver_options`, for both APIs, so those fields are no longer
+  dead; `phi_columns`, `krylov_defaults`, `ic_defaults`, `default_stptol` are shared with the
+  driver. `test_api` compares the new API with the legacy driver bit by bit for all the
+  options. Choices: `ok()` is `code >= 0`, with `DASKR_SUCCESS = 0` for `initialize`, `start`
+  and `set_*`; `correct_initial(tout, y, ydot)` returns the corrected values; after it, the
+  next call is a first call again (as DASKR, which keeps `info(1) = 0` after `idid = 4`);
+  `start` resets the tolerances and the changes of `set_*`; `set_max_order` refuses an
+  order below the order of the next step (see the known errors). Legacy results identical
+  bit by bit (reference cases, 40 000 random cases, failure paths).
+- 2026-12-21: task 4.2 done: `banded_preconditioner`, `ilu_preconditioner` (options
+  `ilu_options`), `rbd_preconditioner`, `rbg_preconditioner` (reaction routine `rblock_t`),
+  with `init`, `setup`, `solve`; no module variables. The kernels are private procedures
+  shared with the legacy procedures. Error flags of `setup`: the `ierr` of `res` unchanged;
+  `> 0` singular or recoverable ILU failure; `< 0` storage overflow of ILU (stop); `-99`
+  not initialized or wrong size. `ilu_preconditioner` keeps the overlapping layout of
+  `rwp`/`iwp` of the legacy code (to split in 4.5).
+- 2026-12-21: task 4.1a done: callbacks (`res_t`, ..., `daskr_callbacks`, `callback_problem`),
+  `daskr_status` and the codes `DASKR_*`. Renamed: the legacy interfaces `ddaskr_*_t`, the
+  interfaces of `dae_problem` `dae_*_t`, the internal options `solver_options`. The Jacobian
+  binding has `ires`, set only by the new API.
 - 2026-12-21: review of wave 3 (task 3.6): no difference from the original found, other than
   the documented ones. Fixed: a continuation that starts the steps anew before the first step
   (change of 2026-12-21 below) now rescales `phi(:, 2)` if `h` changed since the first call
@@ -86,7 +109,7 @@ Newest first. One entry per finished task, with what the next session needs to k
   uses `wk` also if `kmp = maxl` (in `rwm`, length 0, followed by `dl`). So `v(neq, maxl + 1)`
   and `wk(neq)`. The function for the Newton tolerance is left to 3.3a.
 - 2026-12-20: task 3.1 done. All internal procedures take `problem` (`class(dae_problem)`) and
-  `stats` (`solver_statistics`) instead of the callbacks, `rpar`, `ipar`, `rwp`, `iwp` and the
+  `stats` (`daskr_statistics`) instead of the callbacks, `rpar`, `ipar`, `rwp`, `iwp` and the
   counters in `iwork`. Abstract interfaces `nls_t` and `nlsic_t` in `daskr_nonlinear`. The driver
   builds a `legacy_problem` in `run_call` (its work arrays have `target`; `ddaskr` cannot, because
   the tests call it through an implicit interface), and copies the counters from and to `iwork`
@@ -178,7 +201,8 @@ Newest first. One entry per finished task, with what the next session needs to k
 | `setup_rbgpre` | A second call fails, because the module arrays are already allocated. | fixed |
 | `psol_ilupre`, `jreord` (`src/daskr_ilupre.f90`) | Arguments that are written are declared `intent(in)`: `wk`; `jac`, `ja`, `ia`. | fixed |
 | `dgbfa`, `dgbsl` (`src/linpack.f90`) | Subscript out of bounds (zero-length access) if `ml = 0`; visible only with bounds checking. | fixed |
-| `daskr_rbdpre`, `daskr_rbgpre` | Module variables hold the mesh: one configuration at a time, not thread-safe. | wave 4 |
+| `daskr_rbdpre`, `daskr_rbgpre` | Module variables hold the mesh: one configuration at a time, not thread-safe. | fixed in the types (4.2); the legacy procedures go in 4.5 |
+| `ddaskr` (and the original) | A maximum order (`iwork(3)`) lowered on a continuation below the current order `k`: `k` can grow beyond the columns of `phi` (out of bounds). The new API refuses such a value. | legacy, goes in 4.5 |
 | `daskr`, `droots` | `save` variables carry state between calls: two interleaved integrations corrupt each other. | fixed |
 | `example_web` | Output paths are relative to the root of the repository; it fails elsewhere. | fixed |
 
@@ -500,8 +524,8 @@ if (.not. status%ok()) print *, trim(status%message())
   result to the arguments. The draft returned a result object; with many output points that is an
   allocation per call, and the arrays would be copied anyway. The roots found (`jroot`) are the
   optional argument `roots(nroots)`.
-- **Status** *(as the draft)*: `daskr_status` (`code`, `detail`, `ok()`, `message()` with a result of
-  fixed length). The codes keep the values of `idid` (`DASKR_STEP_TAKEN = 1` ...
+- **Status** *(as the draft)*: `daskr_status` (`code`, `detail`, `ok()` for `code >= 0`, `message()`
+  with a result of fixed length); `DASKR_SUCCESS = 0` for `initialize`, `start` and `set_*`. The codes keep the values of `idid` (`DASKR_STEP_TAKEN = 1` ...
   `DASKR_KRYLOV_FAILED = -14`); illegal input is `DASKR_ILLEGAL_INPUT = -33`, with the reason
   (the codes `illegal_*` of today) in `detail`. New reasons: not initialized, not started, a
   missing callback, a wrong size of an array.

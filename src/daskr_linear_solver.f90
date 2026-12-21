@@ -10,7 +10,7 @@ module daskr_linear_solver
    use daskr_kinds, only: dp, zero
    use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
    use daskr_problem, only: dae_problem
-   use daskr_statistics, only: solver_statistics
+   use daskr_stats, only: daskr_statistics
    use daskr_workspace, only: iwloc_liwp, iwloc_ml, iwloc_mtype, iwloc_mu, iwloc_npd
    implicit none
    private
@@ -78,10 +78,10 @@ module daskr_linear_solver
          !! Evaluate and factorize the iteration matrix, or set up the preconditioner.
          !! Counts one evaluation of the matrix (`stats%nje`), and the residuals it
          !! evaluates.
-         import :: linear_solver, dae_problem, solver_statistics, dp
+         import :: linear_solver, dae_problem, daskr_statistics, dp
          class(linear_solver), intent(inout) :: self
          class(dae_problem), intent(inout) :: problem
-         type(solver_statistics), intent(inout) :: stats
+         type(daskr_statistics), intent(inout) :: stats
          real(dp), intent(in) :: t
          real(dp), intent(inout) :: y(self%neq)
             !! Changed during the call, restored at the end.
@@ -106,10 +106,10 @@ module daskr_linear_solver
                          ires, ierr)
          !! Solve the linear system of a Newton iteration. Counts the linear iterations,
          !! the calls of the preconditioner and the residuals that the solver evaluates.
-         import :: linear_solver, dae_problem, solver_statistics, dp
+         import :: linear_solver, dae_problem, daskr_statistics, dp
          class(linear_solver), intent(inout) :: self
          class(dae_problem), intent(inout) :: problem
-         type(solver_statistics), intent(inout) :: stats
+         type(daskr_statistics), intent(inout) :: stats
          real(dp), intent(in) :: t
          real(dp), intent(in) :: y(self%neq)
          real(dp), intent(in) :: ydot(self%neq)
@@ -221,7 +221,7 @@ contains
    !! (`stats%nje`), and the residuals of the finite differences (`stats%nre`).
       class(direct_solver), intent(inout) :: self
       class(dae_problem), intent(inout) :: problem
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
       real(dp), intent(in) :: t
       real(dp), intent(inout) :: y(self%neq)
       real(dp), intent(inout) :: ydot(self%neq)
@@ -348,7 +348,7 @@ contains
    !! `savr`, `wt`, `cj` and `epslin` are not used.
       class(direct_solver), intent(inout) :: self
       class(dae_problem), intent(inout) :: problem
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
       real(dp), intent(in) :: ydot(self%neq)
@@ -448,7 +448,7 @@ contains
          !! Integer workspace containing matrix information.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual and Jacobian routines.
-      type(solver_statistics), intent(inout) :: stats
+      type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nre` is updated.
       integer, intent(inout) :: ires
          !! Error flag from `res`.
