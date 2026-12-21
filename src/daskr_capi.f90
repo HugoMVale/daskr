@@ -226,8 +226,6 @@ module daskr_capi
       logical :: busy = .false.
          !! A call of the solver is running (reentrant calls are illegal).
       logical :: initialized = .false.
-      integer :: last_code = DASKR_SUCCESS
-         !! Code of the last call with the handle.
       integer :: last_detail = 0
          !! Reason of illegal input of the last call, else 0.
       character(kind=c_char, len=MSG_LEN) :: message = c_null_char
@@ -415,7 +413,6 @@ contains
       type(daskr_status), intent(in) :: status
       integer(c_int), intent(out) :: code
 
-      ctx%last_code = status%code
       ctx%last_detail = status%detail
       call set_message(ctx, status%message())
       code = int(status%code, c_int)
@@ -431,7 +428,6 @@ contains
       character(len=*), intent(in) :: text
       integer(c_int), intent(out) :: code
 
-      ctx%last_code = DASKR_ILLEGAL_INPUT
       ctx%last_detail = reason
       call set_message(ctx, 'illegal input: '//text)
       code = int(DASKR_ILLEGAL_INPUT, c_int)

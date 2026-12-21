@@ -143,7 +143,7 @@ int main(void)
     config.max_order = 5;
     config.initial_conditions = DASKR_IC_ALGEBRAIC;
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
-                 DASKR_ILLEGAL_ALGEBRAIC, "id");
+                 DASKR_ILLEGAL_ALGEBRAIC, "algebraic");
     config.algebraic = algebraic;
     CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
     CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_SUCCESS);

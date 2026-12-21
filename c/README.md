@@ -195,7 +195,7 @@ codes the integration has failed: do not continue it, but fix the cause and call
     (`0 <= precond_* < neq`). `psetup` and `psolve` must be `NULL`.
   - `DASKR_PRECOND_ILU`: a built-in incomplete LU factorization (SPARSKIT) of a sparse
     approximation of the iteration matrix, by finite differences of `res`, with
-    `precond_ml`, `precond_mu` (`1 <= precond_* < neq`) and the options `ilu_*`:
+    `precond_ml`, `precond_mu` (`>= 1`; a value `>= neq` means the full width) and the options `ilu_*`:
     `ilu_method` (`DASKR_ILU_ILUT`, or `DASKR_ILU_ILUTP` with column pivoting), `ilu_lenpfac` and
     `ilu_lenplufac` (storage, `>= 2`, required), `ilu_lfil`, `ilu_tolilut`, `ilu_permtol`, `ilu_reorder`,
     `ilu_row_norm`, `ilu_norm_type`, `ilu_scale_columns`. A wrong option is reported as

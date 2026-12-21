@@ -371,8 +371,8 @@ typedef struct {
     /** Krylov: enum daskr_preconditioner; default DASKR_PRECOND_USER. A built-in
      *  preconditioner needs DASKR_KRYLOV, and `psetup` and `psolve` NULL. */
     int preconditioner;
-    /** Built-in preconditioners: lower half-bandwidth of the approximation, `0 <= ml < neq`
-     *  (banded) or `1 <= ml < neq` (ILU). */
+    /** Built-in preconditioners: lower half-bandwidth of the approximation: `0 <= ml < neq`
+     *  for the banded one; `ml >= 1` for ILU (a value `>= neq` means the full width). */
     int precond_ml;
     /** Built-in preconditioners: upper half-bandwidth of the approximation, as
      *  `precond_ml`. */
@@ -400,7 +400,7 @@ typedef struct {
     /** ILU: drop tolerance, `>= 0`; good values are 0.001 to 0.01. */
     double ilu_tolilut;
     /** ILU: tolerance ratio of the pivoting of DASKR_ILU_ILUTP, `>= 0`; good values are 0.01
-     *  to 0.1. */
+     *  to 0.1. Used and checked only with DASKR_ILU_ILUTP. */
     double ilu_permtol;
 } daskr_config;
 

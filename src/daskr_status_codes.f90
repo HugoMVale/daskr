@@ -99,7 +99,8 @@ module daskr_status_codes
    integer, parameter, public :: illegal_epli = 23
       !! `rwork(10)` (`epli`) is not in the open interval `(0, 1)`
    integer, parameter, public :: illegal_id = 24
-      !! an element of the `id` array is neither +1 nor -1
+      !! the algebraic components are needed (`DASKR_IC_ALGEBRAIC` or `exclude_algebraic`),
+      !! but not given (DASKR: an element of `id` is neither +1 nor -1)
    integer, parameter, public :: illegal_ic_controls = 25
       !! an input for `info(17) = 1` is illegal (`iwork(32:35)`, `rwork(14:15)`)
    integer, parameter, public :: illegal_icnstr = 26
@@ -296,7 +297,7 @@ contains
       case (illegal_epli)
          text = 'the tolerance factor of the Krylov iteration is not in (0, 1)'
       case (illegal_id)
-         text = 'an element of id is not +1 or -1'
+         text = 'the algebraic components are needed, but not given'
       case (illegal_ic_controls)
          text = 'a control of the initial condition calculation is illegal'
       case (illegal_icnstr)

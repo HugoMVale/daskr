@@ -4,7 +4,7 @@
 #   gf-debug-refblas   gfortran, debug, reference BLAS, bounds checking, examples,
 #                      DASKR_STRICT=1
 #   gf-release         gfortran, release, default BLAS
-#   flang-debug-refblas  flang, debug, reference BLAS
+#   flang-debug-refblas  flang, debug, reference BLAS, examples
 #   gf-shared          gfortran, debug, reference BLAS, shared library (tests the export list)
 # Run it from anywhere. It prints a short summary, and the end of the log of what failed.
 # The exit status is nonzero if any configuration failed.
@@ -24,7 +24,7 @@ mkdir -p "$out"
 configs=(
    "gf-debug-refblas|gfortran|debug|refblas|-Dbuild_examples=true -Dfortran_args=-fcheck=bounds|1"
    "gf-release|gfortran|release|auto||0"
-   "flang-debug-refblas|flang|debug|refblas||0"
+   "flang-debug-refblas|flang|debug|refblas|-Dbuild_examples=true|0"
    "gf-shared|gfortran|debug|refblas|-Dbuild_shared=true|0"
 )
 
