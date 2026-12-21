@@ -63,44 +63,62 @@ end module web_par
 module web_m
    !! Procedures for [[example_web]].
 
+   use, intrinsic :: iso_c_binding, only: c_f_pointer, c_ptr
    use daskr_kinds, only: dp, zero, one
+   use daskr, only: rbd_preconditioner, rbg_preconditioner
    implicit none
    private
 
-   public :: setid, cinit, output, res, pjac, psol, root, c1_average
+   type :: web_data
+   !! User data: the choices of the preconditioner, the preconditioners, and the work
+   !! arrays that the callbacks share.
+      integer :: jpre = 3
+         !! Preconditioner flag: 1 = reaction factor \(A_R\), 2 = spatial factor
+         !! \(A_S\), 3 = \(A_S A_R\), 4 = \(A_R A_S\).
+      logical :: grouping = .false.
+         !! Block-grouping in the reaction factor: use `rbg` instead of `rbd`.
+      real(dp), allocatable :: r(:)
+         !! The current vector \(R\), saved by `res` (through `f`) for the
+         !! preconditioner.
+      real(dp), allocatable :: wk(:)
+         !! Work space of the Gauss-Seidel iterations.
+      type(rbd_preconditioner) :: rbd
+         !! Reaction-based preconditioner, without block-grouping.
+      type(rbg_preconditioner) :: rbg
+         !! Reaction-based preconditioner, with block-grouping.
+   end type web_data
+
+   public :: web_data
+   public :: set_algebraic, cinit, output, res, psetup, psolve, root, c1_average
 
 contains
 
-   pure subroutine setid(mx, my, ns, nsd, lid, iwork)
-   !! This routine sets the ID array in `iwork`, indicating which components are differential
-   !! and which are algebraic.
+   pure subroutine set_algebraic(mx, my, ns, nsd, algebraic)
+   !! This routine sets the array that indicates which components are differential
+   !! (`.false.`) and which are algebraic (`.true.`): at each mesh point, the first `nsd`
+   !! components are differential.
 
       integer, intent(in) :: mx
       integer, intent(in) :: my
       integer, intent(in) :: ns
       integer, intent(in) :: nsd
-      integer, intent(in) :: lid
-      integer, intent(inout) :: iwork(*)
+      logical, intent(out) :: algebraic(:)
 
-      integer :: i, i0, i00, jx, jy, nsdp1
+      integer :: i, i0, i00, jx, jy
 
-      nsdp1 = nsd + 1
       do jy = 1, my
-         i00 = mx*ns*(jy - 1) + lid
+         i00 = mx*ns*(jy - 1)
          do jx = 1, mx
             i0 = i00 + ns*(jx - 1)
-            do i = 1, nsd
-               iwork(i0 + i) = 1
-            end do
-            do i = nsdp1, ns
-               iwork(i0 + i) = -1
+            do i = 1, ns
+               algebraic(i0 + i) = i > nsd
             end do
          end do
       end do
 
-   end subroutine setid
+   end subroutine set_algebraic
 
-   pure subroutine cinit(c, cdot, pred_ic, rpar)
+   pure subroutine cinit(c, cdot, pred_ic, r)
    !! This routine computes and loads the vectors of initial values.
 
       use web_par, only: ax, ay, alpha, beta, dx, dy, ns, np, mx, my, mxns, pi
@@ -108,7 +126,7 @@ contains
       real(dp), intent(out) :: c(:)
       real(dp), intent(out) :: cdot(:)
       real(dp), intent(in)  :: pred_ic
-      real(dp), intent(inout) :: rpar(:)
+      real(dp), intent(inout) :: r(:)
 
       integer :: i, ioff, iyoff, jx, jy, npp1
       real(dp) :: argx, argy, fac, t, x, y
@@ -135,7 +153,7 @@ contains
 
       ! Load CDOT
       t = zero
-      call f(t, c, cdot, rpar)
+      call f(t, c, cdot, r)
       do jy = 1, my
          iyoff = mxns*(jy - 1)
          do jx = 1, mx
@@ -188,24 +206,26 @@ contains
 
    end subroutine output
 
-   pure subroutine res(t, c, cdot, cj, delta, ierr, rpar, ipar)
+   subroutine res(neq, t, c, cdot, cj, delta, ierr, data)
    !! This routine computes the residuals vector, using subroutine `f` for the right-hand
    !! sides.
 
       use web_par, only: ns, np, mx, my, mxns
 
+      integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: c(*)
-      real(dp), intent(in) :: cdot(*)
+      real(dp), intent(in) :: c(neq)
+      real(dp), intent(in) :: cdot(neq)
       real(dp), intent(in) :: cj
-      real(dp), intent(out) :: delta(*)
+      real(dp), intent(out) :: delta(neq)
       integer, intent(inout) :: ierr
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      type(c_ptr), value :: data
 
+      type(web_data), pointer :: d
       integer :: i, ic0, ici, iyoff, jx, jy
 
-      call f(t, c, delta, rpar)
+      call c_f_pointer(data, d)
+      call f(t, c, delta, d%r)
 
       do jy = 1, my
          iyoff = mxns*(jy - 1)
@@ -224,17 +244,17 @@ contains
 
    end subroutine res
 
-   pure subroutine f(t, c, cdot, rpar)
+   pure subroutine f(t, c, cdot, r)
    !! This routine computes the right-hand sides of all the equations and returns them in
    !! the array `cdot`. The interaction rates are computed by calls to `rates`, and these
-   !! are saved in `rpar` for later use in preconditioning.
+   !! are saved in `r` for later use in preconditioning.
 
       use web_par, only: cox, coy, ns, mx, my, mxns
 
       real(dp), intent(in) :: t
       real(dp), intent(in) :: c(*)
       real(dp), intent(out) :: cdot(*)
-      real(dp), intent(inout) :: rpar(*)
+      real(dp), intent(inout) :: r(*)
 
       integer :: i, ic, ici, idxl, idxu, idyl, idyu, iyoff, jx, jy
       real(dp) :: dcxli, dcxui, dcyli, dcyui
@@ -248,7 +268,7 @@ contains
          do jx = 1, mx
             ic = iyoff + ns*(jx - 1) + 1
             ! Get interaction rates at one point (X,Y)
-            call rates(t, jx, jy, c(ic), rpar(ic))
+            call rates(t, jx, jy, c(ic), r(ic))
             idxu = ns
             if (jx == mx) idxu = -ns
             idxl = ns
@@ -262,7 +282,7 @@ contains
                dcxli = c(ici) - c(ici - idxl)
                dcxui = c(ici + idxu) - c(ici)
                ! Collect terms and load CDOT elements
-               cdot(ici) = coy(i)*(dcyui - dcyli) + cox(i)*(dcxui - dcxli) + rpar(ici)
+               cdot(ici) = coy(i)*(dcyui - dcyli) + cox(i)*(dcxui - dcxli) + r(ici)
             end do
          end do
       end do
@@ -299,96 +319,82 @@ contains
 
    end subroutine rates
 
-   subroutine pjac( &
-      res, ierr_res, neq, t, c, cdot, rewt, savr, wk, h, cj, rwp, iwp, ierr_pjac, rpar, ipar)
-   !! This routine interfaces to subroutines [[pjac_rbdpre]] or [[pjac_rbgpre]], depending
-   !! on the flag `jbg = ipar(2)`, to generate and preprocess the block-diagonal Jacobian
-   !! corresponding to the reaction term.
+   subroutine psetup(neq, t, c, cdot, savr, rwt, h, cj, ierr, data)
+   !! This routine interfaces to the type-bound procedure `setup` of the preconditioner
+   !! [[rbd_preconditioner]] or [[rbg_preconditioner]], depending on the flag `grouping`,
+   !! to generate and preprocess the block-diagonal Jacobian corresponding to the
+   !! reaction term.
    !!
-   !! * If `jbg == 0`, we call [[pjac_rbdpre]], without block-grouping.
-   !! * If `jbg == 1`, we call [[pjac_rbgpre]], with block-grouping.
+   !! * If `grouping` is false, we call `rbd%setup`, without block-grouping.
+   !! * If `grouping` is true, we call `rbg%setup`, with block-grouping.
    !!
-   !! Array `rpar`, containing the current \(R\) vector, is passed to [[pjac_rbdpre]] and
-   !! [[pjac_rbgpre]] as argument `r0`, consistent with the loading of `rpar` in subroutine
-   !! `f`. The procedure name `rates` is passed as the name of the routine which computes
-   !! the individual blocks of \(R\).
+   !! The vector `r` of the user data, containing the current \(R\) vector, is passed as
+   !! argument `r0`, consistent with the loading of `r` in subroutine `f`. The procedure
+   !! `rates` is passed as the routine which computes the individual blocks of \(R\).
 
-      use daskr, only: ddaskr_res_t, pjac_rbdpre, pjac_rbgpre
-
-      procedure(ddaskr_res_t) :: res
-      integer, intent(inout) :: ierr_res
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(inout) :: c(*)
-      real(dp), intent(in) :: cdot(*)
-      real(dp), intent(in) :: rewt(*)
-      real(dp), intent(inout) :: savr(*)
-      real(dp), intent(inout) :: wk(*)
+      real(dp), intent(in) :: c(neq)
+      real(dp), intent(in) :: cdot(neq)
+      real(dp), intent(in) :: savr(neq)
+      real(dp), intent(in) :: rwt(neq)
       real(dp), intent(in) :: h
       real(dp), intent(in) :: cj
-      real(dp), intent(inout) :: rwp(*)
-      integer, intent(inout) :: iwp(*)
-      integer, intent(inout) :: ierr_pjac
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
 
-      integer :: jbg
+      type(web_data), pointer :: d
 
-      jbg = ipar(2)
-      if (jbg == 0) then
-         call pjac_rbdpre(t, c, rpar, rates, wk, rewt, cj, rwp, iwp, ierr_pjac)
+      call c_f_pointer(data, d)
+      if (d%grouping) then
+         call d%rbg%setup(rates, t, c, d%r, rwt, cj, ierr)
       else
-         call pjac_rbgpre(t, c, rpar, rates, wk, rewt, cj, rwp, iwp, ierr_pjac)
+         call d%rbd%setup(rates, t, c, d%r, rwt, cj, ierr)
       end if
 
-   end subroutine pjac
+   end subroutine psetup
 
-   subroutine psol( &
-      neq, t, c, cdot, savr, wk, cj, wght, rwp, iwp, b, epslin, ierr, rpar, ipar)
+   subroutine psolve(neq, t, c, cdot, savr, rwt, cj, epslin, b, ierr, data)
    !! This routine applies the inverse of a product preconditioner matrix to the vector in
    !! the array `b`. Depending on the flag `jpre`, this involves a call to `gauss_seidel`,
-   !! for the inverse of the spatial factor, and/or a call to [[psol_rbdpre]] or
-   !! [[psol_rbgpre]] for the inverse of the reaction-based factor \(c_J I_d - \partial R / \partial y \).
-   !! If `jbg == 0`, the latter factor does not use block-grouping and [[pjac_rbdpre]] is
-   !! called. Otherwise, if `jbg == 1`, block-grouping is used and [[pjac_rbgpre]] is called.
-   !! The array `b` is overwritten with the solution.
-
-      use daskr, only: psol_rbdpre, psol_rbgpre
+   !! for the inverse of the spatial factor, and/or a call to `rbd%solve` or `rbg%solve`
+   !! for the inverse of the reaction-based factor
+   !! \(c_J I_d - \partial R / \partial y \). If `grouping` is false, the latter factor
+   !! does not use block-grouping and `rbd%solve` is called. Otherwise, block-grouping is
+   !! used and `rbg%solve` is called. The array `b` is overwritten with the solution.
 
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: c(*)
-      real(dp), intent(in) :: cdot(*)
-      real(dp), intent(in) :: savr(*)
-      real(dp), intent(inout) :: wk(*)
+      real(dp), intent(in) :: c(neq)
+      real(dp), intent(in) :: cdot(neq)
+      real(dp), intent(in) :: savr(neq)
+      real(dp), intent(in) :: rwt(neq)
       real(dp), intent(in) :: cj
-      real(dp), intent(in) :: wght(*)
-      real(dp), intent(inout) :: rwp(*)
-      integer, intent(inout) :: iwp(*)
-      real(dp), intent(inout) :: b(*)
       real(dp), intent(in) :: epslin
+      real(dp), intent(inout) :: b(neq)
       integer, intent(inout) :: ierr
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      type(c_ptr), value :: data
 
-      integer :: jbg, jpre
+      type(web_data), pointer :: d
       real(dp) :: hl0
 
-      jpre = ipar(1)
-      jbg = ipar(2)
+      call c_f_pointer(data, d)
       ierr = 0
       hl0 = one/cj
 
-      if (jpre == 2 .or. jpre == 3) call gauss_seidel(neq, hl0, b, wk)
+      if (d%jpre == 2 .or. d%jpre == 3) call gauss_seidel(neq, hl0, b, d%wk)
 
-      if (jpre /= 2) then
-         if (jbg == 0) call psol_rbdpre(b, rwp, iwp)
-         if (jbg == 1) call psol_rbgpre(b, rwp, iwp)
+      if (d%jpre /= 2) then
+         if (d%grouping) then
+            call d%rbg%solve(b, ierr)
+         else
+            call d%rbd%solve(b, ierr)
+         end if
       end if
 
-      if (jpre == 4) call gauss_seidel(neq, hl0, b, wk)
+      if (d%jpre == 4) call gauss_seidel(neq, hl0, b, d%wk)
 
-   end subroutine psol
+   end subroutine psolve
 
    pure subroutine gauss_seidel(n, hl0, z, x)
    !! This routine provides the inverse of the spatial factor for a product preconditoner
@@ -597,17 +603,16 @@ contains
 
    end subroutine c1_average
 
-   pure subroutine root(neq, t, c, cdot, nrt, rval, rpar, ipar)
+   subroutine root(neq, t, c, cdot, nroots, rval, data)
    !! Roots routine.
 
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: c(*)
-      real(dp), intent(in) :: cdot(*)
-      integer, intent(in) :: nrt
-      real(dp), intent(out) :: rval(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      real(dp), intent(in) :: c(neq)
+      real(dp), intent(in) :: cdot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      type(c_ptr), value :: data
 
       real(dp) :: c1ave
 
@@ -680,7 +685,7 @@ program example_web
 !!
 !! $$ r(t,c,\dot{c}) = -20 + \iint c_1 dx dy $$
 !!
-!! The DAE system is solved by [[daskr]] with three different method options:
+!! The DAE system is solved by [[daskr_solver]] with three different method options:
 !!
 !! 1. Direct band method for the linear systems (internal Jacobian),
 !! 2. Preconditioned Krylov method for the linear systems, without block-grouping in the
@@ -699,12 +704,16 @@ program example_web
 !! `jpre`, is set in the main program to specify whether the preconditioner is to use only
 !! one of the two factors or both, and in which order.
 !!
-!! The reaction-based preconditioner factor is set up and solved in independent modules:
+!! The reaction-based preconditioner factor is set up and solved by independent types:
 !!
-!! * [[daskr_rbdpre]] in the case of no block-grouping, and
-!! * [[daskr_rbgpre]] in the case of block-grouping.
+!! * [[rbd_preconditioner]] (module [[daskr_rbdpre]]) without block-grouping, and
+!! * [[rbg_preconditioner]] (module [[daskr_rbgpre]]) with block-grouping.
 !!
-!! These modules are provided separately for general use on reaction-transport problems.
+!! These types are provided separately for general use on reaction-transport problems. The
+!! program keeps them in its user data (the derived type `web_data`), together with the
+!! work arrays of the callbacks; the user data reach the callbacks as a `type(c_ptr)`
+!! (`c_loc` in the program, `c_f_pointer` in the callbacks). The initial values are
+!! made consistent with `correct_initial`; the integration then starts from them.
 !!
 !! Two output files are written: one with the problem description and performance statistics
 !! on and one with solution profiles at selected output times. The solution file is written
@@ -721,39 +730,31 @@ program example_web
 !!    Calculation for Differential-Algebraic Systems", LLNL Report UCRL-JC-122175, August 1995;
 !!    SIAM J. Sci. Comput., 19 (1998), pp. 1495 - 1512.
 
+   use, intrinsic :: iso_c_binding, only: c_loc
    use daskr_kinds, only: dp, zero, one
-   use daskr, only: ddaskr, setup_rbdpre, pjac_rbdpre, psol_rbdpre, setup_rbgpre, &
-                    pjac_rbgpre, psol_rbgpre
+   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
+                    daskr_status, DASKR_BANDED, DASKR_KRYLOV, DASKR_IC_ALGEBRAIC, &
+                    DASKR_IC_NONE, DASKR_ROOT_FOUND
    use web_par, only: aa, alpha, bb, beta, dpred, dprey, ee, gg, mx, my, mxns, np, ns, setpar
-   use web_m, only: setid, cinit, output, res, pjac, psol, root, c1_average
+   use web_m, only: web_data, set_algebraic, cinit, output, res, psetup, psolve, root, &
+                    c1_average
    implicit none
 
-   integer, parameter :: neq = ns*mx*my, maxm = max(mx, my)
-   integer, parameter :: lrw = 63 + (3*ns*maxm + 11)*neq + maxm, liw = 40 + 2*neq
-   integer :: idid, info(20), iout, ipar(2), iwork(liw), jbg, jpre, jroot(1), leniw, &
-              lenrw, ldout, lcout, meth, ncfl, ncfn, ng, nli, nlidif, nni, nnidif, nout, &
-              npe, nps, nqu, nre, nrt, nrte, nst, nxg, nyg
-   real(dp) :: atol(1), avlin, c1ave, c(neq), cdot(neq), hu, pred_ic, rpar(neq), rtol(1), &
-               rwork(lrw), t, tout
+   integer, parameter :: neq = ns*mx*my, nrt = 1
+   integer :: ierr, iout, jroot(nrt), ldout, lcout, meth, ng, nli, nlidif, nni, nnidif, &
+              nout, nxg, nyg
+   real(dp) :: avlin, c1ave, c(neq), cdot(neq), pred_ic, t, tout
+   type(web_data), target :: d
+   type(daskr_callbacks) :: callbacks
+   type(daskr_config) :: config
+   type(daskr_solver) :: solver
+   type(daskr_status) :: status
+   type(daskr_statistics) :: stats
 
-   ! Dimension solution arrays and work arrays.
-   !
-   ! When INFO(12) = 0, with INFO(5) = 0, INFO(6) = 1:
-   !       The length required for RWORK is
-   !       60 + 3*NRT + (2*ML+MU+11)*NEQ + 2*(NEQ/(ML+MU+1) + 1) .
-   !       For MX = MY = (even number) and ML = MU = NS*MX, this length is
-   !       60 + 3*NRT + (3*NS*MX + 11)*NEQ + MY .
-   !       The length required for IWORK is  40 + 2*NEQ .
-   !
-   ! When INFO(12) = 1:
-   !       The length required for RWORK is
-   !       101 + 3*NRT + 19*NEQ + LENWP = 104 + 19*NEQ + NS*NS*NGRP .
-   !       The length required for IWORK is
-   !       40 + NEQ + LENIWP = 40 + NEQ + NS*NGRP .
-   !
-   ! The dimensions for the various arrays are set using parameters
-   !       MAXN    which must be >= NEQ = NS*MX*MY,
-   !       MAXM    which must be >= MAX(MX,MY).
+   ! The solver needs no work arrays: the arrays of the user data below are used by the
+   ! callbacks. `r` holds the reaction term saved by `res`; `wk` is the work space of the
+   ! Gauss-Seidel iterations of the preconditioner.
+   allocate (d%r(neq), d%wk(neq))
 
    ! Open output files.
    open (newunit=ldout, file='example_web_d.out', action="write", position="rewind")
@@ -762,8 +763,13 @@ program example_web
    ! Call SETPAR to set basic problem parameters.
    call setpar
 
-   ! Set NRT = number of root functions.
-   nrt = 1
+   ! The procedures of the problem, and the user data, which the solver passes to them as
+   ! a C pointer. The preconditioner procedures are used only in the Krylov cases.
+   callbacks%res => res
+   callbacks%psetup => psetup
+   callbacks%psolve => psolve
+   callbacks%roots => root
+   callbacks%data = c_loc(d)
 
    write (ldout, '(a, /)') 'DWEB: Example program for DASKR package'
    write (ldout, '(a, i4)') 'Food web problem with NS species, NS =', ns
@@ -783,98 +789,82 @@ program example_web
    ! Set the flat initial guess for the predators.
    pred_ic = 1e5_dp
 
-   ! Set remaining method parameters for DASKR.
-   ! These include the INFO array and tolerances.
-   info = 0
-
-   ! Set INFO(11) = 1, indicating I.C. calculation requested.
-   info(11) = 1
-
-   ! Set INFO(14) = 1 to get the computed initial values.
-   info(14) = 1
-
-   ! Set INFO(15) = 1 to signal that a preconditioner setup routine is to be called in the
-   ! Krylov case.
-   info(15) = 1
-
-   ! Set INFO(16) = 1 to get alternative error test (on the differential variables only).
-   info(16) = 1
-
-   ! Set the tolerances.
-   rtol(1) = 1e-5_dp
-   atol(1) = rtol(1)
+   ! Set the options of the solver that are common to the three methods:
+   ! * the tolerances,
+   ! * the internal initial condition calculation (algebraic components of `c` and
+   !   differential components of `cdot`), which needs to know which components are
+   !   algebraic,
+   ! * the alternative error test, on the differential variables only.
+   config%rtol = [1e-5_dp]
+   config%atol = config%rtol
+   config%initial_conditions = DASKR_IC_ALGEBRAIC
+   allocate (config%algebraic(neq))
+   call set_algebraic(mx, my, ns, np, config%algebraic)
+   config%exclude_algebraic = .true.
 
    write (ldout, '(/, a, e10.2, a, e10.2)') &
-      'Tolerance parameters: RTOL =', rtol(1), '  ATOL =', atol(1)
-   write (ldout, '(a, i2, a)') &
-      'Internal I.C. calculation flag INFO(11) =', info(11), '  (0 = off, 1 = on)'
+      'Tolerance parameters: RTOL =', config%rtol(1), '  ATOL =', config%atol(1)
+   write (ldout, '(a)') &
+      'Internal I.C. calculation: on'
    write (ldout, '(a, e10.2)') &
       'Predator I.C. guess =', pred_ic
-   write (ldout, '(a, i2, a)') &
-      'Alternate error test flag INFO(16) =', info(16), '  (0 = off, 1 = on)'
+   write (ldout, '(a)') &
+      'Alternate error test: on'
 
    ! Set NOUT = number of output times.
    nout = 18
 
    ! Loop over method options:
-   ! METH = 0 means use INFO(12) = 0 (direct)
-   ! METH = 1 means use INFO(12) = 1 (Krylov) without block-grouping in the reaction-based
+   ! METH = 0 means use the direct method (banded).
+   ! METH = 1 means use the Krylov method without block-grouping in the reaction-based
    !          factor in the preconditioner.
-   ! METH = 2 means use INFO(12) = 1 (Krylov) with block-grouping in the reaction-based
+   ! METH = 2 means use the Krylov method with block-grouping in the reaction-based
    !          factor in the preconditioner.
-   ! A block-grouping flag JBG, communicated through IPAR, is set to 0 (no block-grouping)
-   ! or 1 (use block-grouping) with METH = 1 or 2.
-   ! Reset INFO(1) = 0 and INFO(11) = 1.
-
    do meth = 0, 2
 
-      info(12) = min(meth, 1)
-      info(1) = 0
-      info(11) = 1
-      jbg = meth - 1
-      ipar(2) = jbg
+      config%linear_solver = merge(DASKR_BANDED, DASKR_KRYLOV, meth == 0)
+      config%initial_conditions = DASKR_IC_ALGEBRAIC
+      d%grouping = meth == 2
 
-      write (ldout, '(/, 80("."), //, a, i2, a)') &
-         'Linear solver method flag INFO(12) =', info(12), '  (0 = direct, 1 = Krylov)'
+      if (meth == 0) then
+         write (ldout, '(/, 80("."), //, a)') 'Linear solver method: direct (banded)'
+      else
+         write (ldout, '(/, 80("."), //, a)') 'Linear solver method: Krylov'
+      end if
 
-      ! In the case of the direct method, set INFO(6) = 1 to signal a banded Jacobian, set
-      ! IWORK(1) = IWORK(2) = MX*NS, the half-bandwidth, and call SETID to set the IWORK
-      ! segment containing the block ID indicating the differential and algebraic components.
-      if (info(12) == 0) then
-         info(6) = 1
-         iwork(1) = mxns
-         iwork(2) = mxns
-         call setid(mx, my, ns, np, 40, iwork)
+      ! In the case of the direct method, set the half-bandwidths. The iteration matrix is
+      ! approximated by difference quotients, since there is no `jac` callback.
+      if (meth == 0) then
+         config%ml = mxns
+         config%mu = mxns
          write (ldout, '(a, i4)') 'Difference-quotient banded Jacobian, half-bandwidths =', mxns
       end if
 
       ! In the case of the Krylov method, set and print various preconditioner parameters.
-      if (info(12) == 1) then
+      if (meth > 0) then
 
          ! First set the preconditioner choice JPRE.
          !  JPRE = 1 means reaction-only (block-diagonal) factor A_R
          !  JPRE = 2 means spatial factor (Gauss-Seidel) A_S
          !  JPRE = 3 means A_S * A_R
          !  JPRE = 4 means A_R * A_S
-         ! Use IPAR to communicate JPRE to the preconditioner solve routine.
-         jpre = 3
-         ipar(1) = jpre
-         write (ldout, '(a, i3)') 'Preconditioner flag is JPRE =', jpre
+         d%jpre = 3
+         write (ldout, '(a, i3)') 'Preconditioner flag is JPRE =', d%jpre
          write (ldout, '(a)') &
             '(1 = reaction factor A_R, 2 = spatial factor A_S, 3 = A_S*A_R, 4 = A_R*A_S)'
 
-         ! Call the preconditioner setup routines to set the 2D mesh parameters and
-         ! block-grouping data, and the IWORK segment ID indicating the differential and
-         ! algebraic components.
-         if (jbg == 0) then
-            call setup_rbdpre(mx, my, ns, np, 40, iwork)
+         ! Set the 2D mesh parameters and block-grouping data of the reaction-based
+         ! preconditioner (the differential components are the first NP of each block).
+         if (.not. d%grouping) then
+            call d%rbd%init(mx, my, ns, np, ierr)
+            if (ierr /= 0) error stop 'Illegal parameters of the preconditioner'
             write (ldout, '(a)') 'No block-grouping in reaction factor'
-         end if
-         if (jbg == 1) then
+         else
             nxg = 5
             nyg = 5
             ng = nxg*nyg
-            call setup_rbgpre(mx, my, ns, np, nxg, nyg, 40, iwork)
+            call d%rbg%init(mx, my, ns, np, nxg, nyg, ierr)
+            if (ierr /= 0) error stop 'Illegal parameters of the preconditioner'
             write (ldout, '(a)') 'Block-grouping in reaction factor'
             write (ldout, '(a, i5, a, i3, a, i3, a)') &
                'Number of groups =', ng, ' (NGX by NGY, NGX =', nxg, ',  NGY =', nyg, ')'
@@ -884,36 +874,43 @@ program example_web
       ! Set the initial T and TOUT, and call CINIT to set initial values.
       t = zero
       tout = 1.0e-8_dp
-      call cinit(c, cdot, pred_ic, rpar)
+      call cinit(c, cdot, pred_ic, d%r)
 
       nli = 0
       nni = 0
+
+      ! Check the configuration, allocate the solver, and set the initial point.
+      status = solver%initialize(callbacks, neq, config, nroots=nrt)
+      if (.not. status%ok()) error stop trim(status%message())
+      status = solver%start(t, c, cdot)
+      if (.not. status%ok()) error stop trim(status%message())
 
       ! Header for "ldout"
       write (ldout, '(/10x, a)') &
          't      <c1>  NSTEP   NRE   NNI   NLI   NPE    NQ          H    AVLIN'
 
-      ! Loop over output times and call DASKR. At each output time, print average c1 value
-      ! and performance data.
-      ! The first call, with IOUT = 0, is to calculate initial values only.
-      ! After the first call, reset INFO(11) = 0 and the initial TOUT.
-      ! If a root was found, we flag this, and return to the DASKR call.
+      ! Loop over output times and call the solver. At each output time, print average c1
+      ! value and performance data.
+      ! The first pass, with IOUT = 0, is to calculate initial values only
+      ! (`correct_initial`). After it, the solver is initialized again without the
+      ! initial condition calculation, and started from the computed values, with the
+      ! initial TOUT.
+      ! If a root was found, we flag this, and call the solver again.
       do iout = 0, nout
 
          do
-            call ddaskr(res, neq, t, c, cdot, tout, info, rtol, atol, &
-                       idid, rwork, lrw, iwork, liw, rpar, ipar, pjac, psol, &
-                       root, nrt, jroot)
+            if (iout == 0) then
+               status = solver%correct_initial(tout, c, cdot)
+               t = zero
+            else
+               status = solver%solve(tout, t, c, cdot, roots=jroot)
+            end if
 
-            nst = iwork(11)
-            nre = iwork(12)
-            npe = iwork(13)
-            nnidif = iwork(19) - nni
-            nni = iwork(19)
-            nlidif = iwork(20) - nli
-            nli = iwork(20)
-            nqu = iwork(8)
-            hu = rwork(7)
+            stats = solver%statistics()
+            nnidif = stats%nni - nni
+            nni = stats%nni
+            nlidif = stats%nli - nli
+            nli = stats%nli
             avlin = zero
             if (nnidif > 0) avlin = one*nlidif/nnidif
 
@@ -923,9 +920,10 @@ program example_web
 
             call c1_average(c, c1ave)
             write (ldout, '(e11.5, f10.5, i7, i6, i6, i6, i6, i6, e11.2, f9.4)') &
-               t, c1ave, nst, nre, nni, nli, npe, nqu, hu, avlin
+               t, c1ave, stats%nst, stats%nre, nni, nli, stats%nje, stats%order_last, &
+               stats%h_last, avlin
 
-            if (idid == 5) then
+            if (status%code == DASKR_ROOT_FOUND) then
                write (ldout, '(15x, a, i3)') '*****   Root found, JROOT =', jroot
             else
                exit
@@ -933,8 +931,9 @@ program example_web
 
          end do
 
-         if (idid < 0) then
+         if (.not. status%ok()) then
             write (ldout, '(//a, e12.4//)') 'Final time reached =', t
+            write (ldout, '(a)') trim(status%message())
             exit
          end if
 
@@ -945,7 +944,11 @@ program example_web
          end if
 
          if (iout == 0) then
-            info(11) = 0
+            config%initial_conditions = DASKR_IC_NONE
+            status = solver%initialize(callbacks, neq, config, nroots=nrt)
+            if (.not. status%ok()) error stop trim(status%message())
+            status = solver%start(t, c, cdot)
+            if (.not. status%ok()) error stop trim(status%message())
             tout = 1.0e-8_dp
             nli = 0
             nni = 0
@@ -953,30 +956,20 @@ program example_web
 
       end do
 
-      lenrw = iwork(18)
-      leniw = iwork(17)
-      nst = iwork(11)
-      nre = iwork(12)
-      npe = iwork(13)
-      nni = iwork(19)
-      nli = iwork(20)
-      nps = iwork(21)
-      if (nni > 0) avlin = real(nli)/real(nni)
-      ncfn = iwork(15)
-      ncfl = iwork(16)
-      nrte = iwork(36)
+      stats = solver%statistics()
+      if (stats%nni > 0) avlin = real(stats%nli)/real(stats%nni)
 
       write (ldout, '(//a)') 'Final statistics for this run..'
-      write (ldout, '(a, i8, a, i6)') 'RWORK size =', lenrw, '  IWORK size =', leniw
-      write (ldout, '(a, i5)') 'Number of time steps              =', nst
-      write (ldout, '(a, i5)') 'Number of residual evaluations    =', nre
-      write (ldout, '(a, i5)') 'Number of root fn. evaluations    =', nrte
-      write (ldout, '(a, i5)') 'Number of Jac. or prec. evals.    =', npe
-      write (ldout, '(a, i5)') 'Number of preconditioner solves   =', nps
-      write (ldout, '(a, i5)') 'Number of nonlinear iterations    =', nni
-      write (ldout, '(a, i5)') 'Number of linear iterations       =', nli
+      write (ldout, '(a, i5)') 'Number of time steps              =', stats%nst
+      write (ldout, '(a, i5)') 'Number of residual evaluations    =', stats%nre
+      write (ldout, '(a, i5)') 'Number of root fn. evaluations    =', stats%nrte
+      write (ldout, '(a, i5)') 'Number of Jac. or prec. evals.    =', stats%nje
+      write (ldout, '(a, i5)') 'Number of preconditioner solves   =', stats%nps
+      write (ldout, '(a, i5)') 'Number of nonlinear iterations    =', stats%nni
+      write (ldout, '(a, i5)') 'Number of linear iterations       =', stats%nli
       write (ldout, '(a, f8.4)') 'Average Krylov subspace dimension =', avlin
-      write (ldout, '(i3, a, i5, a)') ncfn, ' nonlinear conv. failures,', ncfl, ' linear conv. failures'
+      write (ldout, '(i3, a, i5, a)') &
+         stats%ncfn, ' nonlinear conv. failures,', stats%ncfl, ' linear conv. failures'
 
    end do
 

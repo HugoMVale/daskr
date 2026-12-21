@@ -1,33 +1,45 @@
 module interleaved_m
 !! Procedures for [[test_interleaved]]: two problems with different options, integrated
-!! with [[daskr]] one after the other, and then call by call in alternation.
+!! with [[daskr_solver]] one after the other, and then call by call in alternation.
 
+   use, intrinsic :: iso_c_binding, only: c_f_pointer, c_loc, c_ptr
    use daskr_kinds, only: dp, zero, one
-   use daskr, only: ddaskr
+   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
+                    daskr_status, DASKR_BANDED, DASKR_IC_ALGEBRAIC, DASKR_ROOT_FOUND, &
+                    DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED
    implicit none
    private
 
    integer, parameter :: maxcalls = 5000
+
+   type :: chain_t
+   !! User data of the banded chain.
+      integer :: n = 0
+         !! Number of equations.
+      real(dp) :: rate = zero
+         !! Diffusion rate.
+   end type chain_t
 
    type :: problem_t
       integer :: id = 0
          !! 1 = Robertson, with roots, constraints and ID array; 2 = banded chain.
       integer :: neq = 0
       integer :: nrt = 0
-      integer :: lrw = 0
-      integer :: liw = 0
-      integer :: idid = 0
       integer :: ncalls = 0
       integer :: nroots = 0
-      integer :: info(20) = 0
+      type(daskr_status) :: status
+         !! Status of the last call.
+      type(daskr_solver) :: solver
+      type(chain_t), allocatable :: chain
+         !! User data of problem 2.
       real(dp) :: t = zero
       real(dp) :: tout = zero
       real(dp) :: tend = zero
       real(dp) :: dtout = zero
       logical :: multiply = .false.
       logical :: finished = .false.
-      real(dp), allocatable :: y(:), ydot(:), rtol(:), atol(:), rwork(:), rpar(:)
-      integer, allocatable :: iwork(:), ipar(:), jroot(:)
+      real(dp), allocatable :: y(:), ydot(:)
+      integer, allocatable :: jroot(:)
       real(dp), allocatable :: log(:, :)
    end type problem_t
 
@@ -35,182 +47,140 @@ module interleaved_m
 
 contains
 
-   subroutine res1(t, y, ydot, cj, delta, ires, rpar, ipar)
+   subroutine res1(neq, t, y, ydot, cj, delta, ierr, data)
    !! Robertson's problem.
+      integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
       real(dp), intent(in) :: cj
-      real(dp), intent(out) :: delta(*)
-      integer, intent(inout) :: ires
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
       delta(1) = -0.04_dp*y(1) + 1.0e4_dp*y(2)*y(3) - ydot(1)
       delta(2) = 0.04_dp*y(1) - 1.0e4_dp*y(2)*y(3) - 3.0e7_dp*y(2)**2 - ydot(2)
       delta(3) = y(1) + y(2) + y(3) - one
    end subroutine res1
 
-   subroutine rt1(neq, t, y, ydot, nrt, rval, rpar, ipar)
+   subroutine rt1(neq, t, y, ydot, nroots, rval, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
-      integer, intent(in) :: nrt
-      real(dp), intent(out) :: rval(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      type(c_ptr), value :: data
       rval(1) = y(1) - 1.0e-4_dp
       rval(2) = y(3) - 1.0e-2_dp
    end subroutine rt1
 
-   subroutine res2(t, y, ydot, cj, delta, ires, rpar, ipar)
-   !! Diffusion in a chain with zero boundary values, rate `rpar(1)`.
+   subroutine res2(neq, t, y, ydot, cj, delta, ierr, data)
+   !! Diffusion in a chain with zero boundary values, with the rate of the user data.
+      integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
       real(dp), intent(in) :: cj
-      real(dp), intent(out) :: delta(*)
-      integer, intent(inout) :: ires
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+      type(chain_t), pointer :: d
       integer :: i, n
-      n = ipar(1)
+      call c_f_pointer(data, d)
+      n = d%n
       do i = 1, n
-         delta(i) = -2*y(i) - ydot(i)/rpar(1)
+         delta(i) = -2*y(i) - ydot(i)/d%rate
          if (i > 1) delta(i) = delta(i) + y(i - 1)
          if (i < n) delta(i) = delta(i) + y(i + 1)
       end do
    end subroutine res2
 
-   subroutine rt2(neq, t, y, ydot, nrt, rval, rpar, ipar)
+   subroutine rt2(neq, t, y, ydot, nroots, rval, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
-      integer, intent(in) :: nrt
-      real(dp), intent(out) :: rval(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      type(c_ptr), value :: data
       rval(1) = y(1) - 0.5_dp
    end subroutine rt2
 
-   subroutine jdum(t, y, ydot, pd, cj, rpar, ipar)
-   !! Dummy Jacobian routine, never called: the Jacobian is computed internally.
-
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
-      real(dp), intent(inout) :: pd(*)
-      real(dp), intent(in) :: cj
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
-
-   end subroutine jdum
-
-   subroutine psdum(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, ierr, &
-                         rpar, ipar)
-   !! Dummy preconditioner routine, never called: no Krylov method is used.
-
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
-      real(dp), intent(in) :: savr(*)
-      real(dp), intent(inout) :: wk(*)
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: wght(*)
-      real(dp), intent(inout) :: rwp(*)
-      integer, intent(inout) :: iwp(*)
-      real(dp), intent(inout) :: b(*)
-      real(dp), intent(in) :: epslin
-      integer, intent(inout) :: ierr
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
-
-   end subroutine psdum
-
    subroutine setup(p, id)
-   !! Initial state of problem `id`.
-      type(problem_t), intent(out) :: p
+   !! Initial state of problem `id`, and the solver, initialized and started.
+      type(problem_t), intent(out), target :: p
       integer, intent(in) :: id
 
-      integer :: i, n
+      integer :: n
+      type(daskr_callbacks) :: callbacks
+      type(daskr_config) :: config
 
       p%id = id
       select case (id)
       case (1)
-         ! Robertson. Consistent initialization with ID array (info(11) = 1),
-         ! non-negativity (info(10) = 2), algebraic variables excluded from the error test
-         ! (info(16) = 1), dense matrix by differences, vector tolerances, interval
-         ! output, two roots.
+         ! Robertson. Consistent initialization with the algebraic components
+         ! (`DASKR_IC_ALGEBRAIC`), non-negativity, algebraic variables excluded from the
+         ! error test, dense matrix by differences, vector tolerances, interval output,
+         ! two roots.
          p%neq = 3
          p%nrt = 2
          n = p%neq
-         p%lrw = 2000
-         p%liw = 200
-         allocate (p%y(n), p%ydot(n), p%rtol(n), p%atol(n), p%rpar(1), p%ipar(1))
+         allocate (p%y(n), p%ydot(n), p%jroot(p%nrt))
          p%y = [one, zero, zero]
          p%ydot = [zero, zero, zero]
-         p%rtol = 1.0e-6_dp
-         p%atol = [1.0e-8_dp, 1.0e-14_dp, 1.0e-6_dp]
-         p%info(2) = 1
-         p%info(10) = 2
-         p%info(11) = 1
-         p%info(16) = 1
+         config%rtol = spread(1.0e-6_dp, 1, n)
+         config%atol = [1.0e-8_dp, 1.0e-14_dp, 1.0e-6_dp]
+         config%nonnegative = .true.
+         config%initial_conditions = DASKR_IC_ALGEBRAIC
+         config%algebraic = [.false., .false., .true.]
+         config%exclude_algebraic = .true.
          p%t = zero
          p%tout = 0.4_dp
          p%tend = 4.0e10_dp
          p%multiply = .true.
          p%dtout = 10.0_dp
-         allocate (p%iwork(p%liw), p%rwork(p%lrw), p%jroot(p%nrt))
-         p%iwork = 0
-         p%rwork = zero
-         p%iwork(41:43) = [1, 1, -1]
+         callbacks%res => res1
+         callbacks%roots => rt1
       case default
-         ! Banded chain. Constraint checking in the initial condition (info(10) = 1),
-         ! algebraic variables excluded from the error test (info(16) = 1, all differential),
-         ! maximum order 3, band matrix by differences, tstop, intermediate output, hmax,
-         ! one root.
+         ! Banded chain. Constraint checking in the initial values (`constraints`),
+         ! algebraic variables excluded from the error test (all differential), maximum
+         ! order 3, band matrix by differences, tstop, intermediate output, hmax, one
+         ! root.
          n = 6
          p%neq = n
          p%nrt = 1
-         p%lrw = 2000
-         p%liw = 200
-         allocate (p%y(n), p%ydot(n), p%rtol(1), p%atol(1), p%rpar(1), p%ipar(1))
-         p%rpar(1) = 5.0_dp
-         p%ipar(1) = n
+         allocate (p%y(n), p%ydot(n), p%jroot(p%nrt))
+         allocate (p%chain)
+         p%chain%rate = 5.0_dp
+         p%chain%n = n
          p%y = one
          p%ydot = zero
-         p%ydot(1) = -p%rpar(1)
-         p%ydot(n) = -p%rpar(1)
+         p%ydot(1) = -p%chain%rate
+         p%ydot(n) = -p%chain%rate
          p%ydot(2:n - 1) = zero
-         p%rtol = 1.0e-7_dp
-         p%atol = 1.0e-9_dp
-         p%info(3) = 1
-         p%info(4) = 1
-         p%info(6) = 1
-         p%info(7) = 1
-         p%info(9) = 1
-         p%info(10) = 1
-         p%info(16) = 1
+         config%rtol = [1.0e-7_dp]
+         config%atol = [1.0e-9_dp]
+         config%linear_solver = DASKR_BANDED
+         config%ml = 1
+         config%mu = 1
+         config%hmax = 0.2_dp
+         config%max_order = 3
+         allocate (config%constraints(n), config%algebraic(n))
+         config%constraints = 1
+         config%algebraic = .false.
+         config%exclude_algebraic = .true.
          p%t = zero
          p%tout = 0.3_dp
          p%tend = 1.2_dp
          p%dtout = 0.3_dp
-         allocate (p%iwork(p%liw), p%rwork(p%lrw), p%jroot(p%nrt))
-         p%iwork = 0
-         p%rwork = zero
-         p%rwork(1) = p%tend
-         p%rwork(2) = 0.2_dp
-         p%iwork(1) = 1
-         p%iwork(2) = 1
-         p%iwork(3) = 3
-         ! lid = 41 + neq: constraints in iwork(41:46), ID array in iwork(47:52)
-         p%iwork(41:40 + n) = 1
-         do i = 1, n
-            p%iwork(40 + n + i) = 1
-         end do
+         callbacks%res => res2
+         callbacks%roots => rt2
+         callbacks%data = c_loc(p%chain)
       end select
+      p%status = p%solver%initialize(callbacks, p%neq, config, nroots=p%nrt)
+      if (.not. p%status%ok()) error stop trim(p%status%message())
+      p%status = p%solver%start(p%t, p%y, p%ydot)
+      if (.not. p%status%ok()) error stop trim(p%status%message())
       allocate (p%log(2 + 2*p%neq + p%nrt + 13, maxcalls))
       p%log = zero
 
@@ -221,25 +191,24 @@ contains
       type(problem_t), intent(inout) :: p
 
       integer :: k, nlog
+      type(daskr_statistics) :: stats
 
       if (p%finished) return
 
+      ! Problem 1: to `tout`. Problem 2: one step towards `tout`, not beyond `tstop`.
       select case (p%id)
       case (1)
-         call ddaskr(res1, p%neq, p%t, p%y, p%ydot, p%tout, p%info, p%rtol, p%atol, &
-                    p%idid, p%rwork, p%lrw, p%iwork, p%liw, p%rpar, p%ipar, jdum, psdum, &
-                    rt1, p%nrt, p%jroot)
+         p%status = p%solver%solve(p%tout, p%t, p%y, p%ydot, roots=p%jroot)
       case default
-         call ddaskr(res2, p%neq, p%t, p%y, p%ydot, p%tout, p%info, p%rtol, p%atol, &
-                    p%idid, p%rwork, p%lrw, p%iwork, p%liw, p%rpar, p%ipar, jdum, psdum, &
-                    rt2, p%nrt, p%jroot)
+         p%status = p%solver%step(p%tout, p%t, p%y, p%ydot, tstop=p%tend, roots=p%jroot)
       end select
 
       p%ncalls = p%ncalls + 1
       if (p%ncalls > maxcalls) error stop 'too many calls'
       nlog = size(p%log, 1)
       k = 0
-      p%log(k + 1, p%ncalls) = p%idid
+      stats = p%solver%statistics()
+      p%log(k + 1, p%ncalls) = p%status%code
       p%log(k + 2, p%ncalls) = p%t
       k = 2
       p%log(k + 1:k + p%neq, p%ncalls) = p%y
@@ -248,26 +217,25 @@ contains
       k = k + p%neq
       p%log(k + 1:k + p%nrt, p%ncalls) = p%jroot
       k = k + p%nrt
-      p%log(k + 1, p%ncalls) = p%rwork(3)
-      p%log(k + 2, p%ncalls) = p%rwork(4)
-      p%log(k + 3, p%ncalls) = p%rwork(7)
-      p%log(k + 4:k + 13, p%ncalls) = real(p%iwork([7, 8, 11, 12, 13, 14, 15, 16, 19, 36]), dp)
+      p%log(k + 1, p%ncalls) = stats%h_next
+      p%log(k + 2, p%ncalls) = stats%tn
+      p%log(k + 3, p%ncalls) = stats%h_last
+      p%log(k + 4:k + 13, p%ncalls) = real([stats%order_next, stats%order_last, &
+                                            stats%nst, stats%nre, stats%nje, stats%netf, &
+                                            stats%ncfn, stats%ncfl, stats%nni, &
+                                            stats%nrte], dp)
       if (k + 13 /= nlog) error stop 'log size'
 
-      if (p%idid < 0) then
-         print '(a, i0, a, i0)', 'problem ', p%id, ': idid = ', p%idid
+      if (.not. p%status%ok()) then
+         print '(a, i0, a, i0, a, a)', 'problem ', p%id, ': status = ', p%status%code, &
+            ' ', trim(p%status%message())
          error stop 'integration failed'
       end if
 
-      ! After the first call, this is a continuation.
-      p%info(1) = 1
-      ! The initial condition calculation is done only once.
-      p%info(11) = 0
-
-      select case (p%idid)
-      case (5)
+      select case (p%status%code)
+      case (DASKR_ROOT_FOUND)
          p%nroots = p%nroots + 1
-      case (2, 3)
+      case (DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED)
          if (p%t >= p%tend) then
             p%finished = .true.
          else if (p%multiply) then
@@ -311,7 +279,7 @@ program test_interleaved
    use interleaved_m, only: problem_t, setup, advance, same_log
    implicit none
 
-   type(problem_t) :: a1, b1, a2, b2
+   type(problem_t), target :: a1, b1, a2, b2
    logical :: ok
 
    ! One after the other

@@ -1,98 +1,88 @@
 module continue_before_step_m
 !! Procedures for [[test_continue_before_step]]: `y' = -y`.
 
+   use, intrinsic :: iso_c_binding, only: c_ptr
    use daskr_kinds, only: dp
    implicit none
    private
 
-   public :: res, jdum, psdum, rtdum
+   public :: res
 
 contains
 
-   subroutine res(t, y, ydot, cj, delta, ires, rpar, ipar)
+   subroutine res(neq, t, y, ydot, cj, delta, ierr, data)
+      integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
       real(dp), intent(in) :: cj
-      real(dp), intent(out) :: delta(*)
-      integer, intent(inout) :: ires
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
       delta(1) = ydot(1) + y(1)
    end subroutine res
-
-   subroutine jdum(t, y, ydot, pd, cj, rpar, ipar)
-   !! Dummy Jacobian routine, never called: the Jacobian is computed internally.
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
-      real(dp), intent(inout) :: pd(*)
-      real(dp), intent(in) :: cj
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
-   end subroutine jdum
-
-   subroutine psdum(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, ierr, &
-                    rpar, ipar)
-   !! Dummy preconditioner routine, never called: no Krylov method is used.
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
-      real(dp), intent(in) :: savr(*)
-      real(dp), intent(inout) :: wk(*)
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: wght(*)
-      real(dp), intent(inout) :: rwp(*)
-      integer, intent(inout) :: iwp(*)
-      real(dp), intent(inout) :: b(*)
-      real(dp), intent(in) :: epslin
-      integer, intent(inout) :: ierr
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
-   end subroutine psdum
-
-   subroutine rtdum(neq, t, y, ydot, nrt, rval, rpar, ipar)
-   !! Dummy root function, never called: `nrt = 0`.
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
-      integer, intent(in) :: nrt
-      real(dp), intent(out) :: rval(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
-   end subroutine rtdum
 
 end module continue_before_step_m
 
 program test_continue_before_step
-!! A first call that returns with `idid = -2` (tolerances too small) before the first
-!! step, and the continuation with `info(1) = 1` that DASKR documents for it. The
-!! continuation must start the steps as on a first call (DASKR used order `k = 0`, and
-!! accessed the arrays of the step out of bounds):
+!! A first call that returns with `DASKR_TOO_MUCH_ACCURACY` (tolerances too small) before
+!! the first step, and the continuation that DASKR documents for it. The continuation
+!! must start the steps as on a first call (DASKR used order `k = 0`, and accessed the
+!! arrays of the step out of bounds):
 !!
-!! * the results must not depend on an order left in `iwork(7)` by an earlier problem;
+!! * the results must not depend on the integration that a solver did before `start`
+!!   (with the legacy driver, on an order left in `iwork(7)` by an earlier problem; the
+!!   solver of the Fortran API has no such work array, and `start` resets its state);
 !! * with a smaller `hmax` in the continuation, the first step must not fail the error
 !!   test because `phi(:, 2)` still holds `h*ydot` of the first call.
 
    use daskr_kinds, only: dp
-   use daskr, only: ddaskr
-   use continue_before_step_m, only: res, jdum, psdum, rtdum
+   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
+                   daskr_status, DASKR_STEP_TAKEN, DASKR_TOO_MUCH_ACCURACY, &
+                   DASKR_TOUT_REACHED
+   use continue_before_step_m, only: res
    implicit none
 
+   integer, parameter :: neq = 1
    integer :: nst_a, nst_b, netf
    real(dp) :: y_a, y_b
+   type(daskr_callbacks) :: callbacks
+   type(daskr_config) :: config
+   type(daskr_solver) :: fresh, reused
+   type(daskr_status) :: status
 
-   call run(0, 0.0_dp, nst_a, netf, y_a)
-   call run(3, 0.0_dp, nst_b, netf, y_b)
+   callbacks%res => res
+
+   ! A solver that was never used, and a solver that integrated a smooth problem to the
+   ! order 5 (small `y`: the tolerances are reachable) before it is started again with
+   ! values that need too much accuracy.
+   config%rtol = [0.0_dp]
+   config%atol = [1.0e-14_dp]
+   call init(fresh, config)
+   call init(reused, config)
+   status = reused%start(0.0_dp, [1.0e-3_dp], [-1.0e-3_dp])
+   call need(status, 'start (earlier integration)')
+   call integrate_before(reused)
+
+   call run(fresh, 0.0_dp, nst_a, netf, y_a)
+   call run(reused, 0.0_dp, nst_b, netf, y_b)
    if (nst_a /= nst_b .or. y_a /= y_b) then
-      print '(a)', 'the results depend on iwork(7) before the first call'
+      print '(a)', 'the results depend on the integration before start'
       error stop 1
    end if
-   print '(a, i0, a)', 'continuation after idid = -2: ok, ', nst_a, ' steps'
+   print '(a, i0, a)', 'continuation after TOO_MUCH_ACCURACY: ok, ', nst_a, ' steps'
 
-   call run(0, 1.0e-8_dp, nst_a, netf, y_a)
+   ! The tolerances of the original test, which are not reachable for any y.
+   config%rtol = [1.0e-30_dp]
+   config%atol = [1.0e-30_dp]
+   call init(fresh, config)
+   call run(fresh, 0.0_dp, nst_a, netf, y_a)
+   print '(a, i0, a)', 'continuation with the tolerances 1e-30: ok, ', nst_a, ' steps'
+
+   ! With `hmax`, and `h0 = 10*hmax` in the first call
+   config%h0 = 10*1.0e-8_dp
+   call init(fresh, config)
+   call run(fresh, 1.0e-8_dp, nst_a, netf, y_a)
    print '(a, i0)', 'with hmax: error test failures of the first step: ', netf
    if (netf /= 0) then
       print '(a)', 'with hmax: the first step failed the error test'
@@ -101,72 +91,89 @@ program test_continue_before_step
 
 contains
 
-   subroutine run(k_left, hmax, nst, netf, y_end)
+   subroutine need(status, what)
+   !! Stops the program if `status` is an error.
+      type(daskr_status), intent(in) :: status
+      character(len=*), intent(in) :: what
+
+      if (.not. status%ok()) then
+         print '(a, a, a)', what, ': ', trim(status%message())
+         error stop 1
+      end if
+   end subroutine need
+
+   subroutine init(solver, config)
+      type(daskr_solver), intent(inout) :: solver
+      type(daskr_config), intent(in) :: config
+
+      call need(solver%initialize(callbacks, neq, config), 'initialize')
+   end subroutine init
+
+   subroutine integrate_before(solver)
+   !! An integration that reaches order 5 and many steps, before `start` is called again.
+      type(daskr_solver), intent(inout) :: solver
+
+      real(dp) :: t, y(neq), ydot(neq)
+      type(daskr_status) :: status
+
+      status = solver%solve(1.0_dp, t, y, ydot)
+      if (status%code /= DASKR_TOUT_REACHED) then
+         print '(a, a)', 'earlier integration: ', trim(status%message())
+         error stop 1
+      end if
+   end subroutine integrate_before
+
+   subroutine run(solver, hmax, nst, netf, y_end)
    !! First call with too small tolerances, then the continuation, with `hmax` if it is
-   !! positive (and then `h0 = 10*hmax` in the first call). `k_left` is put in `iwork(7)` before the first call.
-      integer, intent(in) :: k_left
+   !! positive (the first call has then `h0 = 10*hmax`, set in the configuration of the
+   !! solver). The solver is started here, after whatever it did before.
+      type(daskr_solver), intent(inout) :: solver
       real(dp), intent(in) :: hmax
       integer, intent(out) :: nst, netf
       real(dp), intent(out) :: y_end
 
-      integer, parameter :: neq = 1, lrw = 100, liw = 60
-      integer :: idid, info(20), iwork(liw), ipar(1), jroot(1)
-      real(dp) :: t, tout, y(neq), ydot(neq), rtol(1), atol(1), rwork(lrw), rpar(1)
+      real(dp) :: t, tout, y(neq), ydot(neq)
+      type(daskr_status) :: status
+      type(daskr_statistics) :: stats
 
-      info = 0
-      iwork = 0
-      iwork(7) = k_left
-      rwork = 0
-      t = 0
       tout = 1
-      y = 1
-      ydot = -1
-      rtol = 1.0e-30_dp
-      atol = 1.0e-30_dp
-      if (hmax > 0) then
-         ! The first step size of the first call, ten times `hmax` of the continuation
-         info(8) = 1
-         rwork(3) = 10*hmax
-      end if
+      call need(solver%start(0.0_dp, [1.0_dp], [-1.0_dp]), 'start')
 
-      call ddaskr(res, neq, t, y, ydot, tout, info, rtol, atol, idid, rwork, lrw, &
-                  iwork, liw, rpar, ipar, jdum, psdum, rtdum, 0, jroot)
-      if (idid /= -2) then
-         print '(a, i0)', 'first call: expected idid = -2, got ', idid
+      status = solver%solve(tout, t, y, ydot)
+      if (status%code /= DASKR_TOO_MUCH_ACCURACY) then
+         print '(a, i0)', 'first call: expected TOO_MUCH_ACCURACY, got ', status%code
          error stop 1
       end if
-      if (iwork(11) /= 0) then
-         print '(a, i0)', 'first call: expected no step, got nst = ', iwork(11)
+      stats = solver%statistics()
+      if (stats%nst /= 0) then
+         print '(a, i0)', 'first call: expected no step, got nst = ', stats%nst
          error stop 1
       end if
 
-      info(1) = 1
       if (hmax > 0) then
-         ! One step only (intermediate output): the error test failures of the first step
-         info(7) = 1
-         rwork(2) = hmax
-         info(3) = 1
-         call ddaskr(res, neq, t, y, ydot, tout, info, rtol, atol, idid, rwork, lrw, &
-                     iwork, liw, rpar, ipar, jdum, psdum, rtdum, 0, jroot)
-         if (idid /= 1) then
-            print '(a, i0)', 'with hmax: expected idid = 1, got ', idid
+         ! One step only (`step`): the error test failures of the first step
+         call need(solver%set_max_step(hmax), 'set_max_step')
+         status = solver%step(tout, t, y, ydot)
+         if (status%code /= DASKR_STEP_TAKEN) then
+            print '(a, i0)', 'with hmax: expected DASKR_STEP_TAKEN, got ', status%code
             error stop 1
          end if
-         nst = iwork(11)
-         netf = iwork(14)
+         stats = solver%statistics()
+         nst = stats%nst
+         netf = stats%netf
          y_end = y(1)
          return
       end if
-      call ddaskr(res, neq, t, y, ydot, tout, info, rtol, atol, idid, rwork, lrw, &
-                  iwork, liw, rpar, ipar, jdum, psdum, rtdum, 0, jroot)
-      if (idid /= 3 .or. abs(t - tout) > 0 .or. abs(y(1) - exp(-1.0_dp)) > 1.0e-6_dp) &
-         then
-         print '(a, i0, a, es12.4, a, es12.4)', 'continuation: idid = ', idid, &
+      status = solver%solve(tout, t, y, ydot)
+      if (status%code /= DASKR_TOUT_REACHED .or. abs(t - tout) > 0 &
+          .or. abs(y(1) - exp(-1.0_dp)) > 1.0e-6_dp) then
+         print '(a, i0, a, es12.4, a, es12.4)', 'continuation: status = ', status%code, &
             ', t = ', t, ', y = ', y(1)
          error stop 1
       end if
-      nst = iwork(11)
-      netf = iwork(14)
+      stats = solver%statistics()
+      nst = stats%nst
+      netf = stats%netf
       y_end = y(1)
    end subroutine run
 

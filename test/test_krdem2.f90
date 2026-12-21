@@ -5,28 +5,29 @@
 module krdem2_m
 !! Procedures for [[test_krdem2]].
 
+   use, intrinsic :: iso_c_binding, only: c_ptr
    use daskr_kinds, only: dp, zero, one
    implicit none
    private
 
-   integer, parameter :: neq = 2, nrt = 1, nrowpd = 2
+   integer, parameter :: neq = 2, nrt = 1
 
-   public :: neq, nrt, nrowpd
-   public :: res, jac, root, psdum
+   public :: neq, nrt
+   public :: res, jac, root
 
 contains
 
-   pure subroutine res(t, y, ydot, cj, delta, ierr, rpar, ipar)
+   subroutine res(neq, t, y, ydot, cj, delta, ierr, data)
    !! Residuals routine.
 
-      real(dp), intent(in):: t
-      real(dp), intent(in):: y(*)
-      real(dp), intent(in):: ydot(*)
-      real(dp), intent(in):: cj
-      real(dp), intent(out):: delta(*)
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
+      real(dp), intent(in) :: cj
+      real(dp), intent(out) :: delta(neq)
       integer, intent(inout) :: ierr
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      type(c_ptr), value :: data
 
       call f(t, y(1:neq), delta(1:neq))
       delta(1:neq) = ydot(1:neq) - delta(1:neq)
@@ -45,16 +46,18 @@ contains
 
    end subroutine f
 
-   pure subroutine jac(t, y, ydot, pd, cj, rpar, ipar)
+   subroutine jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
    !! Jacobian routine.
 
+      integer, intent(in) :: neq
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(neq)
       real(dp), intent(in) :: ydot(neq)
-      real(dp), intent(out) :: pd(nrowpd, neq)
       real(dp), intent(in) :: cj
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      integer, intent(in) :: ldpd
+      real(dp), intent(inout) :: pd(ldpd, neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
 
       ! First define the Jacobian matrix for the right-hand side of the ODE:
       ! Y' = F(T,Y), i.e. dF/dY.
@@ -72,43 +75,20 @@ contains
 
    end subroutine jac
 
-   pure subroutine root(neq, t, y, ydot, nrt, rval, rpar, ipar)
+   subroutine root(neq, t, y, ydot, nroots, rval, data)
      !! Roots routine.
 
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
-      integer, intent(in) :: nrt
-      real(dp), intent(out) :: rval(*)
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      type(c_ptr), value :: data
 
       rval(1) = y(1)
 
    end subroutine root
-
-   pure subroutine psdum(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, epslin, ierr, &
-                         rpar, ipar)
-   !! Dummy preconditioner routine, never called: no Krylov method is used.
-
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(in) :: ydot(*)
-      real(dp), intent(in) :: savr(*)
-      real(dp), intent(inout) :: wk(*)
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: wght(*)
-      real(dp), intent(inout) :: rwp(*)
-      integer, intent(inout) :: iwp(*)
-      real(dp), intent(inout) :: b(*)
-      real(dp), intent(in) :: epslin
-      integer, intent(inout) :: ierr
-      real(dp), intent(inout) :: rpar(*)
-      integer, intent(inout) :: ipar(*)
-
-   end subroutine psdum
 
 end module krdem2_m
 
@@ -140,30 +120,32 @@ program test_krdem2
 
    use iso_fortran_env, only: stdout => output_unit
    use daskr_kinds, only: dp, zero, one, two
-   use daskr, only: ddaskr
-   use krdem2_m, only: res, root, jac, psdum, neq, nrt
+   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
+                    daskr_status, DASKR_ROOT_FOUND
+   use krdem2_m, only: res, root, jac, neq, nrt
    implicit none
 
-   integer, parameter :: lrwork = 100, liwork = 100 ! @todo: replace by formula or alloc
-   integer :: idid, iout, ipar(1), jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst, kroot
-   integer :: info(20), iwork(liwork), jroot(nrt)
-   real(dp) :: errt, rpar(1), t, tout, tzero
-   real(dp) :: atol(neq), rtol(neq), rwork(lrwork), y(neq), ydot(neq)
+   integer :: iout, jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst, kroot
+   integer :: jroot(nrt)
+   real(dp) :: errt, t, tout, tzero
+   real(dp) :: y(neq), ydot(neq)
+   type(daskr_callbacks) :: callbacks
+   type(daskr_config) :: config
+   type(daskr_solver) :: solver
+   type(daskr_status) :: status
+   type(daskr_statistics) :: stats
 
    ! Set report options
    lout = stdout
    iprint = 3
 
    ! Initialize variables and set tolerance parameters.
-   ! Note that INFO(2) is set to 1, indicating that RTOL and ATOL are arrays. Each entry of
-   ! RTOL and ATOL must then be defined.
+   ! Note that RTOL and ATOL are arrays with one entry for each component.
    nerr = 0
-   idid = 0
-   info = 0
-   info(2) = 1
-   rtol(:) = 1e-6_dp
-   atol(1) = 1e-6_dp
-   atol(2) = 1e-4_dp
+   config%rtol = [1e-6_dp, 1e-6_dp]
+   config%atol = [1e-6_dp, 1e-4_dp]
+   callbacks%res => res
+   callbacks%roots => root
 
    if (iprint >= 2) then
       write (lout, '(/, a, /)') "DKRDEM-2: Test Program for DASKR"
@@ -171,7 +153,8 @@ program test_krdem2
       write (lout, '(a)') "Problem is dy1/dt = y2,  dy2/dt = 100*(1-y1**2)*y2 - y1"
       write (lout, '(a)') "            y1(0) = 2,    y2(0) = 0"
       write (lout, '(a)') "Root function is  r(t,y,y') = y1"
-      write (lout, '(a, e10.1, a, 2(e10.1))') 'RTOL =', rtol(1), ' ATOL =', atol(1:2)
+      write (lout, '(a, e10.1, a, 2(e10.1))') &
+         'RTOL =', config%rtol(1), ' ATOL =', config%atol(1:2)
    end if
 
    ! Note: JTYPE indicates the Jacobian type:
@@ -181,17 +164,23 @@ program test_krdem2
    ! Loop over JTYPE = 1, 2.  Set remaining parameters and print JTYPE.
    do jtype = 1, 2
 
-      ! Set INFO(1) = 0 to indicate start of a new problem
-      ! Set INFO(5) = 2 - JTYPE to tell DASKR the Jacobian type.
-      info(1) = 0
-      info(1) = 0
-      info(5) = 2 - jtype
+      ! Start a new problem. Tell the solver the Jacobian type: with JTYPE = 1, the `jac`
+      ! callback is present, otherwise the solver computes the Jacobian internally.
+      if (jtype == 1) then
+         callbacks%jac => jac
+      else
+         callbacks%jac => null()
+      end if
+      status = solver%initialize(callbacks, neq, config, nroots=nrt)
+      if (.not. status%ok()) error stop trim(status%message())
       t = zero
       y(1) = two
       y(2) = zero
       ydot(1) = zero
       ydot(2) = -two
       tout = 20.0_dp
+      status = solver%start(t, y, ydot)
+      if (.not. status%ok()) error stop trim(status%message())
 
       if (iprint > 2) then
          write (lout, '(/, 70("."), /, a, i2, /)') 'Solution with JTYPE =', jtype
@@ -201,8 +190,7 @@ program test_krdem2
       do iout = 1, 10
 
          do
-            call ddaskr(res, neq, t, y, ydot, tout, info, rtol, atol, idid, &
-                       rwork, lrwork, iwork, liwork, rpar, ipar, jac, psdum, root, nrt, jroot)
+            status = solver%solve(tout, t, y, ydot, roots=jroot)
 
             ! Print Y1 and Y2.
             if (iprint > 2) then
@@ -210,12 +198,12 @@ program test_krdem2
                   'At t =', t, 'y1 =', y(1), 'y2 =', y(2)
             end if
 
-            if (idid < 0) exit
+            if (.not. status%ok()) exit
 
             ! If no root found, increment TOUT and loop back.
             ! If a root was found, write results and check root location.
             ! Then return to DASKR to continue the integration.
-            if (idid /= 5) then
+            if (status%code /= DASKR_ROOT_FOUND) then
                tout = tout + 20.0_dp
                exit
             else
@@ -243,16 +231,17 @@ program test_krdem2
 
          end do
 
-         if (idid < 0) exit
+         if (.not. status%ok()) exit
 
       end do
 
       ! Problem complete. Print final statistics.
-      if (idid < 0) nerr = nerr + 1
-      nst = iwork(11)
-      nre = iwork(12)
-      nje = iwork(13)
-      nrte = iwork(36)
+      if (.not. status%ok()) nerr = nerr + 1
+      stats = solver%statistics()
+      nst = stats%nst
+      nre = stats%nre
+      nje = stats%nje
+      nrte = stats%nrte
       nrea = nre
       if (jtype == 2) nre = nre + neq*nje
 
