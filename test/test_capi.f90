@@ -11,6 +11,7 @@ module capi_support
       c_null_ptr, c_ptr, c_char, c_associated
    use iso_fortran_env, only: real64
    use daskr, only: banded_preconditioner, ilu_preconditioner
+   use test_utils, only: neq_of, core_res, core_jac, core_roots
    implicit none
    integer, parameter :: dp = real64
 
@@ -171,83 +172,6 @@ contains
          str = str//chars(i)
       end do
    end function cstr
-
-   pure integer function neq_of(id)
-      integer, intent(in) :: id
-      select case (id)
-      case (1)
-         neq_of = 3
-      case (2)
-         neq_of = 10
-      case default
-         neq_of = 2
-      end select
-   end function neq_of
-
-   pure subroutine core_res(id, t, y, ydot, delta)
-      integer, intent(in) :: id
-      real(dp), intent(in) :: t, y(*), ydot(*)
-      real(dp), intent(out) :: delta(*)
-      integer :: i
-      real(dp) :: l, r
-      select case (id)
-      case (1)
-         delta(1) = ydot(1) + 0.04_dp*y(1) - 1.0e4_dp*y(2)*y(3)
-         delta(2) = ydot(2) - 0.04_dp*y(1) + 1.0e4_dp*y(2)*y(3) + 3.0e7_dp*y(2)**2
-         delta(3) = y(1) + y(2) + y(3) - 1.0_dp
-      case (2)
-         do i = 1, 10
-            l = 0.0_dp
-            r = 0.0_dp
-            if (i > 1) l = y(i - 1)
-            if (i < 10) r = y(i + 1)
-            delta(i) = ydot(i) - 10.0_dp*(l - 2.0_dp*y(i) + r) - 0.0_dp*t
-         end do
-      case default
-         delta(1) = ydot(1) + y(1) - y(2)
-         delta(2) = y(2) - 2.0_dp*y(1)
-      end select
-   end subroutine core_res
-
-   pure subroutine core_jac(id, y, cj, pd)
-   !! Dense iteration matrix `dG/dy + cj dG/dydot`.
-      integer, intent(in) :: id
-      real(dp), intent(in) :: y(*), cj
-      real(dp), intent(out) :: pd(:, :)
-      integer :: i
-      pd = 0.0_dp
-      select case (id)
-      case (1)
-         pd(1, :) = [0.04_dp + cj, -1.0e4_dp*y(3), -1.0e4_dp*y(2)]
-         pd(2, :) = [-0.04_dp, 1.0e4_dp*y(3) + 6.0e7_dp*y(2) + cj, 1.0e4_dp*y(2)]
-         pd(3, :) = 1.0_dp
-      case (2)
-         do i = 1, 10
-            pd(i, i) = cj + 20.0_dp
-            if (i > 1) pd(i, i - 1) = -10.0_dp
-            if (i < 10) pd(i, i + 1) = -10.0_dp
-         end do
-      case default
-         pd(1, :) = [1.0_dp + cj, -1.0_dp]
-         pd(2, :) = [-2.0_dp, 1.0_dp]
-      end select
-   end subroutine core_jac
-
-   pure subroutine core_roots(id, y, nr, rval)
-      integer, intent(in) :: id, nr
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(out) :: rval(*)
-      select case (id)
-      case (1)
-         rval(1) = y(1) - 0.98_dp
-         if (nr > 1) rval(2) = y(3) - 1.0e-3_dp
-      case (2)
-         rval(1) = y(5) - 0.2_dp
-         if (nr > 1) rval(2) = y(1) - 0.3_dp
-      case default
-         rval(1) = y(1) - 5.0_dp
-      end select
-   end subroutine core_roots
 
    ! ---- Callbacks, common part
 
@@ -575,9 +499,9 @@ program test_capi
    use daskr_capi, only: config_c, statistics_c, callbacks_c, ABI_VERSION, &
       DASKR_PRECOND_USER, DASKR_PRECOND_BANDED, DASKR_PRECOND_ILU
    use capi_support
+   use test_utils, only: check, finish, same_bits, same_array
    implicit none
 
-   integer :: nfail = 0
    logical :: verbose = .false.
       !! `DASKR_VERBOSE=1`: print the status of each call
 
@@ -663,39 +587,10 @@ program test_capi
    call test_reinitialize_roots()
    call test_reentrant_correct_initial()
 
-   if (nfail > 0) then
-      print '(a,i0,a)', 'test_capi: ', nfail, ' FAILED'
-      error stop 1
-   end if
+   call finish('test_capi')
    print '(a)', 'test_capi: all passed'
 
 contains
-
-   impure subroutine check(ok, msg)
-      logical, intent(in) :: ok
-      character(len=*), intent(in) :: msg
-      if (.not. ok) then
-         nfail = nfail + 1
-         print '(2a)', 'FAIL: ', msg
-      end if
-   end subroutine check
-
-   pure logical function beq(a, b)
-   !! Equal bit by bit.
-      real(dp), intent(in) :: a, b
-      beq = transfer(a, 0_int64) == transfer(b, 0_int64)
-   end function beq
-
-   pure function same(a, b) result(ok)
-      real(dp), intent(in) :: a(:), b(:)
-      logical :: ok
-      integer :: i
-      ok = size(a) == size(b)
-      if (.not. ok) return
-      do i = 1, size(a)
-         if (.not. beq(a(i), b(i))) ok = .false.
-      end do
-   end function same
 
    ! ---------------------------------------------------------------------------------
    ! Defaults of the configuration
@@ -713,7 +608,8 @@ contains
                  'defaults: rtol, atol are NULL')
       call check(c%linear_solver == f%linear_solver, 'defaults: linear_solver')
       call check(c%ml == f%ml .and. c%mu == f%mu, 'defaults: ml, mu')
-      call check(beq(c%hmax, f%hmax) .and. beq(c%h0, f%h0), 'defaults: hmax, h0')
+      call check(same_bits(c%hmax, f%hmax) .and. same_bits(c%h0, f%h0), &
+                 'defaults: hmax, h0')
       call check(c%max_order == f%max_order, 'defaults: max_order')
       call check(c%max_steps == f%max_steps, 'defaults: max_steps')
       call check((c%nonnegative /= 0) .eqv. f%nonnegative, 'defaults: nonnegative')
@@ -726,14 +622,15 @@ contains
       call check(c%initial_max_h == f%initial_max_h, 'defaults: mxnh')
       call check((c%initial_line_search /= 0) .eqv. f%initial_line_search, &
                  'defaults: line search')
-      call check(beq(c%initial_newton_factor, f%initial_newton_factor), 'defaults: epin')
-      call check(beq(c%initial_step_tolerance, f%initial_step_tolerance), &
+      call check(same_bits(c%initial_newton_factor, f%initial_newton_factor), &
+                 'defaults: epin')
+      call check(same_bits(c%initial_step_tolerance, f%initial_step_tolerance), &
                  'defaults: stptol')
       call check(c%krylov_max_dimension == f%krylov_max_dimension, 'defaults: maxl')
       call check(c%krylov_orthogonalization == f%krylov_orthogonalization, &
                  'defaults: kmp')
       call check(c%krylov_max_restarts == f%krylov_max_restarts, 'defaults: nrmax')
-      call check(beq(c%krylov_tolerance, f%krylov_tolerance), 'defaults: epli')
+      call check(same_bits(c%krylov_tolerance, f%krylov_tolerance), 'defaults: epli')
       call check(c%preconditioner == DASKR_PRECOND_USER, 'defaults: preconditioner')
       call check(c%precond_ml == o%ml .and. c%precond_mu == o%mu, 'defaults: precond_m*')
       call check(c%ilu_method == o%method, 'defaults: ilu_method')
@@ -744,7 +641,8 @@ contains
       call check((c%ilu_row_norm /= 0) .eqv. o%row_norm, 'defaults: ilu_row_norm')
       call check(c%ilu_norm_type == o%norm_type, 'defaults: ilu_norm_type')
       call check((c%ilu_scale_columns /= 0) .eqv. o%scale_columns, 'defaults: ilu_scale')
-      call check(beq(c%ilu_tolilut, o%tolilut) .and. beq(c%ilu_permtol, o%permtol), &
+      call check(same_bits(c%ilu_tolilut, o%tolilut) &
+                 .and. same_bits(c%ilu_permtol, o%permtol), &
                  'defaults: ilu tolerances')
       call c_config_defaults(c_null_ptr)
    end subroutine test_defaults
@@ -782,15 +680,15 @@ contains
       n = p%neq
       call same_status(p, tag, cc, fs)
       if (with_y) then
-         call check(beq(p%tc, p%tf), tag//': t')
-         call check(same(p%yc(1:n), p%yf(1:n)), tag//': y')
-         call check(same(p%ydc(1:n), p%ydf(1:n)), tag//': ydot')
+         call check(same_bits(p%tc, p%tf), tag//': t')
+         call check(same_array(p%yc(1:n), p%yf(1:n)), tag//': y')
+         call check(same_array(p%ydc(1:n), p%ydf(1:n)), tag//': ydot')
          if (p%c%nrt > 0) call check(all(p%rc(1:p%c%nrt) == p%rf(1:p%c%nrt)), &
                                      tag//': roots')
       end if
       if (p%c%ic /= DASKR_IC_NONE .and. .not. with_y) then
-         call check(same(p%yc(1:n), p%yf(1:n)), tag//': y of the initial conditions')
-         call check(same(p%ydc(1:n), p%ydf(1:n)), tag//': ydot of the initial conditions')
+         call check(same_array(p%yc(1:n), p%yf(1:n)), tag//': y of the IC')
+         call check(same_array(p%ydc(1:n), p%ydf(1:n)), tag//': ydot of the IC')
       end if
 
       call check(c_get_statistics(p%h, c_loc(sc)) == 0, tag//': get_statistics')
@@ -801,8 +699,8 @@ contains
                  tag//': netf ncfn ncfl')
       call check(sc%nni == sf%nni .and. sc%nli == sf%nli .and. sc%nps == sf%nps &
                  .and. sc%nrte == sf%nrte, tag//': nni nli nps nrte')
-      call check(beq(sc%h_last, sf%h_last) .and. beq(sc%h_next, sf%h_next) &
-                 .and. beq(sc%tn, sf%tn), tag//': h_last h_next tn')
+      call check(same_bits(sc%h_last, sf%h_last) .and. same_bits(sc%h_next, sf%h_next) &
+                 .and. same_bits(sc%tn, sf%tn), tag//': h_last h_next tn')
       call check(sc%order_last == sf%order_last .and. sc%order_next == sf%order_next, &
                  tag//': orders')
       nre_precond = 0
@@ -812,7 +710,7 @@ contains
 
       call p%fs%tolerances(rf, af)
       call check(c_get_tolerances(p%h, c_loc(rc), c_loc(ac)) == 0, tag//': get_tol')
-      call check(same(rc(1:size(rf)), rf) .and. same(ac(1:size(af)), af), &
+      call check(same_array(rc(1:size(rf)), rf) .and. same_array(ac(1:size(af)), af), &
                  tag//': tolerances')
 
       call check(p%pc%nres == p%pf%nres, tag//': calls of res')
@@ -833,8 +731,8 @@ contains
 
       call check(a%ncalls == b%ncalls .and. a%sum_neq == b%sum_neq &
                  .and. a%sum_nroots == b%sum_nroots, msg//' (counts, neq, nroots)')
-      call check(same(a%s, b%s), msg//' (scalars)')
-      call check(same(a%a, b%a), msg//' (arrays)')
+      call check(same_array(a%s, b%s), msg//' (scalars)')
+      call check(same_array(a%a, b%a), msg//' (arrays)')
    end subroutine same_rec
 
    pure integer function bval(c, v)
@@ -872,10 +770,10 @@ contains
             case (1)
                c%y0 = [1.0_dp, 0.0_dp, 0.0_dp]
                c%yd0 = [-0.04_dp, 0.04_dp, 0.0_dp]
-            case (2)
+            case (3)
                c%y0 = [(sin(3.14159265_dp*real(i, dp)/11.0_dp), i=1, 10)]
                c%yd0 = spread(0.0_dp, 1, 10)
-               call core_res(2, 0.0_dp, c%y0, c%yd0, delta)
+               call core_res(3, 0.0_dp, c%y0, c%yd0, delta)
                c%yd0 = -delta(1:10)
             case default
                c%y0 = [1.0_dp, 2.0_dp]
@@ -1208,7 +1106,7 @@ contains
       select case (id)
       case (1)
          c%touts = [0.4_dp, 4.0_dp, 40.0_dp]
-      case (2)
+      case (3)
          c%touts = [0.01_dp, 0.1_dp, 0.5_dp]
          c%linear = DASKR_BANDED
          c%ml = 1
@@ -1233,7 +1131,7 @@ contains
       c%vector_tol = .true.
       call run_case(c, 'robertson vector tolerances')
 
-      c = new_case(2)
+      c = new_case(3)
       c%use_jac = .true.
       call run_case(c, 'heat banded jac')
       c%use_jac = .false.
@@ -1247,7 +1145,7 @@ contains
       call run_case(c, 'heat banded 2 3 jac')
 
       ! Krylov
-      c = new_case(2)
+      c = new_case(3)
       c%linear = DASKR_KRYLOV
       call run_case(c, 'heat krylov')
       c%maxl = 6
@@ -1281,7 +1179,7 @@ contains
       call run_case(c, 'heat krylov maxl 4 kmp 2 three restarts')
       c%kmp = 4
       call run_case(c, 'heat krylov maxl 4 kmp 4 three restarts')
-      c = new_case(2)
+      c = new_case(3)
       c%linear = DASKR_KRYLOV
       c%precond = 1
       call run_case(c, 'heat krylov user preconditioner')
@@ -1321,7 +1219,7 @@ contains
       c%t0 = -0.3_dp
       c%touts = [0.4_dp, 4.0_dp]
       call run_case(c, 'robertson t0 = -0.3')
-      c = new_case(2)
+      c = new_case(3)
       c%t0 = 0.02_dp
       c%touts = [0.05_dp, 0.3_dp]
       c%linear = DASKR_KRYLOV
@@ -1345,7 +1243,7 @@ contains
       c%step_mode = .true.
       c%max_calls = 3000
       call run_case(c, 'robertson roots step mode')
-      c = new_case(2)
+      c = new_case(3)
       c%nrt = 2
       c%touts = [0.05_dp, 0.3_dp]
       c%linear = DASKR_KRYLOV
@@ -1427,7 +1325,7 @@ contains
       call run_case(c, 'robertson exclude algebraic, booleans -1')
       c%neg_bool = .false.
 
-      c = new_case(3)
+      c = new_case(4)
       c%y0 = [1.2_dp, 2.0_dp]
       c%yd0 = [1.0_dp, 0.0_dp]
       c%ic = DASKR_IC_Y
@@ -1510,7 +1408,7 @@ contains
       call run_case(c, 'res returns -1')
       c%res_fail_at = 2
       call run_case(c, 'res returns -1 at the beginning')
-      c = new_case(2)
+      c = new_case(3)
       c%linear = DASKR_KRYLOV
       c%precond = 1
       c%psetup_fail_at = 2
@@ -1524,7 +1422,7 @@ contains
       call run_case(c, 'psolve returns -1')
       c%psolve_ierr = 1
       call run_case(c, 'psolve returns 1')
-      c = new_case(2)
+      c = new_case(3)
       c%linear = DASKR_KRYLOV
       c%precond = 2
       c%res_fail_at = 30
@@ -1553,10 +1451,10 @@ contains
       c = new_case(1)
       c%ic = DASKR_IC_ALGEBRAIC
       call run_case(c, 'illegal algebraic')
-      c = new_case(2)
+      c = new_case(3)
       c%ml = 10
       call run_case(c, 'illegal ml')
-      c = new_case(2)
+      c = new_case(3)
       c%linear = DASKR_KRYLOV
       c%maxl = 11
       call run_case(c, 'illegal krylov_max_dimension')
@@ -1617,7 +1515,7 @@ contains
 
       rtol = 1.0e-6_dp
       atol = 1.0e-8_dp
-      pc%id = 2
+      pc%id = 3
       h = c_create()
       cb%res = c_funloc(c_res)
       call c_config_defaults(c_loc(cc))
@@ -1698,7 +1596,7 @@ contains
 
       rtol = 1.0e-6_dp
       atol = 1.0e-8_dp
-      pc%id = 2
+      pc%id = 3
       h = c_create()
       cb%res = c_funloc(c_res)
       call c_config_defaults(c_loc(cc))
@@ -2010,7 +1908,7 @@ contains
       allocate (p1, p2)
       c = new_case(1)
       p1%c = c
-      c = new_case(2)
+      c = new_case(3)
       c%linear = DASKR_KRYLOV
       c%precond = 3
       p2%c = c
@@ -2047,7 +1945,7 @@ contains
 
       rtol = 1.0e-6_dp
       atol = 1.0e-8_dp
-      pc%id = 2
+      pc%id = 3
       h = c_create()
       cb%res = c_funloc(c_res)
       call c_config_defaults(c_loc(cc))
@@ -2269,7 +2167,7 @@ contains
 
       y = [(sin(3.14159265_dp*real(i, dp)/11.0_dp), i=1, 10)]
       ydot = 0
-      call core_res(2, 0.0_dp, y, ydot, delta)
+      call core_res(3, 0.0_dp, y, ydot, delta)
       ydot = -delta
       code = c_start(h, 0.0_dp, c_loc(y), c_loc(ydot))
       call check(code == 0, 'heat_integrate: start')
@@ -2296,8 +2194,8 @@ contains
 
       rtol = 1.0e-6_dp
       atol = 1.0e-8_dp
-      pa%id = 2
-      pb%id = 2
+      pa%id = 3
+      pb%id = 3
       cb%res = c_funloc(c_res)
       do kind = DASKR_PRECOND_BANDED, DASKR_PRECOND_ILU
          tag = merge('banded', 'ilu   ', kind == DASKR_PRECOND_BANDED)

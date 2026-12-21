@@ -8,21 +8,9 @@ module sparskit_test_m
    real(dp), parameter :: one = 1.0_dp
    private
 
-   public :: check, matvec, dense_from_csr, test_matrix, residual_norm, csr_to_dense_perm
-
-   integer, public :: nfail = 0
+   public :: matvec, dense_from_csr, test_matrix, residual_norm, csr_to_dense_perm
 
 contains
-
-   impure subroutine check(cond, msg)
-   !! Records a failure, and prints a message, if `cond` is false.
-      logical, intent(in) :: cond
-      character(len=*), intent(in) :: msg
-      if (.not. cond) then
-         nfail = nfail + 1
-         write (*, '(2a)') 'FAIL: ', msg
-      end if
-   end subroutine check
 
    pure subroutine matvec(n, a, ja, ia, x, y)
    !! `y = A x` for a matrix in CSR format.
@@ -151,6 +139,7 @@ program test_sparskit
    use iso_c_binding, only: c_loc
    use daskr_ilupre, only: ilu_options, ilu_preconditioner
    use sparskit_test_m
+   use test_utils, only: check, finish
    use sparskit_ilupre_m, only: linear_t, res
    implicit none
    integer, parameter :: dp = real64
@@ -168,10 +157,7 @@ program test_sparskit
    call test_bfs()
    call test_ilupre()
 
-   if (nfail > 0) then
-      write (*, '(a, i0, a)') 'test_sparskit: ', nfail, ' check(s) failed'
-      error stop 1
-   end if
+   call finish('test_sparskit')
    write (*, '(a)') 'test_sparskit: all checks passed'
 
 contains

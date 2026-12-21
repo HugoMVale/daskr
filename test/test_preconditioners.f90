@@ -11,10 +11,8 @@ module preconditioners_m
    integer, parameter :: dp = real64
    private
 
-   public :: nfail, check, residual_core, res_new, make_state, rates, &
+   public :: residual_core, res_new, make_state, rates, &
              reaction_vector, rhs_vector, problem_t
-
-   integer :: nfail = 0
 
    type :: problem_t
       !! Grid `mx` by `neq/mx` and the diffusion coefficient.
@@ -29,15 +27,6 @@ module preconditioners_m
    end type problem_t
 
 contains
-
-   impure subroutine check(ok, msg)
-      logical, intent(in) :: ok
-      character(len=*), intent(in) :: msg
-      if (.not. ok) then
-         nfail = nfail + 1
-         print '(2a)', 'FAILED: ', msg
-      end if
-   end subroutine check
 
    pure subroutine residual_core(neq, mx, kappa, t, y, ydot, delta)
    !! Diffusion on a grid `mx` by `neq/mx`, with a nonlinear reaction.
@@ -142,6 +131,7 @@ program test_preconditioners
    use iso_c_binding, only: c_loc
    use iso_fortran_env, only: int64, real64
    use preconditioners_m
+   use test_utils, only: check, finish
    use daskr, only: banded_preconditioner, ilu_options, ilu_preconditioner, &
                     rbd_preconditioner, rbg_preconditioner, ILU_METHOD_ILUT, &
                     ILU_METHOD_ILUTP
@@ -164,10 +154,7 @@ program test_preconditioners
    call test_banded_sizes()
    call test_rb_sizes()
 
-   if (nfail > 0) then
-      print '(a,i0,a)', 'test_preconditioners: ', nfail, ' failure(s)'
-      stop 1
-   end if
+   call finish('test_preconditioners')
    print '(a)', 'test_preconditioners: all passed'
 
 contains

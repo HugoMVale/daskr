@@ -7,6 +7,7 @@ module krylov_solver_m
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_blas_interfaces, only: dscal
+   use test_utils, only: fail
    implicit none
    integer, parameter :: dp = real64
    real(dp), parameter :: zero = 0.0_dp
@@ -116,12 +117,6 @@ contains
       continue
    end subroutine tp_roots
 
-   impure subroutine fail(name, what)
-      character(len=*), intent(in) :: name, what
-      print '(a,": FAILED (",a,")")', name, what
-      error stop 1
-   end subroutine fail
-
    pure subroutine make_inputs(y, ydot, wt, x)
       real(dp), intent(out) :: y(neq), ydot(neq), wt(neq), x(neq)
       integer :: i
@@ -176,24 +171,24 @@ contains
       call p%psetup(t, y, ydot, wt, savr, wk, h, cj, ires0, ierr0)
 
       call ks%init(neq, maxl, kmp, nrmax, .true., ierr_init)
-      if (ierr_init /= 0) call fail('init', 'init failed')
+      if (ierr_init /= 0) call fail('init'//': '//'init failed')
       call ks%solve(p, s, t, y, ydot, savr, x, wt, cj, epslin, ires, ierr)
 
-      if (ires /= expect(1)) call fail(name, "ires")
-      if (ierr /= expect(2)) call fail(name, "ierr")
-      if (s%nli /= expect(3)) call fail(name, "nli")
-      if (s%nps /= expect(4)) call fail(name, "nps")
-      if (s%ncfl /= expect(5)) call fail(name, "ncfl")
-      if (s%nre /= expect(6)) call fail(name, "nre")
-      if (p%nres /= expect(6) .or. p%nps /= expect(4)) call fail(name, "calls")
-      if (s%nje /= 0 .or. s%nni /= 0 .or. s%nst /= 0) call fail(name, "other counters")
+      if (ires /= expect(1)) call fail(name//': '//"ires")
+      if (ierr /= expect(2)) call fail(name//': '//"ierr")
+      if (s%nli /= expect(3)) call fail(name//': '//"nli")
+      if (s%nps /= expect(4)) call fail(name//': '//"nps")
+      if (s%ncfl /= expect(5)) call fail(name//': '//"ncfl")
+      if (s%nre /= expect(6)) call fail(name//': '//"nre")
+      if (p%nres /= expect(6) .or. p%nps /= expect(4)) call fail(name//': '//"calls")
+      if (s%nje /= 0 .or. s%nni /= 0 .or. s%nst /= 0) call fail(name//': other counters')
       tol = merge(zero, 1.0e-10_dp*maxval(abs(xref)), strict())
-      if (any(abs(x - xref) > tol)) call fail(name, "x")
-      if (any(abs(wt - wt0) > 1.0e-14_dp*wt0)) call fail(name, "wt")
+      if (any(abs(x - xref) > tol)) call fail(name//': '//"x")
+      if (any(abs(wt - wt0) > 1.0e-14_dp*wt0)) call fail(name//': '//"wt")
       if (ires == 0 .and. ierr == 0) then
          r0 = residual_norm(p, t, y, ydot, savr, cj, wt, b, zero*x)
          rnorm = residual_norm(p, t, y, ydot, savr, cj, wt, b, x)
-         if (rnorm > 1.0e-3_dp*r0) call fail(name, "residual of the solution")
+         if (rnorm > 1.0e-3_dp*r0) call fail(name//': '//"residual of the solution")
       end if
       print '(a,": ok  ires=",i0," ierr=",i0," nli=",i0," nps=",i0," ncfl=",i0)', &
          name, ires, ierr, s%nli, s%nps, s%ncfl
@@ -252,14 +247,14 @@ contains
       ierr2 = 5
       p2 = p1
       call ks%init(neq, 4, 4, 2, .true., ierr_init)
-      if (ierr_init /= 0) call fail('init', 'init failed')
+      if (ierr_init /= 0) call fail('init'//': '//'init failed')
       call p1%psetup(0.2_dp, y1, ydot1, wt, delta1, wk1, 0.05_dp, 3.0_dp, ires1, ierr1)
       call ks%setup(p2, s, 0.2_dp, y2, ydot2, delta2, wt, wk2, 3.0_dp, 0.05_dp, &
                     1.0e-16_dp, ires2, ierr2)
       if (any(p1%d /= p2%d) .or. any(wk1 /= wk2) .or. ires1 /= ires2 &
-          .or. ierr1 /= ierr2) call fail("setup", "result")
-      if (s%nje /= 1) call fail("setup", "nje")
-      if (s%nre /= 0 .or. s%nps /= 0) call fail("setup", "other counters")
+          .or. ierr1 /= ierr2) call fail("setup"//': '//"result")
+      if (s%nje /= 1) call fail("setup"//': '//"nje")
+      if (s%nre /= 0 .or. s%nps /= 0) call fail("setup"//': '//"other counters")
       print '(a)', "setup: ok"
    end subroutine check_setup
 
@@ -292,11 +287,11 @@ contains
          call p1%psolve(0.2_dp, y, ydot, savr, wk1, 3.0_dp, wt1, r1, 1.0e-3_dp, ierr1)
          call dscal(neq, sqrtn, wt1, 1)
          call ks%init(neq, 4, 2, 2, .false., ierr_init)
-         if (ierr_init /= 0) call fail('init', 'init failed')
+         if (ierr_init /= 0) call fail('init'//': '//'init failed')
          call ks%precondition(p2, 0.2_dp, y, ydot, savr, wk2, 3.0_dp, wt2, r2, &
                               1.0e-3_dp, ierr2)
          if (any(r1 /= r2) .or. any(wt1 /= wt2) .or. ierr1 /= ierr2 &
-             .or. ierr1 /= code) call fail("precondition", "result")
+             .or. ierr1 /= code) call fail("precondition"//': '//"result")
       end do
       print '(a)', "precondition: ok"
    end subroutine check_precondition
@@ -308,6 +303,7 @@ program test_krylov_solver
 !! it replaces (see [[run_case]]).
 
    use krylov_solver_m, only: run_case, check_setup, check_precondition
+   use test_utils, only: finish
    use iso_fortran_env, only: real64
    implicit none
    integer, parameter :: dp = real64
@@ -420,6 +416,7 @@ program test_krylov_solver
                   -2.74751411392012868e-001_dp])
    call check_setup()
    call check_precondition()
+   call finish('test_krylov_solver')
    print '(a)', "test_krylov_solver: all passed"
 
 end program test_krylov_solver

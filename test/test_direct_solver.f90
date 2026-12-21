@@ -158,6 +158,7 @@ program test_direct_solver
    use daskr_stats, only: daskr_statistics
    use daskr_linear_solver, only: direct_solver
    use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
+   use test_utils, only: check, finish
    implicit none
    integer, parameter :: dp = real64
    real(dp), parameter :: zero = 0.0_dp
@@ -178,6 +179,7 @@ program test_direct_solver
    call run_stale(7, .true., 2, 1)
    call run_stale(10, .true., 0, 2)
 
+   call finish('test_direct_solver')
    print '(a,i0,a)', 'direct_solver: ', ncases, ' cases passed'
 
 contains
@@ -301,7 +303,7 @@ contains
       pn%cup = 0
 
       call ds%init(neq, banded, .true., ml, mu, ierr_init)
-      call check(ierr_init == 0, 'init', 'init failed')
+      call check(ierr_init == 0, 'init'//': '//'init failed')
       allocate (y(neq), yd(neq), d(neq), wt(neq), e(neq), b1(neq), b2(neq), b3(neq), &
                 s(neq), piv(neq))
       uround = epsilon(1.0_dp)
@@ -329,13 +331,13 @@ contains
             call ds%setup(pn, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, ires, &
                           ierr)
          end if
-         call check(ierr == 0 .and. ires == 0, name, 'setup flags')
+         call check(ierr == 0 .and. ires == 0, name//': '//'setup flags')
          call ds%solve(pn, st, 0.1_dp, y, yd, s, b1, wt, cj, 0.05_dp, ires, ierr)
-         call check(ierr == 0, name, 'solve')
+         call check(ierr == 0, name//': '//'solve')
 
          ! A really new solver, one setup with the same Jacobian.
          call fresh%init(neq, banded, .true., ml, mu, ierr_init)
-         call check(ierr_init == 0, 'init', 'init failed')
+         call check(ierr_init == 0, 'init'//': '//'init failed')
          if (k == 1) then
             call fresh%setup(pw, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, &
                              ires, ierr)
@@ -344,7 +346,7 @@ contains
                              ires, ierr)
          end if
          call fresh%solve(pn, st, 0.1_dp, y, yd, s, b2, wt, cj, 0.05_dp, ires, ierr)
-         call check(all(b1 == b2), name, 'matrix zeroed by setup')
+         call check(all(b1 == b2), name//': '//'matrix zeroed by setup')
 
          ! Independent computation.
          if (k == 1) then
@@ -354,9 +356,9 @@ contains
             call reference_matrix(pn, neq, banded, .true., ml, mu, 0.1_dp, y, yd, d, wt, &
                                   cj, 0.0123_dp, uround, a, piv, ierr_ref)
          end if
-         call check(ierr_ref == 0, name, 'reference factorization')
+         call check(ierr_ref == 0, name//': '//'reference factorization')
          call reference_solve(a, piv, neq, banded, ml, mu, b3)
-         call check(all(b1 == b3), name, 'solution')
+         call check(all(b1 == b3), name//': '//'solution')
       end do
 
       ncases = ncases + 1
@@ -387,8 +389,8 @@ contains
       pref%mode = merge(normal, mode, mode == failing)
 
       call ds%init(neq, banded, user_jac, ml, mu, ierr_init)
-      call check(ierr_init == 0, 'init', 'init failed')
-      call check(.not. ds%iterative .and. ds%has_setup, name, 'flags')
+      call check(ierr_init == 0, 'init'//': '//'init failed')
+      call check(.not. ds%iterative .and. ds%has_setup, name//': '//'flags')
 
       ! Inputs.
       allocate (y(neq), yd(neq), d(neq), wt(neq), e(neq), b(neq), s(neq), piv(neq))
@@ -424,11 +426,11 @@ contains
       call ds%setup(p, st, 0.1_dp, y, yd, d, wt, e, cj, h, uround, ires, ierr)
 
       fd_failure = mode == failing .and. .not. user_jac
-      call check(st%nje == 1, name, 'nje')
+      call check(st%nje == 1, name//': '//'nje')
       if (fd_failure) then
          ! The residual fails at the call `fail_at`, which is the last.
-         call check(ires < 0 .and. ierr == 0, name, 'ires < 0')
-         call check(p%ncalls == p%fail_at .and. st%nre == p%fail_at, name, 'calls')
+         call check(ires < 0 .and. ierr == 0, name//': '//'ires < 0')
+         call check(p%ncalls == p%fail_at .and. st%nre == p%fail_at, name//': '//'calls')
       else
          if (user_jac) then
             nre_expected = 0
@@ -437,29 +439,29 @@ contains
          else
             nre_expected = neq
          end if
-         call check(st%nre == nre_expected .and. p%ncalls == nre_expected, name, &
+         call check(st%nre == nre_expected .and. p%ncalls == nre_expected, name//': '// &
                     'calls')
-         call check(ierr == ierr_ref, name, 'setup ierr')
-         call check(ires == merge(5, 0, user_jac), name, 'setup ires')
-         call check(all(y == y0) .and. all(yd == yd0), name, 'y, ydot restored')
-         call check(all(d == d0) .and. all(wt == wt0), name, 'delta, wt unchanged')
-         if (mode == singular) call check(ierr /= 0, name, 'singular expected')
-         if (mode == normal) call check(ierr == 0, name, 'normal')
+         call check(ierr == ierr_ref, name//': '//'setup ierr')
+         call check(ires == merge(5, 0, user_jac), name//': '//'setup ires')
+         call check(all(y == y0) .and. all(yd == yd0), name//': '//'y, ydot restored')
+         call check(all(d == d0) .and. all(wt == wt0), name//': '//'delta, wt unchanged')
+         if (mode == singular) call check(ierr /= 0, name//': '//'singular expected')
+         if (mode == normal) call check(ierr == 0, name//': '//'normal')
       end if
 
       ! Solve and precondition.
       if (.not. fd_failure .and. ierr == 0) then
          call ds%solve(p, st, 0.1_dp, y, yd, s, b, wt, cj, 0.05_dp, ires, ierr)
-         call check(ires == 0 .and. ierr == 0, name, 'solve ires, ierr')
-         call check(all(b == bref), name, 'solution')
-         call check(.not. all(b == sin([(real(i, dp), i=1, neq)])), name, 'changed')
-         call check(all(y == y0) .and. all(yd == yd0), name, 'y, ydot after solve')
+         call check(ires == 0 .and. ierr == 0, name//': '//'solve ires, ierr')
+         call check(all(b == bref), name//': '//'solution')
+         call check(.not. all(b == sin([(real(i, dp), i=1, neq)])), name//': '//'changed')
+         call check(all(y == y0) .and. all(yd == yd0), name//': '//'y, ydot after solve')
          b = cos([(real(i, dp), i=1, neq)])
          bref = b
          call reference_solve(a, piv, neq, banded, ml, mu, bref)
          call ds%precondition(p, 0.1_dp, y, yd, s, e, cj, wt, b, 0.05_dp, ierr)
-         call check(ierr == 0, name, 'precondition ierr')
-         call check(all(b == bref), name, 'precondition')
+         call check(ierr == 0, name//': '//'precondition ierr')
+         call check(all(b == bref), name//': '//'precondition')
       end if
 
       ncases = ncases + 1
@@ -486,15 +488,5 @@ contains
          p%ldab = neq
       end if
    end subroutine setup_problem
-
-   impure subroutine check(ok, name, what)
-      logical, intent(in) :: ok
-      character(len=*), intent(in) :: name, what
-
-      if (.not. ok) then
-         print '(a,a,a,a)', 'FAIL ', trim(name), ': ', what
-         error stop 1
-      end if
-   end subroutine check
 
 end program test_direct_solver

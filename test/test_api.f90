@@ -7,6 +7,7 @@ module api_problems
 
    use iso_c_binding, only: c_f_pointer, c_ptr
    use iso_fortran_env, only: real64
+   use test_utils, only: neq_of, core_res, core_jac, core_roots
    implicit none
    integer, parameter :: dp = real64
    private
@@ -24,96 +25,6 @@ module api_problems
    end type ctx_t
 
 contains
-
-   pure integer function neq_of(id)
-      integer, intent(in) :: id
-      select case (id)
-      case (1)
-         neq_of = 3
-      case (2, 4, 5)
-         neq_of = 2
-      case default
-         neq_of = 10
-      end select
-   end function neq_of
-
-   pure subroutine core_res(id, t, y, ydot, delta)
-      integer, intent(in) :: id
-      real(dp), intent(in) :: t, y(*), ydot(*)
-      real(dp), intent(out) :: delta(*)
-      integer :: i, n
-      real(dp) :: l, r
-      select case (id)
-      case (1)
-         delta(1) = ydot(1) + 0.04_dp*y(1) - 1.0e4_dp*y(2)*y(3)
-         delta(2) = ydot(2) - 0.04_dp*y(1) + 1.0e4_dp*y(2)*y(3) + 3.0e7_dp*y(2)**2
-         delta(3) = y(1) + y(2) + y(3) - 1.0_dp
-      case (2)
-         delta(1) = ydot(1) - y(2)
-         delta(2) = 0.01_dp*ydot(2) - ((1.0_dp - y(1)**2)*y(2) - y(1))
-      case (3)
-         n = 10
-         do i = 1, n
-            l = 0.0_dp
-            r = 0.0_dp
-            if (i > 1) l = y(i - 1)
-            if (i < n) r = y(i + 1)
-            delta(i) = ydot(i) - 10.0_dp*(l - 2.0_dp*y(i) + r) - 0.0_dp*t
-         end do
-      case (5)
-         ! No consistent initial value: `y(2)**2 + 1 = 0`
-         delta(1) = ydot(1) + y(1)
-         delta(2) = y(2)**2 + 1.0_dp
-      case default
-         delta(1) = ydot(1) + y(1) - y(2)
-         delta(2) = y(2) - 2.0_dp*y(1)
-      end select
-   end subroutine core_res
-
-   pure subroutine core_jac(id, y, cj, pd)
-   !! Dense iteration matrix `dG/dy + cj dG/dydot`.
-      integer, intent(in) :: id
-      real(dp), intent(in) :: y(*), cj
-      real(dp), intent(out) :: pd(:, :)
-      integer :: i
-      pd = 0.0_dp
-      select case (id)
-      case (1)
-         pd(1, :) = [0.04_dp + cj, -1.0e4_dp*y(3), -1.0e4_dp*y(2)]
-         pd(2, :) = [-0.04_dp, 1.0e4_dp*y(3) + 6.0e7_dp*y(2) + cj, 1.0e4_dp*y(2)]
-         pd(3, :) = 1.0_dp
-      case (2)
-         pd(1, :) = [cj, -1.0_dp]
-         pd(2, :) = [2.0_dp*y(1)*y(2) + 1.0_dp, 0.01_dp*cj - (1.0_dp - y(1)**2)]
-      case (3)
-         do i = 1, 10
-            pd(i, i) = cj + 20.0_dp
-            if (i > 1) pd(i, i - 1) = -10.0_dp
-            if (i < 10) pd(i, i + 1) = -10.0_dp
-         end do
-      case default
-         pd(1, :) = [1.0_dp + cj, -1.0_dp]
-         pd(2, :) = [-2.0_dp, 1.0_dp]
-      end select
-   end subroutine core_jac
-
-   pure subroutine core_roots(id, y, nr, rval)
-      integer, intent(in) :: id, nr
-      real(dp), intent(in) :: y(*)
-      real(dp), intent(out) :: rval(*)
-      select case (id)
-      case (1)
-         rval(1) = y(1) - 0.98_dp
-         if (nr > 1) rval(2) = y(3) - 1.0e-3_dp
-      case (2)
-         rval(1) = y(1)
-         if (nr > 1) rval(2) = y(2) + 0.3_dp
-      case (3)
-         rval(1) = y(5) - 0.2_dp
-      case default
-         rval(1) = y(1) - 5.0_dp
-      end select
-   end subroutine core_roots
 
    pure subroutine store_band(n, ml, mu, a, pd)
    !! Copies `a` to `pd`: dense if `ml < 0`, else the band storage of LINPACK.
@@ -240,6 +151,7 @@ module api_pair
       daskr_statistics, DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV, DASKR_ILLEGAL_INPUT, &
       DASKR_SUCCESS
    use api_problems
+   use test_utils, only: nfail, fail
    implicit none
    integer, parameter :: dp = real64
    private
@@ -295,18 +207,11 @@ module api_pair
          !! computes the initial values again); `0` otherwise.
    end type pair_t
 
-   integer :: nfail = 0
    integer :: unit = 0
    logical :: opened = .false.
    logical :: strict = .false.
 
 contains
-
-   impure subroutine fail(msg)
-      character(len=*), intent(in) :: msg
-      nfail = nfail + 1
-      print '(a)', 'FAIL: '//msg
-   end subroutine fail
 
    impure subroutine setup_pair(p, name, status)
    !! Sets up the solver. `status` is the status of `initialize` and `start`.
@@ -645,6 +550,7 @@ program test_api
       illegal_tstop_behind_t, illegal_roots_too_close
    use api_problems
    use api_pair
+   use test_utils, only: finish
    implicit none
    integer, parameter :: dp = real64
 
@@ -666,10 +572,7 @@ program test_api
    call test_status_messages()
    call test_out_of_memory()
 
-   if (nfail > 0) then
-      print '(a,i0,a)', 'test_api: ', nfail, ' failures'
-      error stop 1
-   end if
+   call finish('test_api')
    print '(a)', 'test_api: all passed'
 
 contains
