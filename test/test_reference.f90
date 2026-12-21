@@ -1,5 +1,11 @@
 module reference_compare
 !! Comparison of the results of a case with the reference data.
+!!
+!! The library is run through the Fortran API (`reference_adapter`), which does not have
+!! some of the values that DASKR writes back to `iwork` and `rwork`: those columns of the
+!! data are not compared. They are the lengths of the work arrays (`iwork(17)`,
+!! `iwork(18)`: `extra`), the controls of the initial condition calculation
+!! (`iwork(32:35)`: `xi`) and `rwork(14:15)` (`stptol`, `epinit`: `xr(6:7)`).
 
    use daskr_kinds, only: dp
    use reference_cases, only: record_t
@@ -11,9 +17,6 @@ module reference_compare
    real(dp), parameter :: mult = 100.0_dp       ! default level: multiple of tolerances
    real(dp), parameter :: strict_tol = 1e-10_dp ! strict level: relative tolerance
    integer, parameter :: max_report = 8         ! differences reported per case
-   character(len=*), parameter :: names_extra(2) = [character(len=7) :: 'leniw', 'lenrw']
-   character(len=*), parameter :: names_state_i(4) = [character(len=6) :: 'mxnit', &
-      'mxnj', 'mxnh', 'lsoff']
    character(len=*), parameter :: names_state_r(7) = [character(len=6) :: 'rtol1', &
       'atol1', 'h', 'tn', 'hold', 'stptol', 'epinit']
    character(len=*), parameter :: names_cnt(10) = [character(len=5) :: 'nst', 'nre', &
@@ -113,28 +116,19 @@ contains
             end if
          end do
 
-         ! Lengths of the work arrays (`iwork(17)`, `iwork(18)`), if the case records them
-         if (ref%nx /= got%nx) then
+         ! Lengths of the work arrays (`iwork(17)`, `iwork(18)`), if the case records
+         ! them: not compared (the API has no work arrays)
+         if (ref%nx /= got%nx) &
             call diff_int('number of extra values', n, ref%nx, got%nx)
-         else
-            do j = 1, ref%nx
-               if (ref%extra(j, kr) /= got%extra(j, kg)) &
-                  call diff_int(trim(names_extra(j)), n, ref%extra(j, kr), &
-                                got%extra(j, kg))
-            end do
-         end if
 
-         ! State (`iwork(32:35)`, `rtol(1)`, ...), if the case records it: the controls
-         ! and the tolerances at all levels; the stepsizes and `tn` only at the strict
-         ! one.
+         ! State (`rtol(1)`, ...), if the case records it: the tolerances at all levels;
+         ! the stepsizes and `tn` only at the strict one. Not compared: the controls of
+         ! the initial condition calculation (`iwork(32:35)`, `rwork(14:15)`).
          if (ref%ny /= got%ny .or. ref%nz /= got%nz) then
             call diff_int('number of state values', n, ref%ny, got%ny)
          else
-            do j = 1, ref%ny
-               if (ref%xi(j, kr) /= got%xi(j, kg)) &
-                  call diff_int(trim(names_state_i(j)), n, ref%xi(j, kr), got%xi(j, kg))
-            end do
             do j = 1, ref%nz
+               if (j > 5) cycle
                if (j >= 3 .and. j <= 5 .and. .not. strict) cycle
                if (.not. abs(ref%xr(j, kr) - got%xr(j, kg)) &
                    <= 1e-9_dp*abs(ref%xr(j, kr))) &
@@ -201,6 +195,15 @@ program test_reference
 !! Usage (from the root of the repository): `test-reference [case]`. Without argument it
 !! runs all cases, each in its own process. The exit status is nonzero if a case differs.
 !!
+!! The library is run through the Fortran API: `reference_adapter` translates the calling
+!! sequences of the cases (`info`, `iwork`, `rwork`) to `daskr_solver` and `daskr_config`,
+!! and the preconditioner procedures to the preconditioner types. Not compared: the
+!! lengths of the work arrays (`iwork(17:18)`), the controls of the initial condition
+!! calculation (`iwork(32:35)`, `rwork(14:15)`), which the API does not have. Skipped
+!! (with a message), because they test input of the legacy driver that the API cannot
+!! express: the cases `size_*_m1r`, `size_*_m1i` (`lrw` or `liw` one less than the
+!! documented minimum: there are no work arrays), see `skip_reason`.
+!!
 !! Two levels of comparison:
 !!
 !! * default (any compiler and BLAS): same `idid` and `jroot` at the returns that are not
@@ -208,15 +211,14 @@ program test_reference
 !! * strict (`DASKR_STRICT=1`; gfortran, debug, reference BLAS, like the generator): all
 !!   returns, equal counters, and `t`, `y`, `ydot` to a relative 1e-10.
 
-   use daskr, only: ddaskr, pjac_banpre, psol_banpre, setup_ilupre, pjac_ilupre, &
-                    psol_ilupre, setup_rbdpre, pjac_rbdpre, psol_rbdpre, setup_rbgpre, &
-                    pjac_rbgpre, psol_rbgpre
+   use reference_adapter, only: adapter_solver, adapter_banja, adapter_banps, &
+                                adapter_spsetup, adapter_jacilu, adapter_psolilu, &
+                                adapter_rbdset, adapter_rbdja, adapter_rbdps, &
+                                adapter_rbgset, adapter_rbgja, adapter_rbgps
    use reference_compare, only: compare
    use reference_cases, only: procs_t, record_t, ncases, case_name, case_exists, &
                               run_case, read_record
    implicit none
-
-
 
    character(len=*), parameter :: refdir = 'test/reference/'
 
@@ -226,18 +228,18 @@ program test_reference
    integer :: i, nfail, stat, envlen
    logical :: strict
 
-   procs%solver => ddaskr
-   procs%banja => pjac_banpre
-   procs%banps => psol_banpre
-   procs%spsetup => setup_ilupre
-   procs%jacilu => pjac_ilupre
-   procs%psolilu => psol_ilupre
-   procs%rbdset => setup_rbdpre
-   procs%rbdja => pjac_rbdpre
-   procs%rbdps => psol_rbdpre
-   procs%rbgset => setup_rbgpre
-   procs%rbgja => pjac_rbgpre
-   procs%rbgps => psol_rbgpre
+   procs%solver => adapter_solver
+   procs%banja => adapter_banja
+   procs%banps => adapter_banps
+   procs%spsetup => adapter_spsetup
+   procs%jacilu => adapter_jacilu
+   procs%psolilu => adapter_psolilu
+   procs%rbdset => adapter_rbdset
+   procs%rbdja => adapter_rbdja
+   procs%rbdps => adapter_rbdps
+   procs%rbgset => adapter_rbgset
+   procs%rbgja => adapter_rbgja
+   procs%rbgps => adapter_rbgps
 
    strict = .false.
    call get_environment_variable('DASKR_STRICT', env, envlen)
@@ -267,6 +269,24 @@ program test_reference
 
 contains
 
+   function skip_reason(name) result(reason)
+   !! Why a case cannot run through the API; blank if it can.
+      character(len=*), intent(in) :: name
+      character(len=80) :: reason
+
+      integer :: n
+
+      reason = ''
+      n = len_trim(name)
+      if (n > 4) then
+         if (name(n - 3:n) == '_m1r') then
+            reason = 'lrw one less than the minimum: the API has no work arrays'
+         else if (name(n - 3:n) == '_m1i') then
+            reason = 'liw one less than the minimum: the API has no work arrays'
+         end if
+      end if
+   end function skip_reason
+
    function run_one(name) result(passed)
       character(len=*), intent(in) :: name
       logical :: passed
@@ -275,9 +295,17 @@ contains
       logical :: ok
       integer :: unit, ios
       character(len=8) :: level
+      character(len=80) :: reason
 
       level = merge('strict ', 'default', strict)
       passed = .false.
+
+      reason = skip_reason(name)
+      if (len_trim(reason) > 0) then
+         write (*, '(a)') 'SKIP '//name//': '//trim(reason)
+         passed = .true.
+         return
+      end if
 
       open (newunit=unit, file=refdir//name//'.txt', status='old', action='read', &
             iostat=ios)

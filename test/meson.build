@@ -32,7 +32,7 @@ reference_cases = fs.read('reference/cases.txt').strip().split('\n')
 
 reference_exe = executable(
   'test-reference',
-  sources: files('reference_cases.f90', 'test_reference.f90'),
+  sources: files('reference_cases.f90', 'reference_adapter.f90', 'test_reference.f90'),
   link_with: daskr_lib,
 )
 

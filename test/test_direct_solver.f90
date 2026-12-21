@@ -162,6 +162,11 @@ program test_direct_solver
    call run_all(7, .true., 1, 1)
    call run_all(10, .true., 3, 2)
 
+   ! A user Jacobian that writes only its nonzero entries: the setup must zero the matrix
+   call run_stale(7, .false., 1, 1)
+   call run_stale(7, .true., 2, 1)
+   call run_stale(10, .true., 0, 2)
+
    print '(a,i0,a)', 'direct_solver: ', ncases, ' cases passed'
 
 contains
@@ -177,6 +182,73 @@ contains
          call run_case(neq, banded, .true., ml, mu, mode)
       end do
    end subroutine run_all
+
+   subroutine run_stale(neq, banded, ml, mu)
+   !! Two setups with a user Jacobian that writes only its nonzero entries, on a matrix
+   !! that is not zero (garbage before the first, the factors of the first before the
+   !! second), against `dmatd`, which zeroes it: the matrices must be equal. The coupling
+   !! is banded (`ml`, `mu`), also if the storage is dense, so that there are zero entries
+   !! in the Jacobian, and fill-in in the factors.
+      integer, intent(in) :: neq, ml, mu
+      logical, intent(in) :: banded
+
+      type(test_problem) :: p1, p2
+      type(direct_solver) :: ds
+      type(daskr_statistics) :: st1, st2
+      real(dp), allocatable :: rwm(:), y(:), yd(:), d(:), wt(:), e(:)
+      integer, allocatable :: iwm(:)
+      real(dp) :: cj, uround
+      integer :: i, k, lenpd, mtype, ires1, ires2, ierr1, ierr2
+      character(len=80) :: name
+
+      mtype = merge(4, 1, banded)
+      lenpd = merge((2*ml + mu + 1)*neq, neq**2, banded)
+      write (name, '(a,l1,a,i0,a,i0)') 'stale matrix: banded=', banded, ' ml=', ml, &
+         ' mu=', mu
+
+      p1%neq = neq
+      p1%lo = ml
+      p1%up = mu
+      p1%packed = banded
+      p1%ldab = merge(2*ml + mu + 1, neq, banded)
+      p2 = p1
+
+      call ds%init(neq, banded, .true., ml, mu)
+      allocate (rwm(lenpd), iwm(liwp + neq))
+      iwm = 0
+      iwm(iwloc_mtype) = mtype
+      iwm(iwloc_ml) = merge(ml, 0, banded)
+      iwm(iwloc_mu) = merge(mu, 0, banded)
+      iwm(iwloc_npd) = lenpd
+      iwm(iwloc_liwp) = liwp
+      allocate (y(neq), yd(neq), d(neq), wt(neq), e(neq))
+      uround = epsilon(1.0_dp)
+
+      ds%matrix = 1.0e3_dp
+      rwm = 1.0e3_dp
+      do k = 1, 2
+         do i = 1, neq
+            y(i) = 1.0_dp + 0.3_dp*real(i, dp) - 0.05_dp*real(i*i, dp) + 0.1_dp*k
+            yd(i) = 0.2_dp*real(i, dp) - 0.7_dp
+            wt(i) = 1/(1.0e-4_dp*abs(y(i)) + 1.0e-6_dp)
+         end do
+         d = zero
+         e = zero
+         cj = 0.7_dp*k
+         ires1 = 0
+         ires2 = 0
+         call dmatd(neq, 0.1_dp, y, yd, d, cj, 0.0123_dp, ierr1, wt, e, rwm, iwm, p1, &
+                    st1, ires1, uround)
+         call ds%setup(p2, st2, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, ires2, &
+                       ierr2)
+         call check(ierr1 == ierr2 .and. ires1 == ires2, name, 'setup flags')
+         call check(all(rwm(1:lenpd) == ds%matrix), name, 'matrix')
+         call check(all(iwm(liwp:liwp + neq - 1) == ds%pivots), name, 'pivots')
+      end do
+
+      ncases = ncases + 1
+      print '(a,a)', 'ok  ', trim(name)
+   end subroutine run_stale
 
    subroutine run_case(neq, banded, user_jac, ml, mu, mode)
       integer, intent(in) :: neq, ml, mu, mode

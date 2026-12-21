@@ -22,6 +22,18 @@ To resume the work, read [Status](#status), then the section of the current wave
 
 Newest first. One entry per finished task, with what the next session needs to know.
 
+- 2026-12-21: task 4.3a done: `test_reference` runs the reference cases through the new API
+  (`test/reference_adapter.f90`: the calling sequences of `procs_t`, implemented with
+  `daskr_solver` and the preconditioner types; no legacy code). All cases pass at the strict
+  level, with the same data, except 13 cases that test `lrw`/`liw` one below the minimum
+  (no work arrays in the API; listed in the test). Not compared: `iwork(17:18)`,
+  `iwork(32:35)`, `rwork(14:15)`. 5 new cases close the gaps of the mutation tests of 3.6
+  (`fd_del_dense`, `fd_del_band`, `nl_ires2_old`, `nl_psol_old`, `expo_tstop_dist_inter`),
+  and `test_direct_solver` checks a Jacobian that writes only its nonzero entries; the
+  orchestrator regenerated all the data with the original code: identical. Still not
+  killed: `h*ydot` dropped in the second loop of the banded finite differences. Difference
+  of the API: a recoverable failure of `res` inside `psetup` can only be reported as a
+  failure of the preconditioner (`DASKR_PRECONDITIONER_FAILED`, -5), where DASKR gives -10.
 - 2026-12-21: task 4.4 done: `example_webilu`, the food web with the ILU preconditioner
   (`dwebilu.f` of the original), with the new API. Its solution file is identical byte by
   byte to that of the original program, and so are the numbers of its report.

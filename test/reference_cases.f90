@@ -87,6 +87,8 @@ module reference_cases
       integer :: noisecall = 0            ! res: noise in the residual from this call on
       integer :: ev = 0                   ! after the return that sets `tout` number `ev`:
       logical :: ev_tstop = .false.       !   tstop = tn, to within roundoff; tout = tstop
+      real(dp) :: ev_dist = 0             !   if > 0: tstop = tn + ev_dist*uround*
+                                         !   (|tn| + |h|), not the default distance
       real(dp) :: ev_hmax = 0             !   hmax = ev_hmax (if > 0) for this call only
       logical :: restart = .false.        ! after the last tout: a second first call,
       logical :: restart_nrt0 = .false.   !   without root functions
@@ -97,7 +99,8 @@ module reference_cases
    ! Problems
    integer, parameter :: p_krdem1 = 1, p_vdp = 2, p_rob = 3, p_heat = 4, p_web = 5, &
                          p_singular = 6, p_zeroatol = 7, p_icfail = 8, p_expo = 9, &
-                         p_atan = 10, p_neg = 11, p_osc = 12, p_pow = 13, p_jump = 14
+                         p_atan = 10, p_neg = 11, p_osc = 12, p_pow = 13, p_jump = 14, &
+                         p_fast = 15
 
    ! Preconditioners
    integer, parameter :: pre_none = 0, pre_ban = 1, pre_ilu = 2, pre_diag = 3, &
@@ -105,7 +108,8 @@ module reference_cases
 
    ! Failure modes
    integer, parameter :: fm_none = 0, fm_ires1 = 1, fm_ires2 = 2, fm_ires_some = 3, &
-                         fm_jac_fail = 4, fm_psol_m1 = 5, fm_psol_p1 = 6, fm_bad_jac = 7
+                         fm_jac_fail = 4, fm_psol_m1 = 5, fm_psol_p1 = 6, &
+                         fm_bad_jac = 7, fm_psol_late = 8
 
    character(len=24), parameter :: names(*) = [character(len=24) :: &
       'kr1_dense_fd', 'kr1_dense_jac', 'kr1_backward', 'kr1_inter', 'kr1_tstop', &
@@ -144,7 +148,9 @@ module reference_cases
       'toomuch_scalar', 'kr1_restart', 'heat_kry_resfail', 'jump_nef3', &
       'ic_tscale_dir', 'ic_tscale_kry', 'ic_ires2_dir', 'ic_nols_dir', 'ic_nols_kry', &
       'ic_nj_dir', 'ic_mult_kry', 'ic_nojac_kry', 'ic_ratio_dir', &
-      'size_dense_con3', 'size_dense_con3_m1i']
+      'size_dense_con3', 'size_dense_con3_m1i', &
+      'fd_del_dense', 'fd_del_band', 'nl_ires2_old', 'nl_psol_old', &
+      'expo_tstop_dist_inter']
 
    integer, parameter :: ncases = size(names)
 
@@ -427,6 +433,11 @@ contains
       case (p_jump)
          delta(1) = yd(1) + y(1)
          if (t > cfg%rootc) delta(1) = delta(1) - cfg%conv
+      case (p_fast)
+         delta(1) = yd(1) - cfg%conv*y(2)
+         ! (the shift loses digits of a small perturbation of `y(1)`, as a residual with
+         ! large terms does)
+         delta(2) = yd(2) + cfg%conv*((y(1) + 1e6_dp) - 1e6_dp)
       end select
 
       select case (cfg%fmode)
@@ -583,6 +594,8 @@ contains
          ier = -1
       case (fm_psol_p1)
          ier = 1
+      case (fm_psol_late)
+         if (ncall >= cfg%failcall) ier = -1
       end select
    end subroutine psol_gen
 
@@ -956,6 +969,17 @@ contains
          c%atol = [1e-6_dp]
          c%conv = 100
          c%rootc = 1
+      case (p_fast)
+         ! Oscillator of frequency `conv`, with tight tolerances. At the start y1 is
+         ! -0.999 and its derivative 1e7: with the stepsize 1e-7 that the case sets, the
+         ! predicted y1 is near zero (1e-3), with a large `h*ydot` (1).
+         c%neq = 2
+         c%y0 = [-0.999_dp, 1.0_dp]
+         c%yd0 = [1e7_dp, 9.99e6_dp]
+         c%conv = 1e7_dp
+         c%touts = [1e-6_dp, 2e-6_dp]
+         c%rtol = [1e-12_dp]
+         c%atol = [1e-14_dp]
       case (p_osc)
          c%neq = 2
          c%y0 = [0.0_dp, 1.0_dp]
@@ -1631,6 +1655,46 @@ contains
          call ic1(c)
          c%info(10) = 3
          call sized(c, 0, merge(-1, 0, name(len_trim(name):) == 'i'))
+      ! --- tests of gaps found by mutation tests
+      case ('fd_del_dense')
+         ! Finite-difference Jacobian with `y` near zero and a large `ydot`: the increment
+         ! depends on `h*ydot`
+         call set_prob(c, p_fast)
+         c%info(8) = 1
+         call setr(c, 3, 1e-7_dp)
+      case ('fd_del_band')
+         call set_prob(c, p_fast)
+         c%info(8) = 1
+         call setr(c, 3, 1e-7_dp)
+         c%info(6) = 1
+         call seti(c, 1, 1)
+         call seti(c, 2, 1)
+         c%ml = 1
+         c%mu = 1
+      case ('nl_ires2_old')
+         ! `res` returns `ires = -2` once, at a call of a Newton iteration with an old
+         ! iteration matrix: the failure is not recoverable, and there is no new matrix
+         call set_prob(c, p_expo)
+         c%failcall = 37
+         c%failires = -2
+      case ('nl_psol_old')
+         ! `psol` returns `ier = -1` from some call on (`failcall`: of `res`), with an old
+         ! preconditioner: not recoverable, no new preconditioner (`idid = -13`)
+         call set_prob(c, p_vdp)
+         call krylov(c, pre_ban)
+         c%fmode = fm_psol_late
+         c%failcall = 90
+         c%failires = 0
+         c%touts = [20.0_dp]
+      case ('expo_tstop_dist_inter')
+         ! As `expo_event`, in intermediate-output mode, and the new `tstop` is 50 units
+         ! of roundoff beyond `tn`: within the tolerance of the test (100), not within 10
+         call loose_expo(c)
+         c%info(3) = 1
+         c%touts = [1.0_dp, 2.0_dp, 5.0_dp]
+         c%ev = 2
+         c%ev_tstop = .true.
+         c%ev_dist = 50
       case default
          found = .false.
       end select
@@ -2039,7 +2103,12 @@ contains
                end if
                if (cfg%ev_tstop) then
                   info(4) = 1
-                  rwork(1) = rwork(4) + 10*epsilon(1.0_dp)*abs(rwork(4))
+                  if (cfg%ev_dist > 0) then
+                     rwork(1) = rwork(4) + cfg%ev_dist*epsilon(1.0_dp)* &
+                                (abs(rwork(4)) + abs(rwork(3)))
+                  else
+                     rwork(1) = rwork(4) + 10*epsilon(1.0_dp)*abs(rwork(4))
+                  end if
                   tout = rwork(1)
                end if
             end if

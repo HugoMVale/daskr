@@ -129,3 +129,8 @@ ic_nojac_kry
 ic_ratio_dir
 size_dense_con3
 size_dense_con3_m1i
+fd_del_dense
+fd_del_band
+nl_ires2_old
+nl_psol_old
+expo_tstop_dist_inter
