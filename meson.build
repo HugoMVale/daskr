@@ -238,3 +238,8 @@ endif
 if get_option('build_tests')
   subdir('test')
 endif
+
+# Benchmark against SUNDIALS IDA and the original DASKR (see benchmark/meson.build)
+if get_option('build_benchmark')
+  subdir('benchmark')
+endif

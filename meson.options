@@ -8,3 +8,7 @@ option('build_shared', type: 'boolean', value: false,
        description: 'Build shared library')
 option('valgrind_tests', type: 'boolean', value: false,
        description: 'Run tests under Valgrind (requires valgrind)')
+option('build_benchmark', type: 'boolean', value: false,
+       description: 'Build the benchmark against SUNDIALS IDA and the original DASKR')
+option('sundials_prefix', type: 'string', value: '',
+       description: 'SUNDIALS install prefix (default: build/sundials/install in the repository)')
