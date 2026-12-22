@@ -16,15 +16,15 @@
  * Variable indices of the Test Set: 1 for y1..y8, 2 for y9, which is flagged algebraic
  * and left out of the error test (exclude_algebraic = 1).
  *
- * Tolerances (atol_scale): 1e-12 for the charges, which is their size, and 1e9 for y9.
- *  - y9: excluding it from the error test does not exclude it from the Newton convergence
- *    test. With scale 1 all codes fail for rtol = atol <= 1e-6 at t = 50.1 ns, where the
- *    transistor switches on. The Test Set uses rtol = atol = 1000 for y9 with DASSL.
- *  - charges: the Test Set scales atol by 1e-6. At the end of the interval the charges
- *    are about 1e-13, far below that atol, and y9 = -y1' stays 3 percent off the
- *    reference at any tolerance. With 1e-12 it converges (error 1e-9 at rtol = atol =
- *    1e-8).
- * mescd therefore measures y1..y8 only; for y9 see max_abs_err.
+ * Tolerances (atol_scale), as in the Test Set: 1e-6 for the charges; for y9, 1e9, which
+ * gives atol = 1000 for rtol = atol = 1e-6 (the Test Set uses rtol = atol = 1000 for y9
+ * with DASSL). Excluding y9 from the error test does not exclude it from the Newton
+ * convergence test: with scale 1 all codes fail for rtol = atol <= 1e-6 at t = 50.1 ns,
+ * where the transistor switches on.
+ * mescd therefore measures y1..y8 only, whose reference values are 0 or tiny: it is about
+ * 10 at any tolerance and does not show the accuracy of a run. y9 = -y1' stays 3 percent
+ * off the reference (max_abs_err 4e-6), because the charges at the end of the interval,
+ * about 1e-13, are far below their atol; with 1e-12 instead of 1e-6 it converges.
  * Reference at tend: Test Set solut(), GAMD in quadruple precision (rtol = atol = 1e-18).
  * y9 is the limit from the left (during the last ramp).
  */
@@ -162,7 +162,7 @@ static void pump_algebraic(void *ctx, int *alg)
 static void pump_atol_scale(void *ctx, double *s)
 {
    (void)ctx;
-   for (int i = 0; i < NEQ; i++) s[i] = i < 5 ? 1.0e-12 : (i < 8 ? 1.0 : 1.0e9);
+   for (int i = 0; i < NEQ; i++) s[i] = i < 5 ? 1.0e-6 : (i < 8 ? 1.0 : 1.0e9);
 }
 
 static int pump_reference(void *ctx, double *yref)
