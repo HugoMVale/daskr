@@ -8,6 +8,11 @@ change.
 
 ## [Unreleased]
 
+### Added
+
+- `benchmark/`: the 17 missing problems of the Test Set for IVP Solvers (release 2.4), so that
+  all 22 are included; table in `benchmark/README.md`.
+
 ### Changed
 
 - The LINPACK routines `dgefa`, `dgesl`, `dgbfa` and `dgbsl` are ported directly from the
