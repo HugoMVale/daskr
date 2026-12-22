@@ -13,6 +13,13 @@ change.
 - `benchmark/`: the 17 missing problems of the Test Set for IVP Solvers (release 2.4), so that
   all 22 are included; table in `benchmark/README.md`.
 
+### Changed
+
+- The LINPACK routines `dgefa`, `dgesl`, `dgbfa` and `dgbsl` are ported directly from the
+  original LINPACK, instead of John Burkardt's Fortran 90 versions (LGPL). The dense ones skip
+  zero multipliers again, which makes the dense solver much faster for matrices with many
+  zeros. Step and evaluation counts do not change.
+
 ## [0.2.0] - 2026-12-21
 
 First release of the modernized library. `daskr` is now a Fortran 2018 library with a Fortran
