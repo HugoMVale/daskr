@@ -70,7 +70,11 @@ bench_src = files(
 bench_problem_src = files(
   'problems/linear.c', 'problems/robertson.c', 'problems/akzo.c', 'problems/transistor.c',
   'problems/pendulum.c', 'problems/andrews.c', 'problems/caraxis.c', 'problems/heat.c',
-  'problems/foodweb.c',
+  'problems/foodweb.c', 'problems/hires.c', 'problems/pollu.c', 'problems/ringmod.c',
+  'problems/medakzo.c', 'problems/emep.c', 'problems/plei.c', 'problems/beam.c',
+  'problems/vdpol.c', 'problems/orego.c', 'problems/e5.c', 'problems/pump.c',
+  'problems/tba.c', 'problems/fekete.c', 'problems/crank.c', 'problems/water.c',
+  'problems/nand.c', 'problems/wheel.c',
 )
 bench_src += bench_problem_src
 bench_cargs = ['-std=c99', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-pedantic']
@@ -105,7 +109,7 @@ test('bench_linear', test_linear, suite: 'benchmark',
      workdir: meson.project_source_root())
 
 # Solver-independent checks of the problems (initial values, Jacobians, references)
-foreach g : ['a', 'b', 'c']
+foreach g : ['a', 'b', 'c', 'd']
   check_exe = executable(
     'bench_check_group_' + g,
     sources: files('problems/check_group_' + g + '.c', 'problems/check_problem.c')

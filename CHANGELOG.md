@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 project adheres to [Semantic Versioning](https://semver.org/). Before 1.0.0 the APIs may still
 change.
 
+## [Unreleased]
+
+### Added
+
+- `benchmark/`: the 17 missing problems of the Test Set for IVP Solvers (release 2.4), so that
+  all 22 are included; table in `benchmark/README.md`.
+
 ## [0.2.0] - 2026-12-21
 
 First release of the modernized library. `daskr` is now a Fortran 2018 library with a Fortran

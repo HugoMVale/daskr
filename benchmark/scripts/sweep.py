@@ -295,7 +295,7 @@ def problems():
 
 
 def lin(p):
-    return "band" if p in ("heat", "foodweb") else "dense"
+    return "band" if p in ("heat", "foodweb", "medakzo") else "dense"
 
 
 def prob_opts(p, **kw):
@@ -306,21 +306,31 @@ def prob_opts(p, **kw):
     return o
 
 
+# Expensive problems: smallest tolerance and number of repetitions of the work-precision
+# runs (tba_raw does not get through at smaller tolerances, see benchmark/problems/tba.c).
+LIMITS = {"tba": (1e-6, 1), "tba_raw": (1e-5, 1)}
+
+
 def exp_workprecision(quick):
     probs = ["linear", "robertson", "heat"] if quick else problems()
     ks = (4, 12) if quick else range(4, 21)
     rep = 1 if quick else 5
     cs = []
     for p in probs:
+        tmin, prep = LIMITS.get(p, (0.0, rep))
         for k in ks:
             t = 10.0 ** (-k / 2.0)
+            if t < 0.99 * tmin:
+                continue
             for be in C.BACKENDS:
                 cs.append(cfg(p, be, "workprecision", rtol=tol(t), atol=tol(t),
-                              jac="analytic", repeat=rep, **prob_opts(p)))
+                              jac="analytic", repeat=min(rep, prep), **prob_opts(p)))
         for t in ((1e-4,) if quick else (1e-4, 1e-6, 1e-8)):
+            if t < 0.99 * tmin:
+                continue
             for be in C.BACKENDS:
                 cs.append(cfg(p, be, "workprecision", rtol=tol(t), atol=tol(t), jac="fd",
-                              repeat=rep, **prob_opts(p)))
+                              repeat=min(rep, prep), **prob_opts(p)))
     return cs, 1
 
 
