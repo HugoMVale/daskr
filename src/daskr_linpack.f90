@@ -395,8 +395,8 @@ contains
    !! factors computed by [[dgefa]].
    !!
    !! Port of the LINPACK routine `dgesl` (Cleve Moler, version of 08/14/78). A division
-   !! by zero occurs if the factor `U` has a zero on the diagonal, which does not happen if
-   !! [[dgefa]] returned `info == 0`.
+   !! by zero occurs if the factor `U` has a zero on the diagonal, which does not happen
+   !! if [[dgefa]] returned `info == 0`.
 
       use daskr_blas_interfaces, only: daxpy, ddot
 
