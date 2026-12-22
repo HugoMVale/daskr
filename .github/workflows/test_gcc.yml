@@ -1,6 +1,11 @@
 name: Test with GCC
 
-on: [push, pull_request, workflow_dispatch]
+# Pushes to other branches are tested through their pull request, not twice
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
 
 jobs:
 
