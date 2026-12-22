@@ -1,6 +1,11 @@
 name: Test with Flang
 
-on: [push, pull_request, workflow_dispatch]
+# Pushes to other branches are tested through their pull request, not twice
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
 
 # meson 1.13.0 passes clang-only -Werror=... options in the sanity check of the Fortran
 # compiler, which flang rejects ("Compiler flang cannot compile programs"). Pinned to 1.12.1
