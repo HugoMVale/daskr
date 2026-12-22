@@ -14,30 +14,25 @@
  * jump) at multiples of 5. The Test Set driver restarts the integration there; this
  * benchmark integrates across.
  *
- * Objects in this file: tba (corrected charge function, works at all tolerances) and
- * tba_raw (charge function of the Test Set source, literally).
- *
- * WHY tba_raw FAILS below rtol = atol = 1e-5 (with daskr, ddaskr and IDA): in the Test
- * Set routine DNOR the charge of node n+12 of a NOR gate with first node n is
+ * Correction of the Test Set source: in its routine DNOR the charge of node n+12 of a NOR
+ * gate with first node n is
  *    C(x[n+12] - x[n+4]) (x[n+12] - x[n+14]),
  * where C is the capacitance of the drain junction, whose other side is node n+4 (as in
  * the gates of the other types, and as in the term that this junction adds to node n+4).
- * Node n+14 belongs to the next gate. With this index dq/dx of the node is not of one
- * sign: C (1 + (x[n+12] - x[n+14])/(2 (0.87 - x[n+12] + x[n+4]))) is -0.024 cbd for
- * x[n+12] = -2.5, x[n+4] = 0.2, x[n+14] = 4.99. The DAE is singular where it vanishes,
- * and x93 (third NOR gate) then oscillates with amplitudes of 30 V and steps of 1e-7.
- * With large tolerances the solvers step across. tba uses x[n+4] in both places.
- * The error affects the charges of these three nodes; the output signals of tba and of
- * the Test Set reference agree to 6 digits, which is the accuracy of the reference.
+ * Node n+14 belongs to the next gate. Here x[n+4] is used in both places. With the
+ * original index dq/dx of the node changes its sign, where the DAE is singular, and
+ * daskr, ddaskr and IDA do not get through for rtol = atol < 1e-5. The correction affects
+ * the charges of these three nodes; the output signals agree with the Test Set reference
+ * to 6 digits, which is the accuracy of the reference.
  *
- * Kept as in the Test Set in both: the charge of a junction to the supply is C(x - vdd) x
- * instead of C(x - vdd) (x - vdd).
+ * Kept as in the Test Set: the charge of a junction to the supply is C(x - vdd) x instead
+ * of C(x - vdd) (x - vdd).
  *
  * Initial values: potentials x0 of the Test Set, q0 = g(x0). The Test Set sets y'(0) = 0;
  * here q'(0) = f(0, x0), which is 0 up to the rounding of x0.
  * Reference at t = 320: Test Set solut(), computed with RADAU5 at rtol = atol = 1e-5
- * only, so that mescd cannot exceed about 5. Values of 1e-61 are replaced by 0. For tba
- * the charges of the three nodes above are recomputed from the reference potentials.
+ * only, so that mescd cannot exceed about 5. Values of 1e-61 are replaced by 0. The
+ * charges of the three nodes above are recomputed from the reference potentials.
  */
 #include "bench_problem.h"
 
@@ -122,13 +117,8 @@ static void inputs(double t, double *v, double *vd)
    pulse(t, 150.0, 155.0, &v[4], &vd[4]);
 }
 
-/* Nodes with the wrong index in the Test Set (see above): n + 12 for the NOR gates. */
-static const int nor_node[3] = {13, 44, 93};
-
-/* Charges: g = g(x) if g is not NULL; A += dg/dx if A is not NULL. raw: charge function
- * of
-   the Test Set. */
-static void charge(int raw, const double *x, double *g, double *A, int ld)
+/* Charges: g = g(x) if g is not NULL; A += dg/dx if A is not NULL. */
+static void charge(const double *x, double *g, double *A, int ld)
 {
    static const int out[3] = {49, 130, 148};
    if (g) for (int i = 0; i < NX; i++) g[i] = 0.0;
@@ -156,19 +146,6 @@ static void charge(int raw, const double *x, double *g, double *A, int ld)
       if (g) g[out[k] - 1] += COUT * x[out[k] - 1];
       if (A) mos_add(A, ld, out[k], out[k], COUT);
    }
-   /* x[n+14] in place of x[n+4] */
-   for (int k = 0; raw && k < 3; k++) {
-      const int n = nor_node[k], m = n - 8, w = n + 2;
-      double dc;
-      const double c = mos_capacitance(&par, x[n - 1] - x[m - 1], &dc);
-      const double dx = x[m - 1] - x[w - 1];
-      if (g) g[n - 1] += c * dx;
-      if (A) {
-         mos_add(A, ld, n, n, dc * dx);
-         mos_add(A, ld, n, m, c - dc * dx);
-         mos_add(A, ld, n, w, -c);
-      }
-   }
 }
 
 static int tba_f(double t, const double *x, double *f)
@@ -179,12 +156,13 @@ static int tba_f(double t, const double *x, double *f)
    return mos_currents(&par, dev, ND, x, v, vd, f, NULL, 0, 0.0);
 }
 
-static int residual(int raw, double t, const double *y, const double *ydot, double *r)
+static int tba_res(void *ctx, double t, const double *y, const double *ydot, double *r)
 {
    const double *x = y + NX;
    double f[NX], g[NX];
+   (void)ctx;
    if (tba_f(t, x, f) != 0) return 1;
-   charge(raw, x, g, NULL, 0);
+   charge(x, g, NULL, 0);
    for (int i = 0; i < NX; i++) {
       r[i] = ydot[i] - f[i];
       r[i + NX] = g[i] - y[i];
@@ -193,14 +171,16 @@ static int residual(int raw, double t, const double *y, const double *ydot, doub
 }
 
 /* J = [cj I, -df/dx; -I, dg/dx], dense column-major. */
-static int jacobian(int raw, double t, const double *y, double cj, double *J)
+static int tba_jac(void *ctx, double t, const double *y, const double *ydot, double cj,
+                   double *J)
 {
    const double *x = y + NX;
    double *right = J + (size_t)NX * NEQ;   /* columns of x */
    double v[NIN], vd[NIN];
+   (void)ctx; (void)ydot;
    inputs(t, v, vd);
    if (mos_currents(&par, dev, ND, x, v, vd, NULL, right, NEQ, -1.0) != 0) return 1;
-   charge(raw, x, NULL, right + NX, NEQ);
+   charge(x, NULL, right + NX, NEQ);
    for (int i = 0; i < NX; i++) {
       J[i + (size_t)i * NEQ] = cj;
       J[i + NX + (size_t)i * NEQ] = -1.0;
@@ -208,34 +188,7 @@ static int jacobian(int raw, double t, const double *y, double cj, double *J)
    return 0;
 }
 
-static int tba_res(void *ctx, double t, const double *y, const double *ydot, double *r)
-{
-   (void)ctx;
-   return residual(0, t, y, ydot, r);
-}
-
-static int tba_raw_res(void *ctx, double t, const double *y, const double *ydot,
-                       double *r)
-{
-   (void)ctx;
-   return residual(1, t, y, ydot, r);
-}
-
-static int tba_jac(void *ctx, double t, const double *y, const double *ydot, double cj,
-                   double *J)
-{
-   (void)ctx; (void)ydot;
-   return jacobian(0, t, y, cj, J);
-}
-
-static int tba_raw_jac(void *ctx, double t, const double *y, const double *ydot,
-                       double cj, double *J)
-{
-   (void)ctx; (void)ydot;
-   return jacobian(1, t, y, cj, J);
-}
-
-static void initial(int raw, double *y0, double *ydot0)
+static void tba_initial(void *ctx, double *y0, double *ydot0)
 {
    static const double x0[NX] = {
       4.999999999996544, 4.99999999999997, -2.499999999999975, -2.499999999999975,
@@ -282,22 +235,11 @@ static void initial(int raw, double *y0, double *ydot0)
       -2.49999999999999, -0.026017361873568, -0.026017590106916, -0.026017361873565,
       -2.499999999999992, -2.499999999999992, -0.026017590106918, 0.0,
       -0.026017590106916, -2.499999999999991, -2.499999999999992};
+   (void)ctx;
    for (int i = 0; i < NX; i++) y0[i + NX] = x0[i];
-   charge(raw, x0, y0, NULL, 0);
+   charge(x0, y0, NULL, 0);
    (void)tba_f(0.0, x0, ydot0);
    for (int i = NX; i < NEQ; i++) ydot0[i] = 0.0;
-}
-
-static void tba_initial(void *ctx, double *y0, double *ydot0)
-{
-   (void)ctx;
-   initial(0, y0, ydot0);
-}
-
-static void tba_raw_initial(void *ctx, double *y0, double *ydot0)
-{
-   (void)ctx;
-   initial(1, y0, ydot0);
 }
 
 static void tba_algebraic(void *ctx, int *alg)
@@ -306,8 +248,9 @@ static void tba_algebraic(void *ctx, int *alg)
    for (int i = 0; i < NEQ; i++) alg[i] = i >= NX;
 }
 
-static int tba_raw_reference(void *ctx, double *yref)
+static int tba_reference(void *ctx, double *yref)
 {
+   static const int corrected[3] = {13, 44, 93};   /* nodes n+12 of the NOR gates */
    static const double ref[NEQ] = {
       0.5329676348348893e-05, 0.6083199215822746e-03, -0.5802788414936773e+00,
       -0.1934408303298687e+00, 0.1924683208304517e+02, 0.0,
@@ -426,17 +369,11 @@ static int tba_raw_reference(void *ctx, double *yref)
       -0.4790539656059958e-01, -0.2499999201728321e+01, -0.2499999353490320e+01,
       -0.5331888562403928e-01, 0.0, -0.5332135539066590e-01,
       -0.2499999999999991e+01, -0.2499999201728321e+01};
+   double g[NX];
    (void)ctx;
    for (int i = 0; i < NEQ; i++) yref[i] = ref[i];
-   return 0;
-}
-
-static int tba_reference(void *ctx, double *yref)
-{
-   double g[NX];
-   (void)tba_raw_reference(ctx, yref);
-   charge(0, yref + NX, g, NULL, 0);
-   for (int k = 0; k < 3; k++) yref[nor_node[k] - 1] = g[nor_node[k] - 1];
+   charge(ref + NX, g, NULL, 0);
+   for (int k = 0; k < 3; k++) yref[corrected[k] - 1] = g[corrected[k] - 1];
    return 0;
 }
 
@@ -454,20 +391,4 @@ const bench_problem bench_problem_tba = {
    .ml = -1,
    .mu = -1,
    .reference = tba_reference,
-};
-
-const bench_problem bench_problem_tba_raw = {
-   .name = "tba_raw",
-   .description = "two-bit adder with the original charge function: fails for tol < 1e-5",
-   .neq = NEQ,
-   .index = 1,
-   .t0 = 0.0,
-   .tend = 320.0,
-   .initial = tba_raw_initial,
-   .algebraic = tba_algebraic,
-   .res = tba_raw_res,
-   .jac = tba_raw_jac,
-   .ml = -1,
-   .mu = -1,
-   .reference = tba_raw_reference,
 };

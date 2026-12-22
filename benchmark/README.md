@@ -27,7 +27,11 @@ build/bench/benchmark/bench_run --problem robertson --backend daskr --rtol 1e-6 
 
 The benchmark contains all 22 problems of the
 [Test Set for IVP Solvers](https://archimede.uniba.it/~testset/testsetivpsolvers/)
-(INdAM-Bari, release 2.4), with its data and reference solutions:
+(INdAM-Bari, release 2.4). The equations, data and reference solutions are taken from it, and
+deliberately follow it as closely as possible:
+
+> F. Mazzia and C. Magherini, *Test Set for Initial Value Problem Solvers, release 2.4*,
+> Department of Mathematics, University of Bari and INdAM, February 2008.
 
 | Test Set problem | Type | Equations | Index | Name here |
 |---|---|---|---|---|
@@ -46,7 +50,7 @@ The benchmark contains all 22 problems of the
 | Andrews' squeezing mechanism | DAE | 27 | 3 | `andrews`, `andrews_raw`, `andrews_i2` |
 | Transistor amplifier | DAE | 8 | 1 | `transistor` |
 | Charge pump | DAE | 9 | 2 | `pump` |
-| Two-bit adding unit | DAE | 350 | 1 | `tba`, `tba_raw` |
+| Two-bit adding unit | DAE | 350 | 1 | `tba` |
 | Car axis | DAE | 10 | 3 | `caraxis` |
 | Fekete | DAE | 160 | 2 | `fekete` |
 | Slider crank | DAE | 24 | 2 | `crank` |
@@ -61,7 +65,7 @@ general, the Test Set driver restarts the integration at the discontinuities of 
 `emep`, `pump`, `tba` and `nand`; this benchmark integrates across them.
 
 The committed results (`results/`, `REPORT.md`) were computed before `hires` ... `wheel`
-(the last 18 names of `bench_run --list`) were added. To add them on the same machine:
+(the last 17 names of `bench_run --list`) were added. To add them on the same machine:
 
 ```sh
 python -I benchmark/scripts/sweep.py workprecision identity   # all problems, about 10 min

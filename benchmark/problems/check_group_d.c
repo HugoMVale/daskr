@@ -19,7 +19,6 @@
    X(e5, 1e-10, 1e-5) \
    X(pump, 1e-10, 1e-5) \
    X(tba, 1e-10, 1e-5) \
-   X(tba_raw, 1e-10, 1e-5) \
    X(fekete, 1e-10, 1e-5) \
    X(crank, 1e-10, 1e-5) \
    X(water, 1e-10, 1e-5) \

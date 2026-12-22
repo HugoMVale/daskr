@@ -307,8 +307,8 @@ def prob_opts(p, **kw):
 
 
 # Expensive problems: smallest tolerance and number of repetitions of the work-precision
-# runs (tba_raw does not get through at smaller tolerances, see benchmark/problems/tba.c).
-LIMITS = {"tba": (1e-6, 1), "tba_raw": (1e-5, 1)}
+# runs.
+LIMITS = {"tba": (1e-6, 1)}
 
 
 def exp_workprecision(quick):
