@@ -10,9 +10,10 @@ change.
 
 ### Changed
 
-- `dgefa` and `dgesl` are ported directly from the original LINPACK, instead of John Burkardt's
-  Fortran 90 version. They skip zero multipliers again, which makes the dense solver much faster
-  for matrices with many zeros. Step and evaluation counts do not change.
+- The LINPACK routines `dgefa`, `dgesl`, `dgbfa` and `dgbsl` are ported directly from the
+  original LINPACK, instead of John Burkardt's Fortran 90 versions (LGPL). The dense ones skip
+  zero multipliers again, which makes the dense solver much faster for matrices with many
+  zeros. Step and evaluation counts do not change.
 
 ## [0.2.0] - 2026-12-21
 
