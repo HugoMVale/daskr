@@ -26,12 +26,14 @@ sundials_dep = declare_dependency(
 
 # Original DASKR (FORTRAN 77), with the flags of the vendored code. dlinpk.f also contains
 # BLAS routines: only its LINPACK part is used (generated copy), with the current reference
-# BLAS of `external/`, which the library itself does not use.
+# BLAS of `external/`, which the library itself does not use. `ddot` and `dnrm2` use the sums of
+# the library, so that the two codes can be compared bit for bit.
 bench_blas = static_library(
   'bench_refblas',
+  link_with: daskr_lib,
   sources: files(
-    '../external/blas/daxpy.f', '../external/blas/dcopy.f', '../external/blas/ddot.f',
-    '../external/blas/dnrm2.f90', '../external/blas/dscal.f', '../external/blas/idamax.f',
+    '../external/blas/daxpy.f', '../external/blas/dcopy.f', '../external/blas/dscal.f',
+    '../external/blas/idamax.f', '../scripts/reference_blas.f90',
   ),
   fortran_args: ['-std=legacy', '-w'],
   pic: true,

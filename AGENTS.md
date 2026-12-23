@@ -75,8 +75,10 @@ These apply to new and modified code; not all existing code complies yet.
   not import them (from `daskr_kinds` or `daskr`): they define their own, as a user program
   does (`integer, parameter :: dp = real64`, with `use iso_fortran_env, only: real64`).
 - **Intrinsic modules**: `use iso_c_binding, only: ...`, not `use, intrinsic :: ...`.
-- **BLAS**: not used. Vector operations from `daskr_vector`, or array syntax. `axpy` and `dot` keep the
-  order of the operations of the reference BLAS: the strict tests depend on it.
+- **BLAS**: not used. Vector operations from `daskr_vector`, or array syntax. The strict tests
+  depend on the order of their operations. `axpy` keeps that of the reference BLAS; `dot` and
+  `norm` have their own, and the original DASKR is linked with them (`scripts/reference_blas.f90`)
+  to generate the reference data.
 - **Names**: `ydot` for the derivative, `neq` for the problem size, `ierr` for error flags. The
   suffix `_t` is for abstract interfaces of procedures (`res_t`), not for derived types.
 - **Purity**: every function and subroutine, interface bodies included, says `pure` or

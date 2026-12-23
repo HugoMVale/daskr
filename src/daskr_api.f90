@@ -9,7 +9,8 @@ module daskr_api
 !! then the solver is not initialized (`initialize`) or not started (`start`; `solve`,
 !! `step` and `correct_initial` need a new `start`). The solver stays valid: it is
 !! initialized again with `initialize`, and its memory is released with the object. The
-!! numbers are those of the original DASKR for the same options, bit by bit.
+!! numbers are those of the original DASKR for the same options, bit by bit (for the
+!! Krylov method, of DASKR linked with the dot product of [[daskr_vector]]).
 
    use daskr_kinds, only: dp, i8, zero
    use daskr_problem, only: callback_problem, daskr_callbacks
