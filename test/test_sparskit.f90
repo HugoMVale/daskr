@@ -138,6 +138,7 @@ program test_sparskit
    use daskr_sparskit
    use iso_c_binding, only: c_loc
    use daskr_ilupre, only: ilu_options, ilu_preconditioner
+   use preconditioner_calls, only: init, setup, solve
    use sparskit_test_m
    use test_utils, only: check, finish
    use sparskit_ilupre_m, only: linear_t, res
@@ -625,18 +626,19 @@ contains
                                   lfil=n, reorder=ireorder == 1, row_norm=isrnorm == 1, &
                                   norm_type=2, scale_columns=jscalcol == 1, &
                                   tolilut=0.0_dp, permtol=0.01_dp)
-                  call pre%init(n, o, ierr)
+                  call init(pre, n, o, ierr)
                   call check(ierr == 0, 'ilupre: init')
 
                   y = [(0.3_dp*i, i=1, n)]
                   ydot = [(1.0_dp/i, i=1, n)]
                   ierr_res = 0
                   call res(n, t, y, ydot, cj, r0, ierr_res, c_loc(lin))
-                  call pre%setup(res, c_loc(lin), n, t, y, ydot, r0, rewt, h, cj, ierr)
+                  call setup(pre, res, c_loc(lin), n, t, y, ydot, r0, rewt, h, cj, &
+                             ierr)
                   call check(ierr == 0 .and. ierr_res == 0, 'ilupre: setup')
 
                   b = matmul(jmat, xt)
-                  call pre%solve(b, wght, ierr)
+                  call solve(pre, b, ierr, wght)
                   err = maxval(abs(b - xt))/maxval(abs(xt))
                   call check(ierr == 0 .and. err < 1e-5_dp, 'ilupre: exact solve')
                   if (err >= 1e-5_dp) then

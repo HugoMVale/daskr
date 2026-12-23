@@ -1,8 +1,8 @@
 module daskr_api
 !! The solver of the Fortran API: [[daskr_solver]], configured with [[daskr_config]].
 !!
-!! A program fills a [[daskr_callbacks]] and a [[daskr_config]], then calls, in this
-!! order, `initialize` (checks the configuration, allocates), `start` (initial point),
+!! A program fills a [[daskr_config]], then calls, in this order, `initialize` (gives the
+!! problem and the linear solver, checks, allocates), `start` (initial point),
 !! optionally `correct_initial`, and `solve` or `step` as often as needed. All of them
 !! return a [[daskr_status]]; the library never stops the program, not even if memory
 !! runs out: `initialize` and `start`, which allocate, return `DASKR_OUT_OF_MEMORY`, and
@@ -12,37 +12,28 @@ module daskr_api
 !! numbers are those of the original DASKR for the same options, bit by bit (for the
 !! Krylov method, of DASKR linked with the dot product of [[daskr_vector]]).
 
-   use daskr_kinds, only: dp, i8, zero
-   use daskr_problem, only: callback_problem, daskr_callbacks
+   use iso_c_binding, only: c_null_ptr, c_ptr
+   use daskr_kinds, only: dp, zero
+   use daskr_problem, only: callback_problem, res_t, roots_t
    use daskr_stats, only: daskr_statistics
    use daskr_status_codes, only: daskr_status, DASKR_ILLEGAL_INPUT, &
-      DASKR_INITIAL_CONDITIONS, DASKR_OUT_OF_MEMORY, illegal_atol, illegal_epli, &
-      illegal_hmax, illegal_icnstr, illegal_ic_after_step, illegal_ic_controls, &
-      illegal_id, &
-      illegal_callback, &
-      illegal_kmp, illegal_maxl, illegal_maxord, illegal_ml, illegal_mu, illegal_neq, &
-      illegal_not_initialized, illegal_not_started, illegal_nrmax, illegal_nrt, &
-      illegal_option, illegal_rtol, illegal_size, illegal_tol_zero, &
-      illegal_tout_equal_t, illegal_y_constraints
-   use daskr_external_solver, only: external_solver
-   use daskr_solver_types, only: base_linear_solver
+      DASKR_INITIAL_CONDITIONS, DASKR_OUT_OF_MEMORY, illegal_atol, illegal_callback, &
+      illegal_hmax, illegal_ic_after_step, illegal_ic_controls, illegal_icnstr, &
+      illegal_id, illegal_linear_solver, illegal_maxord, illegal_neq, &
+      illegal_not_initialized, illegal_not_started, illegal_nrt, illegal_option, &
+      illegal_rtol, illegal_size, illegal_tol_zero, illegal_tout_equal_t, &
+      illegal_y_constraints
+   use daskr_krylov, only: release_linear_solver
+   use daskr_linear_solver, only: linear_solver_holder => linear_solver
+   use daskr_solver_types, only: base_linear_solver, dense_solver
    use daskr_norms, only: check_initial_constraints
    use daskr_state, only: solver_options, solver_state, solver_state_init, &
-      release_state, copy_options, phi_columns, krylov_defaults, ic_defaults, &
-      default_stptol
+      release_state, copy_options, phi_columns, ic_defaults, default_stptol
    implicit none
    private
 
    public :: daskr_solver, daskr_config, daskr_statistics
-   public :: DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV
    public :: DASKR_IC_NONE, DASKR_IC_ALGEBRAIC, DASKR_IC_Y
-
-   integer, parameter :: DASKR_DENSE = 0
-      !! Direct method with a dense iteration matrix.
-   integer, parameter :: DASKR_BANDED = 1
-      !! Direct method with a banded iteration matrix (`ml`, `mu`).
-   integer, parameter :: DASKR_KRYLOV = 2
-      !! Krylov method (GMRES).
 
    integer, parameter :: DASKR_IC_NONE = 0
       !! The initial values are consistent.
@@ -63,12 +54,6 @@ module daskr_api
       real(dp), allocatable :: atol(:)
          !! Absolute tolerance: one value or `neq` values. If both have one value, the
          !! tolerances are scalar; else a one-value array is expanded.
-      integer :: linear_solver = DASKR_DENSE
-         !! `DASKR_DENSE`, `DASKR_BANDED` or `DASKR_KRYLOV`.
-      integer :: ml = 0
-         !! Lower half-bandwidth, `0 <= ml < neq`, if `linear_solver = DASKR_BANDED`.
-      integer :: mu = 0
-         !! Upper half-bandwidth, `0 <= mu < neq`, if `linear_solver = DASKR_BANDED`.
       real(dp) :: hmax = 0
          !! Maximum absolute step size; `0`: none. Negative is illegal.
       real(dp) :: h0 = 0
@@ -103,10 +88,10 @@ module daskr_api
          !! iteration may fail to converge, already at the first step.
       integer :: initial_max_iterations = 0
          !! Initial conditions: maximum Newton iterations per Jacobian (`mxnit`); `0`:
-         !! 5, or 15 for the Krylov method.
+         !! 5, or 15 for an iterative linear solver.
       integer :: initial_max_jacobians = 0
          !! Initial conditions: maximum Jacobian evaluations (`mxnj`); `0`: 6, or 2 for
-         !! the Krylov method.
+         !! an iterative linear solver.
       integer :: initial_max_h = 0
          !! Initial conditions: maximum values of the artificial step size (`mxnh`);
          !! `0`: 5.
@@ -117,17 +102,6 @@ module daskr_api
       real(dp) :: initial_step_tolerance = 0
          !! Initial conditions: tolerance of the step (`stptol`); `0`: the unit roundoff
          !! to the power 0.6667.
-      integer :: krylov_max_dimension = 0
-         !! Krylov: maximum dimension of the subspace (`maxl`); `0`: `min(5, neq)`.
-      integer :: krylov_orthogonalization = 0
-         !! Krylov: number of vectors of the orthogonalization (`kmp`); `0`: `maxl`.
-      integer :: krylov_max_restarts = 5
-         !! Krylov: maximum number of restarts (`nrmax`); `0` is legal.
-      real(dp) :: krylov_tolerance = 0.05_dp
-         !! Krylov: convergence test constant (`epli`), in `(0, 1)`. With a weak
-         !! preconditioner (many iterations per Newton step, or many error test
-         !! failures), a smaller value (0.01 to 0.02) or a larger
-         !! `krylov_max_dimension` (10 to 20) can save many steps.
    end type daskr_config
 
    type :: daskr_solver
@@ -155,8 +129,8 @@ module daskr_api
       integer, allocatable :: jroot(:)
       real(dp) :: t = zero
       class(base_linear_solver), allocatable :: linear_solver
-         !! The linear solver that `initialize` received, if any; never used, only copied.
-      type(external_solver) :: external
+         !! The linear solver that `initialize` received; never used, only copied.
+      type(linear_solver_holder) :: current
          !! The copy in use.
    contains
       procedure :: initialize => daskr_solver_initialize
@@ -169,22 +143,31 @@ module daskr_api
       procedure :: statistics => daskr_solver_statistics
       procedure :: tolerances => daskr_solver_tolerances
       procedure :: get_linear_solver => daskr_solver_get_linear_solver
+      final :: daskr_solver_final
    end type daskr_solver
 
 contains
 
    impure function daskr_solver_get_linear_solver(self) result(linear_solver)
    !! The linear solver object in use: the copy of the one that `initialize` received, for
-   !! instance to read the counts that it keeps. Not associated if `initialize` received
-   !! none. The actual argument needs the attribute `target`. The pointer is valid until the
-   !! next `initialize` or `start`: each of them makes a new copy of the original object.
+   !! instance to read the counts that it keeps; a [[dense_solver]] if it received none. Not
+   !! associated if the solver is not initialized. The actual argument needs the attribute
+   !! `target`. The pointer is valid until the next `initialize` or `start`: each of them
+   !! makes a new copy of the original object.
       class(daskr_solver), intent(in), target :: self
       class(base_linear_solver), pointer :: linear_solver
 
       linear_solver => null()
-      if (.not. self%initialized .or. .not. self%options%external) return
-      if (allocated(self%external%solver)) linear_solver => self%external%solver
+      if (.not. self%initialized) return
+      if (allocated(self%current%solver)) linear_solver => self%current%solver
    end function daskr_solver_get_linear_solver
+
+   impure subroutine daskr_solver_final(self)
+   !! Release the linear solver (see [[release_linear_solver]]).
+      type(daskr_solver), intent(inout) :: self
+
+      call release_linear_solver(self%linear_solver)
+   end subroutine daskr_solver_final
 
    pure function illegal(reason) result(status)
    !! Status of an illegal input.
@@ -194,26 +177,29 @@ contains
       status = daskr_status(DASKR_ILLEGAL_INPUT, reason)
    end function illegal
 
-   impure function daskr_solver_initialize(self, callbacks, neq, config, nroots, &
-                                         linear_solver) &
-      result(status)
+   impure function daskr_solver_initialize(self, res, neq, config, roots, nroots, &
+                                           linear_solver, data) result(status)
    !! Checks the configuration, allocates the solver and prepares it. Calling it again
-   !! re-initializes the solver. `nroots` is the number of root functions (default 0). If
-   !! it returns `DASKR_OUT_OF_MEMORY` (an allocation failed, or an array would have more
-   !! than `huge(0)` elements), the solver is not initialized and holds no memory.
+   !! re-initializes the solver. The procedures must exist as long as the solver uses them:
+   !! an internal procedure, until its host returns. If `initialize` returns
+   !! `DASKR_OUT_OF_MEMORY` (an allocation failed, or an array would have more than
+   !! `huge(0)` elements), the solver is not initialized and holds no memory.
       class(daskr_solver), intent(inout) :: self
-      type(daskr_callbacks), intent(in) :: callbacks
-         !! The procedures of the problem; `res` is required, `roots` if `nroots > 0`.
+      procedure(res_t) :: res
+         !! Residual of the problem.
       integer, intent(in) :: neq
          !! Problem size.
       type(daskr_config), intent(in) :: config
          !! Options.
+      procedure(roots_t), optional :: roots
+         !! Root functions; needs `nroots`.
       integer, intent(in), optional :: nroots
-         !! Number of root functions.
+         !! Number of root functions; if positive, it needs `roots`.
       class(base_linear_solver), intent(in), optional :: linear_solver
-         !! Linear solver, instead of that of `config%linear_solver`, which must then have
-         !! its default value. The solver keeps a copy; `get_linear_solver` gives access to
-         !! it.
+         !! Linear solver; default: `dense_solver()`, with finite differences. The solver
+         !! keeps a copy; `get_linear_solver` gives access to it.
+      type(c_ptr), intent(in), optional :: data
+         !! User data, passed to all the procedures of the user. Default: `c_null_ptr`.
       type(daskr_status) :: status
 
       integer :: ierr, nrt
@@ -231,15 +217,10 @@ contains
          status = illegal(illegal_nrt)
          return
       end if
-      if (.not. associated(callbacks%res)) then
+      if ((nrt > 0 .and. .not. present(roots)) &
+          .or. (present(roots) .and. .not. present(nroots))) then
          status = illegal(illegal_callback)
          return
-      end if
-      if (nrt > 0) then
-         if (.not. associated(callbacks%roots)) then
-            status = illegal(illegal_callback)
-            return
-         end if
       end if
 
       call check_config(neq, config, ierr)
@@ -248,55 +229,60 @@ contains
          return
       end if
 
-      if (present(linear_solver) .and. config%linear_solver /= DASKR_DENSE) then
-         status = illegal(illegal_option)
-         return
-      end if
-
-      ! Everything is legal: commit. The allocations can fail; then the solver is not
-      ! initialized, and nothing stays allocated.
-      call make_options(neq, callbacks, config, self%options, ierr)
-      if (ierr /= 0) then
-         call release_solver(self)
-         status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
-         return
-      end if
-      if (allocated(self%linear_solver)) deallocate (self%linear_solver)
-      if (allocated(self%external%solver)) deallocate (self%external%solver)
-      self%options%external = present(linear_solver)
-      if (present(linear_solver)) then
-         allocate (self%linear_solver, source=linear_solver, stat=ierr)
-         if (ierr /= 0) then
-            call release_solver(self)
-            status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
-            return
-         end if
-      end if
+      ! The allocations can fail, and the linear solver can be illegal; then the solver is
+      ! not initialized, and nothing stays allocated.
       self%neq = neq
       self%nroots = nrt
       self%problem%neq = neq
       self%problem%nrt = nrt
-      self%problem%callbacks = callbacks
-      call set_vectors(self, config, ierr)
+      self%problem%res => res
+      self%problem%root_functions => null()
+      if (present(roots)) self%problem%root_functions => roots
+      self%problem%data = c_null_ptr
+      if (present(data)) self%problem%data = data
+      call release_linear_solver(self%linear_solver)
+      if (present(linear_solver)) then
+         allocate (self%linear_solver, source=linear_solver, stat=ierr)
+      else
+         allocate (dense_solver :: self%linear_solver, stat=ierr)
+      end if
+      if (ierr == 0) call self%current%init(neq, self%linear_solver, ierr)
+      if (ierr == 0) then
+         call make_options(neq, config, self%current%iterative, self%options, ierr)
+      end if
+      if (ierr == 0) then
+         if (self%current%iterative) self%options%epli = self%current%solver%tolerance
+         call set_vectors(self, config, ierr)
+      end if
+      if (ierr == 0) call build_state(self, ierr)
       if (ierr /= 0) then
          call release_solver(self)
-         status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
+         status = solver_failure(ierr)
          return
       end if
       self%t = zero
-      call prepare(self, ierr)
-      if (ierr /= 0) then
-         call release_solver(self)
-         status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
-         if (ierr < 0) status = illegal(illegal_option)
-         return
-      end if
       self%first_call = .true.
       self%initialized = .true.
       status = daskr_status()
    end function daskr_solver_initialize
 
-   pure subroutine set_vectors(self, config, ierr)
+   pure function solver_failure(ierr) result(status)
+   !! Status for the nonzero `ierr` of an allocation or of `initialize` of the linear solver:
+   !! positive, out of memory; negative, illegal options (`-1`, or the negative of a code
+   !! `illegal_*`).
+      integer, intent(in) :: ierr
+      type(daskr_status) :: status
+
+      if (ierr > 0) then
+         status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
+      else if (ierr == -1) then
+         status = illegal(illegal_linear_solver)
+      else
+         status = illegal(-ierr)
+      end if
+   end function solver_failure
+
+   impure subroutine set_vectors(self, config, ierr)
    !! Allocates the vectors of the solver. The tolerances are those of `config`: a single
    !! value, or `neq` values (if one of `rtol` and `atol` has `neq`, the other one is
    !! expanded); the others are zero.
@@ -328,7 +314,7 @@ contains
       self%jroot = 0
    end subroutine set_vectors
 
-   pure subroutine free_vectors(self)
+   impure subroutine free_vectors(self)
    !! Deallocates the vectors of the solver that are allocated.
       type(daskr_solver), intent(inout) :: self
 
@@ -341,7 +327,7 @@ contains
       if (allocated(self%jroot)) deallocate (self%jroot)
    end subroutine free_vectors
 
-   pure subroutine release_solver(self)
+   impure subroutine release_solver(self)
    !! Frees what a failed initialization allocated: the solver is neither initialized nor
    !! started.
       type(daskr_solver), intent(inout) :: self
@@ -350,6 +336,8 @@ contains
       call release_state(self%state)
       if (allocated(self%options%icnstr)) deallocate (self%options%icnstr)
       if (allocated(self%options%id)) deallocate (self%options%id)
+      call release_linear_solver(self%linear_solver)
+      call release_linear_solver(self%current%solver)
       self%initialized = .false.
       self%started = .false.
    end subroutine release_solver
@@ -360,8 +348,7 @@ contains
       type(daskr_config), intent(in) :: config
       integer, intent(out) :: ierr
 
-      integer :: maxl
-      logical :: krylov, uses_id
+      logical :: uses_id
 
       ierr = 0
 
@@ -384,35 +371,16 @@ contains
       if (ierr /= 0) return
 
       ! Options out of range
-      if (config%linear_solver < DASKR_DENSE .or. config%linear_solver > DASKR_KRYLOV &
-          .or. config%initial_conditions < DASKR_IC_NONE &
+      if (config%initial_conditions < DASKR_IC_NONE &
           .or. config%initial_conditions > DASKR_IC_Y &
           .or. config%max_steps < 1) then
          ierr = illegal_option
          return
       end if
-      krylov = config%linear_solver == DASKR_KRYLOV
 
       if (config%max_order < 1 .or. config%max_order > 5) then
          ierr = illegal_maxord
          return
-      end if
-
-      ! Krylov method
-      if (krylov) then
-         maxl = config%krylov_max_dimension
-         if (maxl == 0) maxl = min(5, neq)
-         if (maxl < 1 .or. maxl > neq) then
-            ierr = illegal_maxl
-         else if (config%krylov_orthogonalization < 0 &
-                  .or. config%krylov_orthogonalization > maxl) then
-            ierr = illegal_kmp
-         else if (config%krylov_max_restarts < 0) then
-            ierr = illegal_nrmax
-         else if (config%krylov_tolerance <= zero .or. config%krylov_tolerance >= 1) then
-            ierr = illegal_epli
-         end if
-         if (ierr /= 0) return
       end if
 
       ! Initial conditions
@@ -429,18 +397,6 @@ contains
       if (uses_id .and. .not. allocated(config%algebraic)) then
          ierr = illegal_id
          return
-      end if
-
-      ! Band
-      if (config%linear_solver == DASKR_BANDED) then
-         if (config%ml < 0 .or. config%ml >= neq) then
-            ierr = illegal_ml
-            return
-         end if
-         if (config%mu < 0 .or. config%mu >= neq) then
-            ierr = illegal_mu
-            return
-         end if
       end if
 
       if (allocated(config%constraints)) then
@@ -484,21 +440,21 @@ contains
       if (.not. nonzero) ierr = illegal_tol_zero
    end subroutine check_tolerances
 
-   pure subroutine make_options(neq, callbacks, config, opt, ierr)
+   pure subroutine make_options(neq, config, iterative, opt, ierr)
    !! Translates the (checked) `config` to the internal options. The values are those
    !! that DASKR derives from `info`, `iwork` and `rwork`.
       integer, intent(in) :: neq
-      type(daskr_callbacks), intent(in) :: callbacks
       type(daskr_config), intent(in) :: config
+      logical, intent(in) :: iterative
+         !! The linear solver is an iterative method.
       type(solver_options), intent(out) :: opt
       integer, intent(out) :: ierr
          !! `0` success; `1` out of memory.
 
       integer :: i, mxnit, mxnj, mxnh
-      logical :: krylov, lsoff, uses_id
+      logical :: lsoff, uses_id
       real(dp) :: epin
 
-      krylov = config%linear_solver == DASKR_KRYLOV
       allocate (opt%icnstr(neq), opt%id(neq), stat=ierr)
       if (ierr /= 0) then
          ierr = 1
@@ -508,6 +464,7 @@ contains
       end if
       opt%icnstr = 0
       opt%id = 1
+      opt%iterative = iterative
 
       opt%tolerance_kind = 0
       if (size(config%rtol) /= 1 .or. size(config%atol) /= 1) opt%tolerance_kind = 1
@@ -534,7 +491,7 @@ contains
       end if
 
       ! Initial condition controls; 0 means the default
-      call ic_defaults(krylov, mxnit, mxnj, mxnh, lsoff, epin)
+      call ic_defaults(iterative, mxnit, mxnj, mxnh, lsoff, epin)
       if (config%initial_max_iterations /= 0) mxnit = config%initial_max_iterations
       if (config%initial_max_jacobians /= 0) mxnj = config%initial_max_jacobians
       if (config%initial_max_h /= 0) mxnh = config%initial_max_h
@@ -549,46 +506,9 @@ contains
       if (config%initial_step_tolerance /= zero) then
          opt%stptol = config%initial_step_tolerance
       end if
-
-      if (krylov) then
-         opt%krylov = .true.
-         opt%has_psetup = associated(callbacks%psetup)
-         call krylov_defaults(neq, opt%maxl, opt%kmp, opt%nrmax, opt%epli)
-         if (config%krylov_max_dimension /= 0) opt%maxl = config%krylov_max_dimension
-         if (config%krylov_orthogonalization /= 0) then
-            opt%kmp = config%krylov_orthogonalization
-         else
-            opt%kmp = opt%maxl
-         end if
-         opt%nrmax = config%krylov_max_restarts
-         opt%epli = config%krylov_tolerance
-      else
-         ! As DASKR: the Krylov parameters are zero
-         opt%epli = zero
-         opt%analytic_jacobian = associated(callbacks%jac)
-         if (config%linear_solver == DASKR_BANDED) then
-            opt%banded = .true.
-            opt%ml = config%ml
-            opt%mu = config%mu
-         end if
-      end if
    end subroutine make_options
 
-   impure subroutine prepare(self, ierr)
-   !! Prepares the state and, if there is one, the linear solver of the user.
-      type(daskr_solver), intent(inout) :: self
-      integer, intent(out) :: ierr
-         !! `0` success; positive: out of memory; negative: the linear solver of the user
-         !! has illegal options.
-
-      call build_state(self, ierr)
-      if (ierr == 0 .and. self%options%external) then
-         call self%external%init(self%neq, self%options%analytic_jacobian, &
-                                 self%linear_solver, ierr)
-      end if
-   end subroutine prepare
-
-   pure subroutine build_state(self, ierr)
+   impure subroutine build_state(self, ierr)
    !! Sets the state to zero, with the pristine options. The next call is a first call.
       type(daskr_solver), intent(inout) :: self
       integer, intent(out) :: ierr
@@ -596,13 +516,12 @@ contains
 
       integer :: ncphi
 
-      ncphi = phi_columns(self%options%max_order, self%options%krylov)
+      ncphi = phi_columns(self%options%max_order, self%options%iterative)
       call solver_state_init(self%state, self%neq, self%nroots, ncphi, &
                              self%options%exclude_algebraic, ierr)
       if (ierr /= 0) return
       call copy_options(self%state%config, self%options)
-      call self%state%configure(ierr)
-      if (ierr /= 0) call release_state(self%state)
+      self%state%bdf%maxord = self%options%max_order
    end subroutine build_state
 
    impure function daskr_solver_start(self, t0, y0, ydot0) result(status)
@@ -631,10 +550,10 @@ contains
          return
       end if
       self%started = .false.
-      call prepare(self, ierr)
+      call self%current%init(self%neq, self%linear_solver, ierr)
+      if (ierr == 0) call build_state(self, ierr)
       if (ierr /= 0) then
-         status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
-         if (ierr < 0) status = illegal(illegal_option)
+         status = solver_failure(ierr)
          return
       end if
       self%t = t0
@@ -821,8 +740,7 @@ contains
             s%stats = daskr_statistics()
             s%bdf%k = 0
             s%jstart = 0
-            s%pwk = zero
-            if (c%krylov) then
+            if (c%iterative) then
                s%yic = zero
                s%ypic = zero
             else
@@ -836,7 +754,7 @@ contains
 
          idid = 1
          call s%run(self%problem, self%t, tout, self%y, self%ydot, self%rtol, &
-                    self%atol, self%jroot, idid, ierr, self%external)
+                    self%atol, self%jroot, idid, ierr, self%current)
       end associate
 
       if (ierr /= 0) then
@@ -875,7 +793,7 @@ contains
 
    impure function daskr_solver_set_max_order(self, max_order) result(status)
    !! Changes the maximum order between calls. It cannot exceed the value of
-   !! `initialize`, which sized the arrays (for the direct methods, 3 is always
+   !! `initialize`, which sized the arrays (for a direct linear solver, 3 is always
    !! possible), and it cannot be lower than the order of the next step, because the
    !! method does not lower the order by itself (the original DASKR then reads and writes
    !! outside of its arrays; this procedure refuses).

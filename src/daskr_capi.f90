@@ -11,7 +11,6 @@ module daskr_capi
       c_f_procpointer, c_funptr, c_int, c_loc, c_null_char, c_null_funptr, c_null_ptr, &
       c_ptr
    use daskr_kinds, only: dp
-   use daskr_problem, only: daskr_callbacks
    use daskr_stats, only: daskr_statistics
    use daskr_status_codes, only: daskr_status, DASKR_MESSAGE_LEN, DASKR_SUCCESS, &
       DASKR_STEP_TAKEN, DASKR_TSTOP_REACHED, DASKR_TOUT_REACHED, &
@@ -21,9 +20,12 @@ module daskr_capi
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
       DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
       DASKR_KRYLOV_FAILED, DASKR_ILLEGAL_INPUT, DASKR_OUT_OF_MEMORY, illegal_callback, &
-      illegal_neq, &
-      illegal_not_initialized, illegal_nrt, illegal_option, illegal_size
-   use daskr_api, only: daskr_solver, daskr_config, DASKR_KRYLOV
+      illegal_neq, illegal_not_initialized, illegal_nrt, illegal_option, illegal_size, &
+      illegal_fortran_preconditioner => illegal_preconditioner
+   use daskr_api, only: daskr_solver, daskr_config
+   use daskr_solver_types, only: banded_solver, base_linear_solver, base_preconditioner, &
+      dense_solver, newton_system
+   use daskr_krylov, only: krylov_solver
    use daskr_banpre, only: banded_preconditioner
    use daskr_ilupre, only: ilu_options, ilu_preconditioner
    implicit none
@@ -47,10 +49,6 @@ module daskr_capi
       !! A callback called a function of the C API on its own handle.
    integer, parameter :: illegal_preconditioner = 53
       !! An option of the built-in preconditioner is illegal.
-
-   ! Error flags of `init` of the built-in preconditioners that mean out of memory
-   integer, parameter :: oom_banded = 4
-   integer, parameter :: oom_ilu = 41
 
    ! Preconditioners of the configuration (`enum daskr_preconditioner`)
    integer, parameter :: DASKR_PRECOND_USER = 0
@@ -212,8 +210,24 @@ module daskr_capi
 
    end interface
 
+   ! Values of `linear_solver` in `daskr_config` of the header
+   integer, parameter :: LINEAR_SOLVER_DENSE = 0
+   integer, parameter :: LINEAR_SOLVER_BANDED = 1
+   integer, parameter :: LINEAR_SOLVER_KRYLOV = 2
+
    integer, parameter :: MSG_LEN = DASKR_MESSAGE_LEN + 1
       !! Length of the message buffer, with the terminating null character.
+
+   type, extends(base_preconditioner) :: c_preconditioner
+   !! Preconditioner with the C functions `psetup` and `psolve` of the user.
+      type(c_funptr) :: c_setup = c_null_funptr
+      type(c_funptr) :: c_solve = c_null_funptr
+      type(c_ptr) :: data = c_null_ptr
+         !! Data of the user.
+   contains
+      procedure :: setup => c_preconditioner_setup
+      procedure :: solve => c_preconditioner_solve
+   end type c_preconditioner
 
    type :: capi_context
    !! What a handle of the C API points to. Allocated by `daskr_create`, released by
@@ -235,11 +249,6 @@ module daskr_capi
          !! Reason of illegal input of the last call, else 0.
       character(kind=c_char, len=MSG_LEN) :: message = c_null_char
          !! Text of the last call, null-terminated.
-      integer :: precond = DASKR_PRECOND_USER
-         !! Preconditioner in use (`DASKR_PRECOND_*`).
-      type(banded_preconditioner) :: banpre
-      type(ilu_preconditioner) :: ilupre
-         !! The built-in preconditioners; only the one in use is initialized.
       integer, allocatable :: jroot(:)
          !! Work array for the roots (`nroots` elements).
    end type capi_context
@@ -323,64 +332,34 @@ contains
       ierr = f(int(neq, c_int), t, y, ydot, cj, int(ldpd, c_int), pd, ctx%data)
    end subroutine ctx_jac
 
-   impure subroutine ctx_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
-   !! `psetup_t` that calls the `psetup` of the user, or the setup of the built-in
-   !! preconditioner.
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(neq)
-      real(dp), intent(in) :: ydot(neq)
-      real(dp), intent(in) :: savr(neq)
-      real(dp), intent(in) :: rwt(neq)
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: cj
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
+   impure subroutine c_preconditioner_setup(self, system, ierr)
+   !! Calls the `psetup` of the user.
+      class(c_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      integer, intent(out) :: ierr
 
-      type(capi_context), pointer :: ctx
       procedure(psetup_c), pointer :: f
 
-      call c_f_pointer(data, ctx)
-      select case (ctx%precond)
-      case (DASKR_PRECOND_BANDED)
-         call ctx%banpre%setup(ctx_res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)
-      case (DASKR_PRECOND_ILU)
-         call ctx%ilupre%setup(ctx_res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)
-      case default
-         call c_f_procpointer(ctx%cb%psetup, f)
-         ierr = f(int(neq, c_int), t, y, ydot, savr, rwt, h, cj, ctx%data)
-      end select
-   end subroutine ctx_psetup
+      call c_f_procpointer(self%c_setup, f)
+      ierr = f(int(system%neq, c_int), system%t, system%y, system%ydot, system%residual, &
+               system%weights, system%h, system%cj, self%data)
+   end subroutine c_preconditioner_setup
 
-   impure subroutine ctx_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
-   !! `psolve_t` that calls the `psolve` of the user, or the solve of the built-in
-   !! preconditioner.
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(neq)
-      real(dp), intent(in) :: ydot(neq)
-      real(dp), intent(in) :: savr(neq)
-      real(dp), intent(in) :: rwt(neq)
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: epslin
-      real(dp), intent(inout) :: b(neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
+   impure subroutine c_preconditioner_solve(self, system, b, ierr)
+   !! Calls the `psolve` of the user, if there is one.
+      class(c_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
 
-      type(capi_context), pointer :: ctx
       procedure(psolve_c), pointer :: f
 
-      call c_f_pointer(data, ctx)
-      select case (ctx%precond)
-      case (DASKR_PRECOND_BANDED)
-         call ctx%banpre%solve(b, ierr)
-      case (DASKR_PRECOND_ILU)
-         call ctx%ilupre%solve(b, rwt, ierr)
-      case default
-         call c_f_procpointer(ctx%cb%psolve, f)
-         ierr = f(int(neq, c_int), t, y, ydot, savr, rwt, cj, epslin, b, ctx%data)
-      end select
-   end subroutine ctx_psolve
+      ierr = 0
+      if (.not. c_associated(self%c_solve)) return
+      call c_f_procpointer(self%c_solve, f)
+      ierr = f(int(system%neq, c_int), system%t, system%y, system%ydot, system%residual, &
+               system%weights, system%cj, system%tolerance, b, self%data)
+   end subroutine c_preconditioner_solve
 
    impure subroutine ctx_roots(neq, t, y, ydot, nroots, rval, data)
    !! `roots_t` that calls the `roots` of the user.
@@ -404,7 +383,7 @@ contains
    ! State of the handle
    ! ---------------------------------------------------------------------------------
 
-   pure subroutine set_message(ctx, text)
+   impure subroutine set_message(ctx, text)
    !! Copies `text` (at most `DASKR_MESSAGE_LEN` characters) to the message buffer.
       type(capi_context), intent(inout) :: ctx
       character(len=*), intent(in) :: text
@@ -412,7 +391,7 @@ contains
       ctx%message = trim(text)//c_null_char
    end subroutine set_message
 
-   pure subroutine store(ctx, status, code)
+   impure subroutine store(ctx, status, code)
    !! Stores the status of a call of the Fortran API in the handle; `code` is its code.
       type(capi_context), intent(inout) :: ctx
       type(daskr_status), intent(in) :: status
@@ -423,7 +402,7 @@ contains
       code = int(status%code, c_int)
    end subroutine store
 
-   pure subroutine reject(ctx, reason, text, code)
+   impure subroutine reject(ctx, reason, text, code)
    !! Stores an illegal input of the C API (`reason` >= 50, with its `text`); `code` is
    !! `DASKR_ILLEGAL_INPUT`. A call that is rejected because the handle is busy also
    !! comes here: it stores only the code, the reason and the text, which the running call
@@ -438,7 +417,7 @@ contains
       code = int(DASKR_ILLEGAL_INPUT, c_int)
    end subroutine reject
 
-   pure subroutine null_pointer(ctx, name, code)
+   impure subroutine null_pointer(ctx, name, code)
    !! `reject` for the NULL pointer argument `name`.
       type(capi_context), intent(inout) :: ctx
       character(len=*), intent(in) :: name
@@ -469,7 +448,7 @@ contains
       ok = .true.
    end function enter
 
-   pure subroutine ready(ctx, code, ok)
+   impure subroutine ready(ctx, code, ok)
    !! `ok` is false, with the `code` to return, if the handle is not initialized.
       type(capi_context), intent(inout) :: ctx
       integer(c_int), intent(out) :: code
@@ -492,7 +471,7 @@ contains
       version = ABI_VERSION
    end function daskr_abi_version
 
-   pure function daskr_create() result(s) bind(C, name='daskr_create')
+   impure function daskr_create() result(s) bind(C, name='daskr_create')
    !! `daskr_create`: NULL if memory runs out.
       type(c_ptr) :: s
 
@@ -543,11 +522,12 @@ contains
       logical :: ok
       type(callbacks_c), pointer :: cbf
       type(config_c), pointer :: cfg
-      type(daskr_callbacks) :: fcb
+      type(banded_preconditioner) :: banded
+      type(ilu_preconditioner) :: ilu
+      class(base_linear_solver), allocatable :: linear_solver
       type(daskr_config) :: fc
       type(daskr_status) :: status
       integer :: ierr, n
-      logical :: oom
       character(len=40) :: name
 
       if (.not. enter(s, ctx, code)) return
@@ -604,50 +584,36 @@ contains
          call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
          return
       end if
-      fcb%res => ctx_res
-      if (c_associated(cbf%jac)) fcb%jac => ctx_jac
-      if (c_associated(cbf%roots)) fcb%roots => ctx_roots
-      if (cfg%preconditioner /= DASKR_PRECOND_USER) then
-         fcb%psetup => ctx_psetup
-         fcb%psolve => ctx_psolve
-      else
-         if (c_associated(cbf%psetup)) fcb%psetup => ctx_psetup
-         if (c_associated(cbf%psolve)) fcb%psolve => ctx_psolve
+      call to_linear_solver(cfg, cbf, data, linear_solver, ierr)
+      if (ierr /= 0) then
+         call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
+         return
       end if
-      fcb%data = c_loc(ctx)
 
       ctx%cb = cbf
       ctx%data = data
-      ctx%precond = DASKR_PRECOND_USER
-      status = ctx%solver%initialize(fcb, n, fc, nroots=int(nroots))
+      ! (`ctx_roots` is called only if `nroots > 0`; then `cbf%roots` is checked)
+      status = ctx%solver%initialize(ctx_res, n, fc, roots=ctx_roots, &
+                                     nroots=int(nroots), linear_solver=linear_solver, &
+                                     data=c_loc(ctx))
+      if (status%code == DASKR_ILLEGAL_INPUT .and. &
+          status%detail == illegal_fortran_preconditioner) then
+         select case (cfg%preconditioner)
+         case (DASKR_PRECOND_BANDED)
+            banded = banded_preconditioner(int(cfg%precond_ml), int(cfg%precond_mu))
+            name = banded_option_name(banded%check(n))
+         case default
+            ilu = ilu_preconditioner(to_ilu_options(cfg))
+            name = ilu_option_name(ilu%check(n))
+         end select
+         call reject(ctx, illegal_preconditioner, 'illegal '//trim(name), code)
+         return
+      end if
       if (status%code /= DASKR_SUCCESS) then
          call store(ctx, status, code)
          return
       end if
 
-      ! Built-in preconditioner, now that `neq` and the other options are legal
-      ierr = 0
-      name = ''
-      select case (cfg%preconditioner)
-      case (DASKR_PRECOND_BANDED)
-         call ctx%banpre%init(n, cfg%precond_ml, cfg%precond_mu, ierr)
-         name = banded_option_name(ierr)
-      case (DASKR_PRECOND_ILU)
-         call ctx%ilupre%init(n, to_ilu_options(cfg), ierr)
-         name = ilu_option_name(ierr)
-      end select
-      oom = (cfg%preconditioner == DASKR_PRECOND_BANDED .and. ierr == oom_banded) &
-            .or. (cfg%preconditioner == DASKR_PRECOND_ILU .and. ierr == oom_ilu)
-      if (oom) then
-         call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
-         return
-      end if
-      if (ierr /= 0) then
-         call reject(ctx, illegal_preconditioner, 'illegal '//trim(name), code)
-         return
-      end if
-
-      ctx%precond = cfg%preconditioner
       ctx%neq = n
       ctx%nroots = nroots
       ctx%ntol = cfg%ntol
@@ -662,7 +628,7 @@ contains
       call store(ctx, status, code)
    end function daskr_initialize
 
-   pure subroutine check_precond(ctx, cfg, cbf, code, ok)
+   impure subroutine check_precond(ctx, cfg, cbf, code, ok)
    !! Checks the choice of the preconditioner, and the callbacks that go with it.
       type(capi_context), intent(inout) :: ctx
       type(config_c), intent(in) :: cfg
@@ -672,13 +638,15 @@ contains
 
       ok = .false.
       code = 0
-      if (cfg%preconditioner < DASKR_PRECOND_USER .or. &
+      if (cfg%linear_solver < LINEAR_SOLVER_DENSE .or. &
+          cfg%linear_solver > LINEAR_SOLVER_KRYLOV .or. &
+          cfg%preconditioner < DASKR_PRECOND_USER .or. &
           cfg%preconditioner > DASKR_PRECOND_ILU) then
          call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_option), code)
          return
       end if
       if (cfg%preconditioner /= DASKR_PRECOND_USER) then
-         if (cfg%linear_solver /= DASKR_KRYLOV) then
+         if (cfg%linear_solver /= LINEAR_SOLVER_KRYLOV) then
             call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_option), code)
             return
          end if
@@ -718,9 +686,6 @@ contains
       fc%rtol = x
       call c_f_pointer(cfg%atol, x, [int(cfg%ntol)])
       fc%atol = x
-      fc%linear_solver = cfg%linear_solver
-      fc%ml = cfg%ml
-      fc%mu = cfg%mu
       fc%hmax = cfg%hmax
       fc%h0 = cfg%h0
       fc%max_order = cfg%max_order
@@ -744,11 +709,52 @@ contains
       fc%initial_line_search = cfg%initial_line_search /= 0
       fc%initial_newton_factor = cfg%initial_newton_factor
       fc%initial_step_tolerance = cfg%initial_step_tolerance
-      fc%krylov_max_dimension = cfg%krylov_max_dimension
-      fc%krylov_orthogonalization = cfg%krylov_orthogonalization
-      fc%krylov_max_restarts = cfg%krylov_max_restarts
-      fc%krylov_tolerance = cfg%krylov_tolerance
    end subroutine to_fortran_config
+
+   impure subroutine to_linear_solver(cfg, cbf, data, solver, ierr)
+   !! The linear solver of the Fortran API for `cfg` and the callbacks.
+      type(config_c), intent(in) :: cfg
+      type(callbacks_c), intent(in) :: cbf
+      type(c_ptr), intent(in) :: data
+      class(base_linear_solver), allocatable, intent(out) :: solver
+      integer, intent(out) :: ierr
+         !! `0` success; `1` out of memory.
+
+      type(banded_solver) :: banded
+      type(dense_solver) :: dense
+      type(krylov_solver), allocatable :: krylov
+
+      select case (cfg%linear_solver)
+      case (LINEAR_SOLVER_DENSE)
+         if (c_associated(cbf%jac)) dense%jac => ctx_jac
+         allocate (solver, source=dense, stat=ierr)
+      case (LINEAR_SOLVER_BANDED)
+         banded%ml = cfg%ml
+         banded%mu = cfg%mu
+         if (c_associated(cbf%jac)) banded%jac => ctx_jac
+         allocate (solver, source=banded, stat=ierr)
+      case default
+         allocate (krylov, stat=ierr)
+         if (ierr /= 0) return
+         krylov%max_dimension = cfg%krylov_max_dimension
+         krylov%orthogonalization = cfg%krylov_orthogonalization
+         krylov%max_restarts = cfg%krylov_max_restarts
+         krylov%tolerance = cfg%krylov_tolerance
+         select case (cfg%preconditioner)
+         case (DASKR_PRECOND_BANDED)
+            allocate (krylov%preconditioner, stat=ierr, source= &
+                      banded_preconditioner(int(cfg%precond_ml), int(cfg%precond_mu)))
+         case (DASKR_PRECOND_ILU)
+            allocate (krylov%preconditioner, stat=ierr, source= &
+                      ilu_preconditioner(to_ilu_options(cfg)))
+         case default
+            allocate (krylov%preconditioner, stat=ierr, source= &
+                      c_preconditioner(has_setup=c_associated(cbf%psetup), &
+                                       c_setup=cbf%psetup, c_solve=cbf%psolve, data=data))
+         end select
+         if (ierr == 0) call move_alloc(krylov, solver)
+      end select
+   end subroutine to_linear_solver
 
    pure function to_ilu_options(cfg) result(o)
    !! Options of the ILU preconditioner.
@@ -770,7 +776,7 @@ contains
    end function to_ilu_options
 
    pure function banded_option_name(ierr) result(name)
-   !! Option of the configuration for the `ierr` of `banded_preconditioner%init`.
+   !! Option of the configuration for the `ierr` of `banded_preconditioner%check`.
       integer, intent(in) :: ierr
       character(len=40) :: name
 
@@ -785,7 +791,7 @@ contains
    end function banded_option_name
 
    pure function ilu_option_name(ierr) result(name)
-   !! Option of the configuration for the `ierr` of `ilu_preconditioner%init`.
+   !! Option of the configuration for the `ierr` of `ilu_preconditioner%check`.
       integer, intent(in) :: ierr
       character(len=40) :: name
 
@@ -839,10 +845,6 @@ contains
       call c_f_pointer(y0, y, [ctx%neq])
       call c_f_pointer(ydot0, yd, [ctx%neq])
       call store(ctx, ctx%solver%start(t0, y, yd), code)
-      if (code == DASKR_SUCCESS) then
-         ctx%banpre%nre = 0
-         ctx%ilupre%nre = 0
-      end if
    end function daskr_start
 
    impure function daskr_correct_initial(s, tout, tstop, y, ydot) &
@@ -1065,14 +1067,7 @@ contains
       out%nli = st%nli
       out%nps = st%nps
       out%nrte = st%nrte
-      select case (ctx%precond)
-      case (DASKR_PRECOND_BANDED)
-         out%nre_precond = ctx%banpre%nre
-      case (DASKR_PRECOND_ILU)
-         out%nre_precond = ctx%ilupre%nre
-      case default
-         out%nre_precond = 0
-      end select
+      out%nre_precond = st%nre_precond
       out%h_last = st%h_last
       out%h_next = st%h_next
       out%tn = st%tn

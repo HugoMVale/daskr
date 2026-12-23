@@ -13,6 +13,8 @@ module daskr_stats
          !! Number of steps taken.
       integer :: nre = 0
          !! Number of `res` calls.
+      integer :: nre_precond = 0
+         !! Residual evaluations of the preconditioner (not in `nre`).
       integer :: nje = 0
          !! Number of evaluations of the Jacobian or of the preconditioner (setup).
       integer :: netf = 0

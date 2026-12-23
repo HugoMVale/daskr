@@ -15,7 +15,7 @@ contains
 
    impure subroutine ic_solve(x, y, ydot, neq, icopt, id, problem, stats, solver, h, &
                               tscale, wt, nic, idid, phi, savr, delta, e, yic, ypic, &
-                              pwk, mxnit, mxnj, mxnh, lsoff, uround, epli, epconi, &
+                              mxnit, mxnj, mxnh, lsoff, epli, epconi, &
                               stptol, icnflg, icnstr)
    !! This is a driver routine to compute consistent initial values for `y` and `ydot`.
    !! There are two different options. Denoting the differential variables in `y` by
@@ -53,7 +53,7 @@ contains
          !! The problem: residual, Jacobian or preconditioner routines.
       type(daskr_statistics), intent(inout) :: stats
          !! Counters.
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
       real(dp), intent(inout) :: h
          !! Scaling factor in the iteration matrix. It may be reduced to achieve
@@ -79,8 +79,6 @@ contains
          !! Work vector of length `neq`.
       real(dp), intent(inout) :: ypic(*)
          !! Work vector of length `neq`.
-      real(dp), intent(inout) :: pwk(*)
-         !! Work vector of length `neq`.
       integer, intent(in) :: mxnit
          !! Maximum number of Newton iterations per Jacobian (or preconditioner)
          !! evaluation.
@@ -90,8 +88,6 @@ contains
          !! Maximum number of values of the artificial step size parameter `h`.
       logical, intent(in) :: lsoff
          !! `.true.` turns off the line search.
-      real(dp), intent(in) :: uround
-         !! Unit roundoff.
       real(dp), intent(in) :: epli
          !! Convergence test constant for the iterative solution of linear systems.
       real(dp), intent(in) :: epconi
@@ -138,8 +134,8 @@ contains
       do
 
          call ic_iterate(x, y, ydot, neq, icopt, id, problem, stats, solver, h, tscale, &
-                         wt, jskip, savr, delta, e, yic, ypic, pwk, mxnit, mxnj, lsoff, &
-                         cj, uround, epli, epconi, ratemx, stptol, icnflg, icnstr, iernls)
+                         wt, jskip, savr, delta, e, yic, ypic, mxnit, mxnj, lsoff, &
+                         cj, epli, epconi, ratemx, stptol, icnflg, icnstr, iernls)
 
          if (iernls == 0) return
 
@@ -225,8 +221,8 @@ contains
    end subroutine ic_update
 
    impure subroutine ic_iterate(t, y, ydot, neq, icopt, idy, problem, stats, solver, h, &
-                                tscale, wt, jskip, savr, delta, r, y0, ydot0, pwk, &
-                                mxnit, mxnj, lsoff, cj, uround, epli, epscon, ratemax, &
+                                tscale, wt, jskip, savr, delta, r, y0, ydot0, &
+                                mxnit, mxnj, lsoff, cj, epli, epscon, ratemax, &
                                 stptol, icnflg, icnstr, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
@@ -243,7 +239,7 @@ contains
    !!   is `0`, and reuses the residual that [[ic_newton]] saved in `savr`;
    !! - the tolerance `epli*epscon` of the linear solver is used by a Krylov method only.
    !!
-   !! The work arrays `savr` and `pwk` are used by a Krylov method only.
+   !! The work array `savr` is used by a Krylov method only.
    !!
    !! In DASKR: `DDASIN`.
 
@@ -264,7 +260,7 @@ contains
          !! The problem: residual, Jacobian or preconditioner routines.
       type(daskr_statistics), intent(inout) :: stats
          !! Counters.
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
       real(dp), intent(in) :: h
          !! Scaling factor for this initial condition calculation.
@@ -287,8 +283,6 @@ contains
          !! Real work array.
       real(dp), intent(out) :: ydot0(neq)
          !! Real work array.
-      real(dp), intent(inout) :: pwk(neq)
-         !! Real work array (Krylov) of the preconditioner.
       integer, intent(in) :: mxnit
          !! Maximum number of Newton iterations per Jacobian (or preconditioner)
          !! evaluation.
@@ -298,8 +292,6 @@ contains
          !! `.true.` turns off the line search.
       real(dp), intent(in) :: cj
          !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: uround
-         !! Unit roundoff.
       real(dp), intent(in) :: epli
          !! Convergence test constant for the iterative solution of linear systems
          !! (Krylov). Not the same as `epslin`.
@@ -356,8 +348,7 @@ contains
             ! JSKIP = 1, the first time) does not call it. `setup` counts `nje`.
             if (solver%has_setup .and. jskip == 0) then
                nj = nj + 1
-               call solver%setup(problem, stats, t, y, ydot, delta, wt, r, cj, h, &
-                                 uround, ires, ierj)
+               call solver%setup(problem, stats, t, y, ydot, delta, wt, cj, h, ires, ierj)
 
                if ((ires < 0) .or. (ierj /= 0)) then
                   failed = .true.
@@ -369,7 +360,7 @@ contains
 
             ! Call the nonlinear Newton solver.
             call ic_newton(t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, &
-                           savr, delta, r, y0, ydot0, pwk, lsoff, cj, tscale, epslin, &
+                           savr, delta, r, y0, ydot0, lsoff, cj, tscale, epslin, &
                            epscon, ratemax, mxnit, stptol, icnflg, icnstr, iernew)
 
             if ((iernew == 1) .and. (nj < mxnj) .and. solver%has_setup) then
@@ -412,7 +403,7 @@ contains
    end subroutine ic_iterate
 
    impure subroutine ic_newton(t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, &
-                               savr, delta, r, yic, ydotic, pwk, lsoff, cj, tscale, &
+                               savr, delta, r, yic, ydotic, lsoff, cj, tscale, &
                                epslin, epscon, ratemax, maxit, stptol, icnflg, icnstr, &
                                iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
@@ -453,7 +444,7 @@ contains
          !! The problem: residual and preconditioner routines.
       type(daskr_statistics), intent(inout) :: stats
          !! Counters.
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
       real(dp), intent(inout) :: wt(neq)
          !! Scaling factors.
@@ -467,8 +458,6 @@ contains
          !! Work array.
       real(dp), intent(out) :: ydotic(neq)
          !! Work array.
-      real(dp), intent(inout) :: pwk(neq)
-         !! Work array (Krylov) of the preconditioner.
       logical, intent(in) :: lsoff
          !! `.true.` turns off the line search.
       real(dp), intent(in) :: cj
@@ -514,7 +503,7 @@ contains
          ! Save residual in SAVR. Compute norm of (P-inverse)*(residual).
          savr = delta
          call ic_residual_norm(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, &
-                               problem, ires, 1, ierr, fnorm, epslin, pwk)
+                               problem, ires, 1, ierr, fnorm, epslin)
          stats%nps = stats%nps + 1
          if (ierr /= 0) then
             iernew = 3
@@ -559,7 +548,7 @@ contains
          oldfnorm = fnorm
          call ic_line_search(neq, y, t, ydot, savr, cj, tscale, delta, deltanorm, wt, &
                              solver, lsoff, stptol, iret, problem, stats, ires, fnorm, &
-                             icopt, idy, r, epslin, yic, ydotic, pwk, icnflg, icnstr, rlx)
+                             icopt, idy, r, epslin, yic, ydotic, icnflg, icnstr, rlx)
          rate = fnorm/oldfnorm
 
          ! Check for error condition from linesearch.
@@ -619,7 +608,7 @@ contains
 
    impure subroutine ic_line_search(neq, y, t, ydot, savr, cj, tscale, p, pnorm, wt, &
                                     solver, lsoff, stptol, iret, problem, stats, ires, &
-                                    fnorm, icopt, idy, r, epslin, ynew, ydotnew, pwk, &
+                                    fnorm, icopt, idy, r, epslin, ynew, ydotnew, &
                                     icnflg, icnstr, rlx)
    !! This routine uses a linesearch algorithm to calculate a new \( (y,\dot{y}) \) pair,
    !! denoted \( (y_{new},\dot{y}_{new}) \), such that:
@@ -660,7 +649,7 @@ contains
          !! Weighted root mean square norm of `p`.
       real(dp), intent(inout) :: wt(neq)
          !! Scaling factors.
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
       logical, intent(in) :: lsoff
          !! Flag showing whether the linesearch algorithm is turned off.
@@ -693,8 +682,6 @@ contains
          !! Work array.
       real(dp), intent(out) :: ydotnew(neq)
          !! Work array.
-      real(dp), intent(inout) :: pwk(neq)
-         !! Work array (Krylov) of the preconditioner.
       integer, intent(in) :: icnflg
          !! Constraint flag.
       integer, intent(in) :: icnstr(neq)
@@ -741,7 +728,7 @@ contains
       do
          call ic_update(neq, y, ydot, cj, rl, p, icopt, idy, ynew, ydotnew)
          call ic_residual_norm(neq, ynew, t, ydotnew, savr, r, cj, tscale, wt, solver, &
-                               problem, ires, 0, ierr, fnormp, epslin, pwk)
+                               problem, ires, 0, ierr, fnormp, epslin)
          stats%nre = stats%nre + 1
          ! Krylov: the preconditioner solve was done if the residual succeeded.
          if (solver%iterative .and. ires >= 0) stats%nps = stats%nps + 1
@@ -777,7 +764,7 @@ contains
    end subroutine ic_line_search
 
    impure subroutine ic_residual_norm(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, &
-                                      problem, ires, irin, ierr, rnorm, epslin, wk)
+                                      problem, ires, irin, ierr, rnorm, epslin)
    !! This routine calculates the scaled preconditioned norm of the residual
    !! \(G(t,y,\dot{y})\), for the line search of the initial condition calculation. It is
    !! the one routine for the direct and the Krylov linear solvers (formerly `dfnrmd` and
@@ -808,7 +795,7 @@ contains
          !! norm is multiplied by `tscale*abs(cj)`.
       real(dp), intent(inout) :: wt(neq)
          !! Scaling factors.
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual and preconditioner routines.
@@ -823,8 +810,6 @@ contains
          !! Weighted root mean square norm of the preconditioned residual.
       real(dp), intent(in) :: epslin
          !! Tolerance of the Krylov preconditioner solve.
-      real(dp), intent(inout) :: wk(neq)
-         !! Work array (Krylov).
 
       ierr = 0
 
@@ -845,8 +830,8 @@ contains
       end if
 
       ! Apply inverse of the Jacobian (direct) or of the left preconditioner (Krylov) to
-      ! vector R. The calls to `psolve` are counted by the callers.
-      call solver%precondition(problem, t, y, ydot, savr, wk, cj, wt, r, epslin, ierr)
+      ! vector R. The calls of the preconditioner are counted by the callers.
+      call solver%precondition(problem, t, y, ydot, savr, cj, wt, r, epslin, ierr)
       if (ierr /= 0) return
 
       ! Calculate norm of R.

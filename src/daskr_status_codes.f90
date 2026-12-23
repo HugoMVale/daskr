@@ -88,19 +88,19 @@ module daskr_status_codes
    integer, parameter, public :: illegal_tstop_behind_t = 15
       !! `tstop` is behind `t`
    integer, parameter, public :: illegal_ml = 17
-      !! `ml` is negative or not smaller than `neq` (`DASKR_BANDED`)
+      !! `ml` is negative or not smaller than `neq` (banded matrix)
    integer, parameter, public :: illegal_mu = 18
-      !! `mu` is negative or not smaller than `neq` (`DASKR_BANDED`)
+      !! `mu` is negative or not smaller than `neq` (banded matrix)
    integer, parameter, public :: illegal_tout_equal_t = 19
       !! `tout = t` at the start of the integration
    integer, parameter, public :: illegal_maxl = 20
-      !! `krylov_max_dimension` is not in `1:neq`
+      !! the maximum dimension of the Krylov subspace is not in `1:neq`
    integer, parameter, public :: illegal_kmp = 21
-      !! `krylov_orthogonalization` is not in `1:krylov_max_dimension`
+      !! the number of vectors of the orthogonalization is not in `1:max_dimension`
    integer, parameter, public :: illegal_nrmax = 22
-      !! `krylov_max_restarts` is negative
+      !! the maximum number of restarts of the Krylov method is negative
    integer, parameter, public :: illegal_epli = 23
-      !! `krylov_tolerance` is not in the open interval `(0, 1)`
+      !! the tolerance of an iterative linear solver is not in the open interval `(0, 1)`
    integer, parameter, public :: illegal_id = 24
       !! `algebraic` is needed (`DASKR_IC_ALGEBRAIC` or `exclude_algebraic`), but not
       !! given
@@ -121,13 +121,17 @@ module daskr_status_codes
    integer, parameter, public :: illegal_not_started = 41
       !! no integration was started (`start`)
    integer, parameter, public :: illegal_callback = 42
-      !! a required callback is not associated
+      !! a required procedure is not given
    integer, parameter, public :: illegal_size = 43
       !! an array argument or component has a wrong size
    integer, parameter, public :: illegal_option = 44
       !! a component of the configuration has an illegal value
    integer, parameter, public :: illegal_ic_after_step = 45
       !! the initial conditions can only be corrected before the first step
+   integer, parameter, public :: illegal_linear_solver = 46
+      !! the linear solver has an illegal option, or does not fit the problem
+   integer, parameter, public :: illegal_preconditioner = 47
+      !! the preconditioner has an illegal option, or does not fit the problem
 
    ! Codes of the Fortran API
    integer, parameter, public :: DASKR_SUCCESS = 0
@@ -169,7 +173,7 @@ module daskr_status_codes
       idid_initial_conditions_failed
       !! the calculation of the initial conditions failed
    integer, parameter, public :: DASKR_PSOLVE_FAILED = idid_psol_failed
-      !! `psolve` returned `ierr < 0`
+      !! the preconditioner (`psolve`) returned `ierr < 0`
    integer, parameter, public :: DASKR_KRYLOV_FAILED = idid_krylov_failed
       !! the Krylov iteration did not converge
    integer, parameter, public :: DASKR_ILLEGAL_INPUT = idid_illegal_input
@@ -298,7 +302,7 @@ contains
       case (illegal_maxl)
          text = 'the maximum dimension of the Krylov subspace is not in 1:neq'
       case (illegal_kmp)
-         text = 'the number of orthogonalized vectors is not in 1:krylov_max_dimension'
+         text = 'the number of orthogonalized vectors is not in 1:max_dimension'
       case (illegal_nrmax)
          text = 'the maximum number of Krylov restarts is negative'
       case (illegal_epli)
@@ -327,6 +331,10 @@ contains
          text = 'an option of the configuration is illegal'
       case (illegal_ic_after_step)
          text = 'the initial conditions can only be corrected before the first step'
+      case (illegal_linear_solver)
+         text = 'the linear solver has an illegal option, or does not fit the problem'
+      case (illegal_preconditioner)
+         text = 'the preconditioner has an illegal option, or does not fit the problem'
       case default
          text = 'unknown reason'
       end select

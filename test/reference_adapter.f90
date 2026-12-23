@@ -4,7 +4,8 @@ module reference_adapter
 !! The reference cases (`reference_cases`) call the solver and the preconditioners with
 !! the calling sequences of the original DASKR, because the generator of the data links
 !! the original code. This module offers procedures with those calling sequences,
-!! written only with `daskr_solver`, `daskr_config` and the preconditioner types:
+!! written only with `daskr_solver`, `daskr_config`, and the types of the linear solvers and
+!! preconditioners:
 !!
 !! * `adapter_solver` (calling sequence of `ddaskr`) translates `info`, `iwork`, `rwork`,
 !!   `rtol` and `atol` to a `daskr_config` at each first call (`info(1) = 0`: `initialize`
@@ -33,19 +34,20 @@ module reference_adapter
 !!
 !! Known difference of semantics: in the legacy calling sequence a preconditioner setup
 !! reports a failure of `res` with `ires = -1`, which the solver counts as a failure of
-!! `res` (`idid = -10`); `psetup` of the new API has only `ierr`, and a positive value is
+!! `res` (`idid = -10`); `setup` of a preconditioner has only `ierr`, and a positive value is
 !! a failure of the preconditioner (`idid = -5`). The adapter passes `ires = -1` as
 !! `ierr = 1`.
 
-   use iso_c_binding, only: c_null_ptr, c_ptr
+   use iso_c_binding, only: c_ptr
    use iso_fortran_env, only: real64
    use reference_cases, only: leg_res_t, leg_jac_t, leg_pjac_t, leg_psol_t, leg_rt_t, &
                               leg_rblock_t
-   use daskr, only: daskr_solver, daskr_config, daskr_callbacks, daskr_status, &
-                    daskr_statistics, DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV, &
+   use daskr, only: daskr_solver, daskr_config, daskr_status, daskr_statistics, &
                     DASKR_ILLEGAL_INPUT, DASKR_INITIAL_CONDITIONS, &
+                    base_linear_solver, base_preconditioner, newton_system, &
+                    dense_solver, banded_solver, krylov_solver, &
                     banded_preconditioner, ilu_options, ilu_preconditioner, &
-                    rbd_preconditioner, rbg_preconditioner, rblock_t
+                    rbd_preconditioner, rbg_preconditioner
    implicit none
    integer, parameter :: dp = real64
    private
@@ -74,15 +76,22 @@ module reference_adapter
    real(dp) :: dummy_rwp(1) = 0
    integer :: dummy_iwp(1) = 0
 
+   type, extends(base_preconditioner) :: case_preconditioner
+   !! The preconditioner of the case: calls its legacy procedures.
+   contains
+      procedure :: setup => case_preconditioner_setup
+      procedure :: solve => case_preconditioner_solve
+   end type case_preconditioner
+
    ! The preconditioners
+   procedure(leg_rblock_t), pointer :: rblock_p => null()   ! during a setup
+   type(newton_system) :: system_now      ! during a call of the above
    type(banded_preconditioner) :: bpre
    logical :: bpre_ready = .false.
    type(ilu_preconditioner) :: ipre
    type(rbd_preconditioner) :: dpre
    type(rbg_preconditioner) :: gpre
    integer :: nrb = 0                     ! size of the web problem: ns*mx*my
-   procedure(leg_res_t), pointer :: res_pre => null()   ! `res` of a setup in progress
-   integer :: ires_pre = 0                ! `ires` that `res_pre` returned
 
 contains
 
@@ -238,7 +247,11 @@ contains
       type(daskr_status), intent(out) :: status
 
       type(daskr_config) :: config
-      type(daskr_callbacks) :: cb
+      type(krylov_solver) :: krylov
+      type(case_preconditioner) :: pre
+      class(base_linear_solver), allocatable :: linear_solver
+      type(banded_solver) :: banded
+      type(dense_solver) :: dense
       integer :: lid
 
       ready = .false.
@@ -254,11 +267,23 @@ contains
 
       ! Linear solver
       if (info(12) == 1) then
-         config%linear_solver = DASKR_KRYLOV
+         pre%has_setup = info(15) == 1
+         krylov = krylov_solver(pre)
+         if (info(13) == 1) then
+            krylov%max_dimension = iwork(24)
+            krylov%orthogonalization = iwork(25)
+            krylov%max_restarts = iwork(26)
+            krylov%tolerance = rwork(10)
+         end if
+         allocate (linear_solver, source=krylov)
       else if (info(6) == 1) then
-         config%linear_solver = DASKR_BANDED
-         config%ml = iwork(1)
-         config%mu = iwork(2)
+         banded%ml = iwork(1)
+         banded%mu = iwork(2)
+         if (info(5) == 1) banded%jac => adapter_jac
+         allocate (linear_solver, source=banded)
+      else
+         if (info(5) == 1) dense%jac => adapter_jac
+         allocate (linear_solver, source=dense)
       end if
 
       if (info(7) == 1) config%hmax = rwork(2)
@@ -289,25 +314,8 @@ contains
          config%initial_newton_factor = rwork(15)
       end if
 
-      ! Krylov
-      if (info(12) == 1 .and. info(13) == 1) then
-         config%krylov_max_dimension = iwork(24)
-         config%krylov_orthogonalization = iwork(25)
-         config%krylov_max_restarts = iwork(26)
-         config%krylov_tolerance = rwork(10)
-      end if
-
-      ! Callbacks
-      cb%res => adapter_res
-      cb%roots => adapter_roots
-      if (info(12) == 1) then
-         if (info(15) == 1) cb%psetup => adapter_psetup
-         cb%psolve => adapter_psolve
-      else if (info(5) == 1) then
-         cb%jac => adapter_jac
-      end if
-
-      status = solver%initialize(cb, neq, config, nroots=nrt)
+      status = solver%initialize(adapter_res, neq, config, roots=adapter_roots, &
+                                 nroots=nrt, linear_solver=linear_solver)
       if (status%code /= 0) return
       status = solver%start(t, y, ydot)
       if (status%code /= 0) return
@@ -441,39 +449,42 @@ contains
       call jac_p(t, y, ydot, pd, cj, rpar_m, ipar_m)
    end subroutine adapter_jac
 
-   impure subroutine adapter_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), h, cj
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
+   impure subroutine case_preconditioner_setup(self, system, ierr)
+      class(case_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      integer, intent(out) :: ierr
 
       integer :: ires, ier
-      real(dp) :: yl(neq), ydl(neq), sl(neq)
+      real(dp) :: yl(system%neq), ydl(system%neq), sl(system%neq)
 
+      ierr = 0
       ires = 0
       ier = 0
-      yl = y
-      ydl = ydot
-      sl = savr
-      call pjac_p(res_p, ires, neq, t, yl, ydl, rwt, sl, wk_m, h, cj, dummy_rwp, &
-                 dummy_iwp, ier, rpar_m, ipar_m)
+      yl = system%y
+      ydl = system%ydot
+      sl = system%residual
+      system_now = system
+      call pjac_p(res_p, ires, system%neq, system%t, yl, ydl, system%weights, sl, wk_m, &
+                  system%h, system%cj, dummy_rwp, dummy_iwp, ier, rpar_m, ipar_m)
       if (ires < 0) then
          ierr = ires_to_ierr(ires)
       else if (ier /= 0) then
          ierr = abs(ier)
       end if
-   end subroutine adapter_psetup
+   end subroutine case_preconditioner_setup
 
-   impure subroutine adapter_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), cj, epslin
-      real(dp), intent(inout) :: b(neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
+   impure subroutine case_preconditioner_solve(self, system, b, ierr)
+      class(case_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
 
-      call psol_p(neq, t, y, ydot, savr, wk_m, cj, rwt, dummy_rwp, dummy_iwp, b, &
-                  epslin, ierr, rpar_m, ipar_m)
-   end subroutine adapter_psolve
+      ierr = 0
+      system_now = system
+      call psol_p(system%neq, system%t, system%y, system%ydot, system%residual, wk_m, &
+                  system%cj, system%weights, dummy_rwp, dummy_iwp, b, system%tolerance, &
+                  ierr, rpar_m, ipar_m)
+   end subroutine case_preconditioner_solve
 
    impure subroutine adapter_roots(neq, t, y, ydot, nroots, rval, data)
       integer, intent(in) :: neq, nroots
@@ -498,36 +509,15 @@ contains
       end if
    end function ires_to_ierr
 
-   impure subroutine res_for_setup(neq, t, y, ydot, cj, delta, ierr, data)
-   !! `res` for the setup of a preconditioner: remembers the `ires` of the case.
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
-      real(dp), intent(out) :: delta(neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-
-      ires_pre = 0
-      call res_pre(t, y, ydot, cj, delta, ires_pre, rpar_m, ipar_m)
-      ierr = ires_to_ierr(ires_pre)
-   end subroutine res_for_setup
-
    pure subroutine setup_result(ierr, ires, ierr_pjac)
    !! The `ires` and `ierr_pjac` of the legacy calling sequence, from the `ierr` of
-   !! `setup`: a failure of `res` is `ires`; a negative `ierr` that does not come from
-   !! `res` (storage of the ILU factors) stops the integration; else it is `ierr_pjac`.
+   !! `setup`: a negative value stops the integration.
       integer, intent(in) :: ierr
       integer, intent(out) :: ires, ierr_pjac
 
       ires = 0
-      ierr_pjac = 0
-      if (ires_pre < 0) then
-         ires = ires_pre
-      else if (ierr < 0) then
-         ires = -2
-         ierr_pjac = ierr
-      else
-         ierr_pjac = ierr
-      end if
+      if (ierr < 0) ires = -2
+      ierr_pjac = ierr
    end subroutine setup_result
 
    !--------------------------------------------------------------------------------------
@@ -546,23 +536,22 @@ contains
       integer :: ierr, ierr_init
 
       if (.not. bpre_ready) then
-         call bpre%init(neq, ipar(1), ipar(2), ierr_init)
+         bpre = banded_preconditioner(ipar(1), ipar(2))
+         call bpre%initialize(neq, ierr_init)
          bpre_ready = (ierr_init == 0)
       end if
-      res_pre => res
-      ires_pre = 0
-      call bpre%setup(res_for_setup, c_null_ptr, neq, t, y, ydot, savr, rewt, h, cj, ierr)
+      call bpre%setup(system_now, ierr)
       call setup_result(ierr, ires, ierr_pjac)
    end subroutine adapter_banja
 
-   pure subroutine adapter_banps(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, &
+   impure subroutine adapter_banps(neq, t, y, ydot, savr, wk, cj, wght, rwp, iwp, b, &
                                  epslin, ierr, rpar, ipar)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), cj, wght(neq), epslin
       real(dp), intent(inout) :: wk(neq), rwp(*), b(neq), rpar(*)
       integer, intent(inout) :: iwp(*), ierr, ipar(*)
 
-      call bpre%solve(b, ierr)
+      call bpre%solve(system_now, b, ierr)
    end subroutine adapter_banps
 
    impure subroutine adapter_spsetup(neq, lrwp, liwp, rpar, ipar, ierr, lrwp_min, &
@@ -588,7 +577,9 @@ contains
       o%scale_columns = (ipar(11) == 1)
       o%tolilut = rpar(1)
       o%permtol = rpar(2)
-      call ipre%init(neq, o, ierr)
+      ipre = ilu_preconditioner(o)
+      ierr = ipre%check(neq)
+      if (ierr == 0) call ipre%initialize(neq, ierr)
       lrwp_min = 0
       liwp_min = 0
    end subroutine adapter_spsetup
@@ -604,9 +595,7 @@ contains
 
       integer :: ierr
 
-      res_pre => res
-      ires_pre = 0
-      call ipre%setup(res_for_setup, c_null_ptr, neq, t, y, ydot, savr, rewt, h, cj, ierr)
+      call ipre%setup(system_now, ierr)
       call setup_result(ierr, ires, ierr_pjac)
    end subroutine adapter_jacilu
 
@@ -617,7 +606,7 @@ contains
       real(dp), intent(inout) :: wk(neq), rwp(*), b(neq), rpar(*)
       integer, intent(inout) :: iwp(*), ierr, ipar(*)
 
-      call ipre%solve(b, wght, ierr)
+      call ipre%solve(system_now, b, ierr)
    end subroutine adapter_psolilu
 
    impure subroutine adapter_rbdset(mx, my, ns, nsd, lid, iwork)
@@ -626,8 +615,9 @@ contains
 
       integer :: ierr
 
-      call dpre%init(mx, my, ns, nsd, ierr)
       nrb = ns*mx*my
+      dpre = rbd_preconditioner(mx, my, ns, nsd, adapter_rblock)
+      call dpre%initialize(nrb, ierr)
       iwork(27) = ns*ns*mx*my
       iwork(28) = ns*mx*my
       call set_id(mx*my, ns, nsd, lid, iwork)
@@ -639,12 +629,24 @@ contains
 
       integer :: ierr
 
-      call gpre%init(mx, my, ns, nsd, nxg, nyg, ierr)
       nrb = ns*mx*my
+      gpre = rbg_preconditioner(mx, my, ns, nsd, nxg, nyg, adapter_rblock)
+      call gpre%initialize(nrb, ierr)
       iwork(27) = ns*ns*nxg*nyg
       iwork(28) = ns*nxg*nyg
       call set_id(mx*my, ns, nsd, lid, iwork)
    end subroutine adapter_rbgset
+
+   impure subroutine adapter_rblock(t, jx, jy, uxy, rxy, data)
+   !! Calls the `rblock` that the setup of the case received.
+      real(dp), intent(in) :: t
+      integer, intent(in) :: jx, jy
+      real(dp), intent(in) :: uxy(*)
+      real(dp), intent(out) :: rxy(*)
+      type(c_ptr), value :: data
+
+      call rblock_p(t, jx, jy, uxy, rxy)
+   end subroutine adapter_rblock
 
    pure subroutine set_id(npoints, ns, nsd, lid, iwork)
    !! `iwork(lid + 1:)`: `1` for the first `nsd` of the `ns` components of each point of
@@ -664,38 +666,40 @@ contains
 
    impure subroutine adapter_rbdja(t, u, r0, rblock, wk, rewt, cj, bd, ipbd, ierr)
       real(dp), intent(in) :: t, u(*), r0(*), rewt(*), cj
-      procedure(rblock_t) :: rblock
+      procedure(leg_rblock_t) :: rblock
       real(dp), intent(inout) :: wk(*), bd(*)
       integer, intent(inout) :: ipbd(*), ierr
 
-      call dpre%setup(rblock, t, u(1:nrb), r0(1:nrb), rewt(1:nrb), cj, ierr)
+      rblock_p => rblock
+      call dpre%factorize(system_now, r0(1:nrb), ierr)
    end subroutine adapter_rbdja
 
-   pure subroutine adapter_rbdps(b, bd, ipbd)
+   impure subroutine adapter_rbdps(b, bd, ipbd)
       real(dp), intent(inout) :: b(*), bd(*)
       integer, intent(inout) :: ipbd(*)
 
       integer :: ierr
 
-      call dpre%solve(b(1:nrb), ierr)
+      call dpre%solve(system_now, b(1:nrb), ierr)
    end subroutine adapter_rbdps
 
    impure subroutine adapter_rbgja(t, u, r0, rblock, wk, rewt, cj, bd, ipbd, ierr)
       real(dp), intent(in) :: t, u(*), r0(*), rewt(*), cj
-      procedure(rblock_t) :: rblock
+      procedure(leg_rblock_t) :: rblock
       real(dp), intent(inout) :: wk(*), bd(*)
       integer, intent(inout) :: ipbd(*), ierr
 
-      call gpre%setup(rblock, t, u(1:nrb), r0(1:nrb), rewt(1:nrb), cj, ierr)
+      rblock_p => rblock
+      call gpre%factorize(system_now, r0(1:nrb), ierr)
    end subroutine adapter_rbgja
 
-   pure subroutine adapter_rbgps(b, bd, ipbd)
+   impure subroutine adapter_rbgps(b, bd, ipbd)
       real(dp), intent(inout) :: b(*), bd(*)
       integer, intent(inout) :: ipbd(*)
 
       integer :: ierr
 
-      call gpre%solve(b(1:nrb), ierr)
+      call gpre%solve(system_now, b(1:nrb), ierr)
    end subroutine adapter_rbgps
 
 end module reference_adapter

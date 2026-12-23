@@ -2,27 +2,34 @@ module api_problems
 !! Four small problems for [[test_api]] (`core_*`): 1 Robertson (index-1 DAE, 3
 !! equations), 2 Van der Pol (2 equations, stiff), 3 heat-like chain (10 equations,
 !! tridiagonal), 4 index-1 DAE (2 equations), 5 a DAE without consistent initial values
-!! (2 equations). `id`, `ml`, `mu` are in [[ctx_t]], which
-!! also keeps the diagonal of the preconditioner.
+!! (2 equations). `id`, `ml`, `mu` are in [[ctx_t]].
 
    use iso_c_binding, only: c_f_pointer, c_ptr
    use iso_fortran_env, only: real64
+   use daskr, only: base_preconditioner, newton_system
    use test_utils, only: neq_of, core_res, core_jac, core_roots
    implicit none
    integer, parameter :: dp = real64
    private
 
    public :: ctx_t, neq_of, core_res, core_jac, core_roots
-   public :: new_res, new_jac, new_psetup, new_psolve, new_roots
+   public :: new_res, new_jac, new_roots, diagonal
 
    type :: ctx_t
       integer :: id = 1
       integer :: ml = 0
       integer :: mu = 0
-      real(dp), allocatable :: diag(:)
       integer :: psetup_ierr = 0
-         !! `ierr` that `new_psetup` returns, if not `0`.
+         !! `ierr` that `setup` of `diagonal` returns, if not `0`.
    end type ctx_t
+
+   type, extends(base_preconditioner) :: diagonal
+   !! The diagonal of the matrix as preconditioner.
+      real(dp), allocatable :: diag(:)
+   contains
+      procedure :: setup => diagonal_setup
+      procedure :: solve => diagonal_solve
+   end type diagonal
 
 contains
 
@@ -80,36 +87,31 @@ contains
       call store_band(neq, c%ml, c%mu, a, pd)
    end subroutine new_jac
 
-   impure subroutine new_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), h, cj
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
+   impure subroutine diagonal_setup(self, system, ierr)
+      class(diagonal), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      integer, intent(out) :: ierr
       type(ctx_t), pointer :: c
-      real(dp) :: a(neq, neq)
+      real(dp) :: a(system%neq, system%neq)
       integer :: i
-      call c_f_pointer(data, c)
-      if (c%psetup_ierr /= 0) then
-         ierr = c%psetup_ierr
-         return
-      end if
-      call core_jac(c%id, y, cj, a)
-      if (.not. allocated(c%diag)) allocate (c%diag(neq))
-      do i = 1, neq
-         c%diag(i) = 1.0_dp/a(i, i)
+      call c_f_pointer(system%data, c)
+      ierr = c%psetup_ierr
+      if (ierr /= 0) return
+      call core_jac(c%id, system%y, system%cj, a)
+      if (.not. allocated(self%diag)) allocate (self%diag(system%neq))
+      do i = 1, system%neq
+         self%diag(i) = 1.0_dp/a(i, i)
       end do
-   end subroutine new_psetup
+   end subroutine diagonal_setup
 
-   impure subroutine new_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), cj, epslin
-      real(dp), intent(inout) :: b(neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-      type(ctx_t), pointer :: c
-      call c_f_pointer(data, c)
-      b = b*c%diag
-   end subroutine new_psolve
+   impure subroutine diagonal_solve(self, system, b, ierr)
+      class(diagonal), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
+      b = b*self%diag
+      ierr = 0
+   end subroutine diagonal_solve
 
    impure subroutine new_roots(neq, t, y, ydot, nroots, rval, data)
       integer, intent(in) :: neq, nroots
@@ -148,8 +150,9 @@ module api_pair
 
    use iso_c_binding, only: c_loc
    use iso_fortran_env, only: int64, real64
-   use daskr, only: daskr_solver, daskr_config, daskr_callbacks, daskr_status, &
-      daskr_statistics, DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV, DASKR_ILLEGAL_INPUT, &
+   use api_options, only: BANDED, DENSE, init, KRYLOV, options_t, procedures_t
+   use daskr, only: daskr_solver, daskr_status, &
+      daskr_statistics, DASKR_ILLEGAL_INPUT, &
       DASKR_SUCCESS
    use api_problems
    use test_utils, only: nfail, fail
@@ -164,7 +167,7 @@ module api_pair
 
    type :: case_t
       integer :: id = 1
-      integer :: linear = DASKR_DENSE
+      integer :: linear = DENSE
       integer :: ml = 0, mu = 0, nrt = 0
       logical :: use_jac = .false., use_psetup = .false.
       real(dp), allocatable :: rtol(:), atol(:)
@@ -220,8 +223,8 @@ contains
       character(len=*), intent(in) :: name
       type(daskr_status), intent(out) :: status
 
-      type(daskr_config) :: cfg
-      type(daskr_callbacks) :: cb
+      type(options_t) :: cfg
+      type(procedures_t) :: cb
       integer :: n, i
       real(dp) :: delta(10)
       associate (c => p%c)
@@ -248,7 +251,7 @@ contains
          p%ctx%id = c%id
          p%ctx%ml = -1
          p%ctx%mu = -1
-         if (c%linear == DASKR_BANDED) then
+         if (c%linear == BANDED) then
             p%ctx%ml = c%ml
             p%ctx%mu = c%mu
          end if
@@ -272,19 +275,16 @@ contains
          cfg%initial_line_search = c%line_search
          cfg%initial_newton_factor = c%epin
          cfg%initial_step_tolerance = c%stptol
-         cfg%krylov_max_dimension = c%maxl
-         cfg%krylov_orthogonalization = c%kmp
-         cfg%krylov_max_restarts = c%nrmax
-         cfg%krylov_tolerance = c%epli
+         cfg%max_dimension = c%maxl
+         cfg%orthogonalization = c%kmp
+         cfg%max_restarts = c%nrmax
+         cfg%tolerance = c%epli
          cb%res => new_res
          if (c%use_jac) cb%jac => new_jac
-         if (c%use_psetup) then
-            cb%psetup => new_psetup
-            cb%psolve => new_psolve
-         end if
+         if (c%use_psetup) allocate (diagonal :: cb%preconditioner)
          if (c%nrt > 0) cb%roots => new_roots
          cb%data = c_loc(p%ctx)
-         status = p%s%initialize(cb, n, cfg, nroots=c%nrt)
+         status = init(p%s, cb, n, cfg, nroots=c%nrt)
          if (status%code /= 0) return
          if (.not. status%ok()) call fail(name//': initialize is not ok()')
          status = p%s%start(c%t0, c%y0, c%yd0)
@@ -526,10 +526,11 @@ program test_api
 !! The Fortran API: life cycle and checks, equality bit by bit with the results of the
 !! legacy driver (see `api_pair`), and two solvers interleaved.
 
-   use iso_c_binding, only: c_loc
+   use iso_c_binding, only: c_loc, c_ptr
    use iso_fortran_env, only: real64
-   use daskr, only: daskr_solver, daskr_config, daskr_callbacks, daskr_status, &
-      daskr_statistics, DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV, DASKR_IC_NONE, &
+   use api_options, only: BANDED, DENSE, init, KRYLOV, options_t, procedures_t
+   use daskr, only: daskr_solver, daskr_status, &
+      daskr_statistics, DASKR_IC_NONE, &
       DASKR_IC_ALGEBRAIC, DASKR_IC_Y, DASKR_ILLEGAL_INPUT, DASKR_INITIAL_CONDITIONS, &
       DASKR_TOO_MUCH_ACCURACY, DASKR_TOO_MANY_STEPS, DASKR_ROOT_FOUND, &
       DASKR_TSTOP_REACHED, DASKR_STEP_TAKEN, DASKR_TOUT_REACHED, &
@@ -620,8 +621,8 @@ contains
 
    impure subroutine test_checks()
       type(daskr_solver) :: s
-      type(daskr_config) :: cfg
-      type(daskr_callbacks) :: cb
+      type(options_t) :: cfg
+      type(procedures_t) :: cb
       type(ctx_t), target :: ctx
       type(daskr_status) :: st
       real(dp) :: t, y(3), yd(3)
@@ -642,10 +643,9 @@ contains
       call ill(s%set_max_order(2), illegal_not_initialized, 'max_order before init')
 
       ! initialize
-      call ill(s%initialize(cb, 0, cfg), illegal_neq, 'neq = 0')
-      call ill(s%initialize(cb, 3, cfg, nroots=-1), illegal_nrt, 'nroots < 0')
-      call ill(s%initialize(daskr_callbacks(), 3, cfg), illegal_callback, 'no res')
-      call ill(s%initialize(cb, 3, cfg, nroots=1), illegal_callback, 'no roots')
+      call ill(init(s, cb, 0, cfg), illegal_neq, 'neq = 0')
+      call ill(init(s, cb, 3, cfg, nroots=-1), illegal_nrt, 'nroots < 0')
+      call ill(init(s, cb, 3, cfg, nroots=1), illegal_callback, 'no roots')
       call check_cfg('no rtol', illegal_size, cfg, cb)
       call check_cfg('size rtol', illegal_size, cfg, cb)
       call check_cfg('size atol', illegal_size, cfg, cb)
@@ -670,14 +670,13 @@ contains
       call check_cfg('ic epin', illegal_ic_controls, cfg, cb)
       call check_cfg('ic stptol', illegal_ic_controls, cfg, cb)
       call check_cfg('hmax', illegal_hmax, cfg, cb)
-      call check_cfg('linear', illegal_option, cfg, cb)
       call check_cfg('ic option', illegal_option, cfg, cb)
       call check_cfg('max_steps', illegal_option, cfg, cb)
       call check_cfg('no algebraic', illegal_id, cfg, cb)
       call check_cfg('no algebraic excl', illegal_id, cfg, cb)
 
       ! Not started
-      st = s%initialize(cb, 3, cfg)
+      st = init(s, cb, 3, cfg)
       call expect(st, 0, 0, 'initialize')
       call ill(s%solve(1.0_dp, t, y, yd), illegal_not_started, 'solve before start')
       call ill(s%step(1.0_dp, t, y, yd), illegal_not_started, 'step before start')
@@ -711,7 +710,7 @@ contains
       call ill(s%set_max_order(6), illegal_maxord, 'set_max_order 6')
       ! set_max_order cannot exceed the maximum order of initialize
       cfg%max_order = 1
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 're-initialize')
+      call expect(init(s, cb, 3, cfg), 0, 0, 're-initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], yd), 0, 0, 'start 2')
       call expect(s%set_max_order(3), 0, 0, 'set_max_order 3 (direct)')
       call ill(s%set_max_order(4), illegal_maxord, 'set_max_order > initial')
@@ -719,18 +718,18 @@ contains
       ! constraints of y
       cfg%max_order = 5
       cfg%constraints = [1, 1, 1]
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 'initialize constraints')
+      call expect(init(s, cb, 3, cfg), 0, 0, 'initialize constraints')
       call expect(s%start(0.0_dp, [-1.0_dp, 0.0_dp, 0.0_dp], yd), 0, 0, 'start 3')
       call ill(s%solve(1.0_dp, t, y, yd), illegal_y_constraints, 'constraints of y')
       ! ic after a step, h0 with the wrong sign
       deallocate (cfg%constraints)
       cfg%initial_conditions = DASKR_IC_Y
       cfg%h0 = 1.0e-3_dp
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 'initialize ic')
+      call expect(init(s, cb, 3, cfg), 0, 0, 'initialize ic')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], yd), 0, 0, 'start 4')
       call ill(s%solve(-1.0_dp, t, y, yd), illegal_tout_behind_t, 'h0 vs tout')
       cfg%h0 = 0.0_dp
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 'initialize ic 2')
+      call expect(init(s, cb, 3, cfg), 0, 0, 'initialize ic 2')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], &
                           [-0.04_dp, 0.04_dp, 0.0_dp]), 0, 0, 'start 5')
       call need_ok(s%correct_initial(1.0_dp), 'correct_initial')
@@ -745,12 +744,12 @@ contains
       ! A zero weight: atol = 0 and y(2) = 0
       cfg%initial_conditions = DASKR_IC_NONE
       cfg%atol = [0.0_dp]
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 'initialize atol 0')
+      call expect(init(s, cb, 3, cfg), 0, 0, 'initialize atol 0')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], yd), 0, 0, 'start 6')
       call ill(s%solve(1.0_dp, t, y, yd), illegal_weight, 'zero weight')
       ! tstop behind t, on the first call and on a continuation
       cfg%atol = [1.0e-8_dp]
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 'initialize tstop')
+      call expect(init(s, cb, 3, cfg), 0, 0, 'initialize tstop')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], &
                           [-0.04_dp, 0.04_dp, 0.0_dp]), 0, 0, 'start 7')
       call ill(s%solve(1.0_dp, t, y, yd, tstop=-1.0_dp), illegal_tstop_behind_t, &
@@ -760,7 +759,7 @@ contains
                'tstop behind t (continuation)')
       ! A root function zero at t0 and just after: y(1) - 0.98 with ydot(1) = 0
       cb%roots => new_roots
-      call expect(s%initialize(cb, 3, cfg, nroots=1), 0, 0, 'initialize roots')
+      call expect(init(s, cb, 3, cfg, nroots=1), 0, 0, 'initialize roots')
       call expect(s%start(0.0_dp, [0.98_dp, 0.0_dp, 0.0_dp], [0.0_dp, 0.0_dp, 0.0_dp]), &
                   0, 0, 'start 8')
       call ill(s%solve(1.0_dp, t, y, yd, roots=roots), illegal_roots_too_close, &
@@ -772,9 +771,9 @@ contains
       !! Modifies a copy of the good configuration, as `what` says, and checks.
          character(len=*), intent(in) :: what
          integer, intent(in) :: reason
-         type(daskr_config), intent(in) :: cfg
-         type(daskr_callbacks), intent(in) :: cb
-         type(daskr_config) :: c
+         type(options_t), intent(in) :: cfg
+         type(procedures_t), intent(in) :: cb
+         type(options_t) :: c
          type(daskr_solver) :: s2
          real(dp) :: y(3), yd(3)
          c = cfg
@@ -801,33 +800,33 @@ contains
          case ('maxord 6')
             c%max_order = 6
          case ('ml')
-            c%linear_solver = DASKR_BANDED
+            c%linear_solver = BANDED
             c%ml = -1
          case ('ml big')
-            c%linear_solver = DASKR_BANDED
+            c%linear_solver = BANDED
             c%ml = 3
          case ('mu')
-            c%linear_solver = DASKR_BANDED
+            c%linear_solver = BANDED
             c%mu = 3
          case ('maxl')
-            c%linear_solver = DASKR_KRYLOV
-            c%krylov_max_dimension = 4
+            c%linear_solver = KRYLOV
+            c%max_dimension = 4
          case ('maxl neg')
-            c%linear_solver = DASKR_KRYLOV
-            c%krylov_max_dimension = -1
+            c%linear_solver = KRYLOV
+            c%max_dimension = -1
          case ('kmp')
-            c%linear_solver = DASKR_KRYLOV
-            c%krylov_max_dimension = 2
-            c%krylov_orthogonalization = 3
+            c%linear_solver = KRYLOV
+            c%max_dimension = 2
+            c%orthogonalization = 3
          case ('nrmax')
-            c%linear_solver = DASKR_KRYLOV
-            c%krylov_max_restarts = -1
+            c%linear_solver = KRYLOV
+            c%max_restarts = -1
          case ('epli 0')
-            c%linear_solver = DASKR_KRYLOV
-            c%krylov_tolerance = 0.0_dp
+            c%linear_solver = KRYLOV
+            c%tolerance = 0.0_dp
          case ('epli 1')
-            c%linear_solver = DASKR_KRYLOV
-            c%krylov_tolerance = 1.0_dp
+            c%linear_solver = KRYLOV
+            c%tolerance = 1.0_dp
          case ('icnstr')
             c%constraints = [1, 3, 1]
          case ('ic mxnit')
@@ -841,8 +840,6 @@ contains
             c%initial_step_tolerance = -1.0_dp
          case ('hmax')
             c%hmax = -1.0_dp
-         case ('linear')
-            c%linear_solver = 3
          case ('ic option')
             c%initial_conditions = 3
          case ('max_steps')
@@ -852,7 +849,7 @@ contains
          case ('no algebraic excl')
             c%exclude_algebraic = .true.
          end select
-         call ill(s2%initialize(cb, 3, c), reason, what)
+         call ill(init(s2, cb, 3, c), reason, what)
          y = 0.0_dp
          yd = 0.0_dp
          ! A failed initialize leaves the solver not initialized
@@ -900,7 +897,7 @@ contains
       call run_solves(c, 'dense', [0.4_dp, 4.0_dp, 40.0_dp, 400.0_dp])
       c%use_jac = .true.
       call run_solves(c, 'dense jac', [0.4_dp, 4.0_dp, 40.0_dp, 400.0_dp])
-      c%linear = DASKR_BANDED
+      c%linear = BANDED
       c%ml = 2
       c%mu = 1
       call run_solves(c, 'banded robertson jac', [0.4_dp, 4.0_dp, 40.0_dp])
@@ -908,13 +905,13 @@ contains
       call run_solves(c, 'banded robertson', [0.4_dp, 4.0_dp, 40.0_dp])
 
       c = base_case(3, 1.0e-6_dp, 1.0e-8_dp)
-      c%linear = DASKR_BANDED
+      c%linear = BANDED
       c%ml = 1
       c%mu = 1
       call run_solves(c, 'heat banded', [0.01_dp, 0.05_dp, 0.2_dp, 1.0_dp])
       c%use_jac = .true.
       call run_solves(c, 'heat banded jac', [0.01_dp, 0.05_dp, 0.2_dp, 1.0_dp])
-      c%linear = DASKR_DENSE
+      c%linear = DENSE
       call run_solves(c, 'heat dense jac', [0.01_dp, 0.05_dp, 0.2_dp, 1.0_dp])
 
       c = base_case(2, 1.0e-6_dp, 1.0e-8_dp)
@@ -934,12 +931,12 @@ contains
       type(case_t) :: c
 
       c = base_case(1, 1.0e-6_dp, 1.0e-9_dp)
-      c%linear = DASKR_KRYLOV
+      c%linear = KRYLOV
       call run_solves(c, 'krylov robertson', [0.4_dp, 4.0_dp, 40.0_dp])
       c%use_psetup = .true.
       call run_solves(c, 'krylov robertson psetup', [0.4_dp, 4.0_dp, 40.0_dp, 400.0_dp])
       c = base_case(3, 1.0e-6_dp, 1.0e-8_dp)
-      c%linear = DASKR_KRYLOV
+      c%linear = KRYLOV
       c%use_psetup = .true.
       call run_solves(c, 'krylov heat psetup', [0.01_dp, 0.05_dp, 0.2_dp, 1.0_dp])
       c%use_psetup = .false.
@@ -1076,12 +1073,12 @@ contains
       c%epin = 0.02_dp
       c%stptol = 1.0e-8_dp
       call run_ic_case(c, 'ic y controls', .false.)
-      c%linear = DASKR_KRYLOV
+      c%linear = KRYLOV
       c%use_psetup = .true.
       call run_ic_case(c, 'ic y krylov controls', .false.)
       c = base_case(1, 1.0e-6_dp, 1.0e-9_dp)
       c%ic = DASKR_IC_Y
-      c%linear = DASKR_KRYLOV
+      c%linear = KRYLOV
       c%y0 = [0.99_dp, 0.004_dp, 0.006_dp]
       c%yd0 = [-0.04_dp, 0.04_dp, 0.0_dp]
       call run_ic_case(c, 'ic y krylov', .false.)
@@ -1095,7 +1092,7 @@ contains
       c%yd0 = -delta
       c%y0 = 0.9_dp*c%y0
       call run_ic_case(c, 'ic y heat', .true.)
-      c%linear = DASKR_KRYLOV
+      c%linear = KRYLOV
       c%use_psetup = .true.
       call run_ic_case(c, 'ic y heat krylov', .true.)
       c%mxnit = 12
@@ -1112,13 +1109,13 @@ contains
       c%y0 = [1.0_dp, 0.0_dp, 0.3_dp]
       c%yd0 = [-0.04_dp, 0.04_dp, 0.0_dp]
       call run_ic_case(c, 'ic algebraic excl constraints', .true.)
-      c%linear = DASKR_KRYLOV
+      c%linear = KRYLOV
       call run_ic_case(c, 'ic algebraic excl constraints krylov', .false.)
       c%ic = DASKR_IC_NONE
       c%y0 = [1.0_dp, 0.0_dp, 0.0_dp]
       c%nonneg = .true.
       call run_solves(c, 'excl, constraints, nonneg', [0.4_dp, 4.0_dp, 40.0_dp])
-      c%linear = DASKR_DENSE
+      c%linear = DENSE
       c%algebraic = [.false., .false., .false.]
       call run_solves(c, 'excl, all differential', [0.4_dp, 4.0_dp])
    end subroutine test_initial_conditions
@@ -1128,8 +1125,8 @@ contains
    !! initial values again (a first call), instead of integrating from steps that were
    !! never set up.
       type(daskr_solver) :: s
-      type(daskr_config) :: cfg
-      type(daskr_callbacks) :: cb
+      type(options_t) :: cfg
+      type(procedures_t) :: cb
       type(ctx_t), target :: ctx
       real(dp) :: t, y(2), yd(2)
       type(daskr_statistics) :: st
@@ -1141,7 +1138,7 @@ contains
       cfg%atol = [1.0e-8_dp]
       cfg%initial_conditions = DASKR_IC_ALGEBRAIC
       cfg%algebraic = [.false., .true.]
-      call expect(s%initialize(cb, 2, cfg), 0, 0, 'ic failure: initialize')
+      call expect(init(s, cb, 2, cfg), 0, 0, 'ic failure: initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 1.0_dp], [-1.0_dp, 0.0_dp]), 0, 0, &
                   'ic failure: start')
       call expect(s%correct_initial(1.0_dp), DASKR_INITIAL_CONDITIONS_FAILED, 0, &
@@ -1197,7 +1194,7 @@ contains
       c%max_order = 2
       c%h0 = 1.0e-4_dp
       c%hmax = 1.0_dp
-      c%linear = DASKR_KRYLOV
+      c%linear = KRYLOV
       call run_solves(c, 'krylov h0 hmax max_order 2', [0.4_dp, 4.0_dp])
       c = base_case(1, 1.0e-6_dp, 1.0e-9_dp)
       c%nonneg = .true.
@@ -1237,7 +1234,7 @@ contains
       deallocate (p)
 
       ! Krylov: the order can only be lowered
-      c%linear = DASKR_KRYLOV
+      c%linear = KRYLOV
       c%use_psetup = .true.
       allocate (p)
       p%c = c
@@ -1284,7 +1281,7 @@ contains
       deallocate (p)
 
       ! Too many steps, then the first call (initial conditions) of a Krylov method
-      c%linear = DASKR_KRYLOV
+      c%linear = KRYLOV
       c%use_psetup = .true.
       allocate (p)
       p%c = c
@@ -1299,21 +1296,20 @@ contains
    impure subroutine psetup_stops()
    !! A negative `ierr` of `psetup` stops the integration.
       type(daskr_solver) :: s
-      type(daskr_config) :: cfg
-      type(daskr_callbacks) :: cb
+      type(options_t) :: cfg
+      type(procedures_t) :: cb
       type(ctx_t), target :: ctx
       real(dp) :: t, y(3), yd(3)
 
       ctx%id = 1
       ctx%psetup_ierr = -1
       cb%res => new_res
-      cb%psetup => new_psetup
-      cb%psolve => new_psolve
+      allocate (diagonal :: cb%preconditioner)
       cb%data = c_loc(ctx)
       cfg%rtol = [1.0e-6_dp]
       cfg%atol = [1.0e-8_dp]
-      cfg%linear_solver = DASKR_KRYLOV
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 'psetup stops: initialize')
+      cfg%linear_solver = KRYLOV
+      call expect(init(s, cb, 3, cfg), 0, 0, 'psetup stops: initialize')
       y = [1.0_dp, 0.0_dp, 0.0_dp]
       yd = [-0.04_dp, 0.04_dp, 0.0_dp]
       call expect(s%start(0.0_dp, y, yd), 0, 0, 'psetup stops: start')
@@ -1327,23 +1323,23 @@ contains
    impure subroutine try_cfg(neq, c, cb, reason, name)
    !! `initialize` with `c`: success if `reason = 0`, else this illegal input.
       integer, intent(in) :: neq
-      type(daskr_config), intent(in) :: c
-      type(daskr_callbacks), intent(in) :: cb
+      type(options_t), intent(in) :: c
+      type(procedures_t), intent(in) :: cb
       integer, intent(in) :: reason
       character(len=*), intent(in) :: name
       type(daskr_solver) :: s
 
       if (reason == 0) then
-         call expect(s%initialize(cb, neq, c), 0, 0, name)
+         call expect(init(s, cb, neq, c), 0, 0, name)
       else
-         call ill(s%initialize(cb, neq, c), reason, name)
+         call ill(init(s, cb, neq, c), reason, name)
       end if
    end subroutine try_cfg
 
    impure subroutine test_config_boundaries()
    !! Every check of `check_config` and `check_tolerances` at both sides of its limit.
-      type(daskr_config) :: g, c
-      type(daskr_callbacks) :: cb
+      type(options_t) :: g, c
+      type(procedures_t) :: cb
       type(ctx_t), target :: ctx
       type(daskr_solver) :: s
       type(daskr_status) :: st
@@ -1402,13 +1398,9 @@ contains
 
       ! Options out of range
       c = g
-      c%linear_solver = -1
-      call try_cfg(3, c, cb, illegal_option, 'cfg: linear_solver -1')
-      c%linear_solver = 3
-      call try_cfg(3, c, cb, illegal_option, 'cfg: linear_solver 3')
-      c%linear_solver = DASKR_BANDED
+      c%linear_solver = BANDED
       call try_cfg(3, c, cb, 0, 'cfg: linear_solver banded')
-      c%linear_solver = DASKR_KRYLOV
+      c%linear_solver = KRYLOV
       call try_cfg(3, c, cb, 0, 'cfg: linear_solver krylov')
       c = g
       c%initial_conditions = -1
@@ -1438,59 +1430,59 @@ contains
 
       ! Krylov: maxl (default min(5, neq)), kmp, nrmax, epli
       c = g
-      c%linear_solver = DASKR_KRYLOV
-      c%krylov_orthogonalization = 3
+      c%linear_solver = KRYLOV
+      c%orthogonalization = 3
       call try_cfg(3, c, cb, 0, 'cfg: kmp = default maxl = neq')
-      c%krylov_orthogonalization = 4
+      c%orthogonalization = 4
       call try_cfg(3, c, cb, illegal_kmp, 'cfg: kmp > default maxl = neq')
-      c%krylov_orthogonalization = 1
+      c%orthogonalization = 1
       call try_cfg(3, c, cb, 0, 'cfg: kmp 1')
-      c%krylov_orthogonalization = 0
+      c%orthogonalization = 0
       call try_cfg(3, c, cb, 0, 'cfg: kmp 0 (default)')
-      c%krylov_orthogonalization = -1
+      c%orthogonalization = -1
       call try_cfg(3, c, cb, illegal_kmp, 'cfg: kmp -1')
-      c%krylov_orthogonalization = 5
+      c%orthogonalization = 5
       call try_cfg(10, c, cb, 0, 'cfg: kmp = default maxl = 5, neq = 10')
-      c%krylov_orthogonalization = 6
+      c%orthogonalization = 6
       call try_cfg(10, c, cb, illegal_kmp, 'cfg: kmp > default maxl = 5, neq = 10')
-      c%krylov_max_dimension = 10
-      c%krylov_orthogonalization = 10
+      c%max_dimension = 10
+      c%orthogonalization = 10
       call try_cfg(10, c, cb, 0, 'cfg: maxl = kmp = neq')
-      c%krylov_max_dimension = 11
+      c%max_dimension = 11
       call try_cfg(10, c, cb, illegal_maxl, 'cfg: maxl > neq')
-      c%krylov_max_dimension = 1
-      c%krylov_orthogonalization = 1
+      c%max_dimension = 1
+      c%orthogonalization = 1
       call try_cfg(10, c, cb, 0, 'cfg: maxl = kmp = 1')
-      c%krylov_max_dimension = -1
+      c%max_dimension = -1
       call try_cfg(10, c, cb, illegal_maxl, 'cfg: maxl -1')
-      c%krylov_max_dimension = 4
-      c%krylov_orthogonalization = 5
+      c%max_dimension = 4
+      c%orthogonalization = 5
       call try_cfg(10, c, cb, illegal_kmp, 'cfg: kmp = maxl + 1')
-      c%krylov_orthogonalization = 4
+      c%orthogonalization = 4
       call try_cfg(10, c, cb, 0, 'cfg: kmp = maxl')
       c = g
-      c%linear_solver = DASKR_KRYLOV
-      c%krylov_max_restarts = 0
+      c%linear_solver = KRYLOV
+      c%max_restarts = 0
       call try_cfg(3, c, cb, 0, 'cfg: nrmax 0')
-      c%krylov_max_restarts = -1
+      c%max_restarts = -1
       call try_cfg(3, c, cb, illegal_nrmax, 'cfg: nrmax -1')
-      c%krylov_max_restarts = 5
-      c%krylov_tolerance = 1.0e-9_dp
+      c%max_restarts = 5
+      c%tolerance = 1.0e-9_dp
       call try_cfg(3, c, cb, 0, 'cfg: epli tiny')
-      c%krylov_tolerance = 0.999_dp
+      c%tolerance = 0.999_dp
       call try_cfg(3, c, cb, 0, 'cfg: epli 0.999')
-      c%krylov_tolerance = -0.1_dp
+      c%tolerance = -0.1_dp
       call try_cfg(3, c, cb, illegal_epli, 'cfg: epli < 0')
-      c%krylov_tolerance = 1.5_dp
+      c%tolerance = 1.5_dp
       call try_cfg(3, c, cb, illegal_epli, 'cfg: epli > 1')
       ! the Krylov controls are not checked for the other methods
       c = g
-      c%krylov_max_dimension = -1
-      c%krylov_orthogonalization = -1
-      c%krylov_max_restarts = -1
-      c%krylov_tolerance = 5.0_dp
+      c%max_dimension = -1
+      c%orthogonalization = -1
+      c%max_restarts = -1
+      c%tolerance = 5.0_dp
       call try_cfg(3, c, cb, 0, 'cfg: Krylov controls of a direct method')
-      c%linear_solver = DASKR_BANDED
+      c%linear_solver = BANDED
       call try_cfg(3, c, cb, 0, 'cfg: Krylov controls of a banded method')
 
       ! Controls of the initial condition calculation (only with `initial_conditions`)
@@ -1529,13 +1521,13 @@ contains
       c%algebraic = [.false., .false., .true.]
       c%initial_max_h = -1
       call try_cfg(3, c, cb, illegal_ic_controls, 'cfg: initial_max_h -1 (algebraic)')
-      c%linear_solver = DASKR_KRYLOV
+      c%linear_solver = KRYLOV
       call try_cfg(3, c, cb, illegal_ic_controls, 'cfg: initial_max_h -1 (krylov)')
       ! checked before `algebraic`
       deallocate (c%algebraic)
       call try_cfg(3, c, cb, illegal_ic_controls, 'cfg: ic controls before id')
       c%initial_max_h = 0
-      c%linear_solver = DASKR_DENSE
+      c%linear_solver = DENSE
       call try_cfg(3, c, cb, illegal_id, 'cfg: algebraic needed for ic')
       c%initial_conditions = DASKR_IC_Y
       call try_cfg(3, c, cb, 0, 'cfg: algebraic not needed for ic y')
@@ -1554,7 +1546,7 @@ contains
 
       ! Band
       c = g
-      c%linear_solver = DASKR_BANDED
+      c%linear_solver = BANDED
       call try_cfg(3, c, cb, 0, 'cfg: ml = mu = 0')
       c%ml = 2
       c%mu = 2
@@ -1571,11 +1563,11 @@ contains
       call try_cfg(3, c, cb, illegal_mu, 'cfg: mu = -1')
       c%ml = -1
       call try_cfg(3, c, cb, illegal_ml, 'cfg: ml and mu illegal')
-      c%linear_solver = DASKR_DENSE
+      c%linear_solver = DENSE
       c%ml = 7
       c%mu = -4
       call try_cfg(3, c, cb, 0, 'cfg: the band of a dense method')
-      c%linear_solver = DASKR_KRYLOV
+      c%linear_solver = KRYLOV
       call try_cfg(3, c, cb, 0, 'cfg: the band of a Krylov method')
 
       ! Constraints, hmax
@@ -1633,7 +1625,7 @@ contains
       ! h0: the sign must agree with the direction `tout - t`
       c = g
       c%h0 = -1.0e-3_dp
-      call expect(s%initialize(cb, 3, c), 0, 0, 'h0 < 0: initialize')
+      call expect(init(s, cb, 3, c), 0, 0, 'h0 < 0: initialize')
       y = [1.0_dp, 0.0_dp, 0.0_dp]
       yd = [-0.04_dp, 0.04_dp, 0.0_dp]
       call expect(s%start(0.0_dp, y, yd), 0, 0, 'h0 < 0: start')
@@ -1645,7 +1637,7 @@ contains
          print '(a,2i5)', '   got', st%code, st%detail
       end if
       c%h0 = 1.0e-3_dp
-      call expect(s%initialize(cb, 3, c), 0, 0, 'h0 > 0: initialize')
+      call expect(init(s, cb, 3, c), 0, 0, 'h0 > 0: initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], yd), 0, 0, 'h0 > 0: start')
       call ill(s%solve(-1.0_dp, t, y, yd), illegal_tout_behind_t, 'h0 > 0, tout < t')
       call need_ok(s%solve(1.0_dp, t, y, yd), 'h0 > 0, tout > t')
@@ -1654,8 +1646,8 @@ contains
    impure subroutine test_max_order_and_ic_sizes()
    !! `set_max_order` before the first step; sizes of the arguments of `correct_initial`.
       type(daskr_solver) :: s
-      type(daskr_config) :: cfg
-      type(daskr_callbacks) :: cb
+      type(options_t) :: cfg
+      type(procedures_t) :: cb
       type(ctx_t), target :: ctx
       real(dp) :: t, y(3), yd(3)
       real(dp) :: y3(3), yd3(3), y2s(2), y4(4), yd2s(2), yd4(4)
@@ -1668,7 +1660,7 @@ contains
       cfg%atol = [1.0e-8_dp]
       y = [1.0_dp, 0.0_dp, 0.0_dp]
       yd = [-0.04_dp, 0.04_dp, 0.0_dp]
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 'max order: initialize')
+      call expect(init(s, cb, 3, cfg), 0, 0, 'max order: initialize')
       call expect(s%start(0.0_dp, y, yd), 0, 0, 'max order: start')
       ! before the first step the order is 0: only the range matters
       call ill(s%set_max_order(0), illegal_maxord, 'set_max_order 0 before a step')
@@ -1694,10 +1686,10 @@ contains
                   'set_max_order = order of the next step')
 
       ! Krylov: the columns of `phi` are `max_order + 1`
-      cfg%linear_solver = DASKR_KRYLOV
+      cfg%linear_solver = KRYLOV
       cfg%max_order = 2
       cfg%initial_conditions = DASKR_IC_NONE
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 'max order krylov: initialize')
+      call expect(init(s, cb, 3, cfg), 0, 0, 'max order krylov: initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
                   0, 0, 'max order krylov: start')
       call expect(s%set_max_order(2), 0, 0, 'set_max_order = initialize (krylov)')
@@ -1705,10 +1697,10 @@ contains
       call expect(s%set_max_order(1), 0, 0, 'set_max_order < initialize (krylov)')
 
       ! correct_initial: sizes of y and ydot
-      cfg%linear_solver = DASKR_DENSE
+      cfg%linear_solver = DENSE
       cfg%max_order = 5
       cfg%initial_conditions = DASKR_IC_Y
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 'ic sizes: initialize')
+      call expect(init(s, cb, 3, cfg), 0, 0, 'ic sizes: initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
                   0, 0, 'ic sizes: start')
       call ill(s%correct_initial(1.0_dp, y=y2s), illegal_size, 'ic: y small')
@@ -1735,8 +1727,8 @@ contains
    !! `start` resets `jroot` and the memory of a calculation of the initial values; a
    !! second `correct_initial` computes the initial values again.
       type(daskr_solver) :: s, f
-      type(daskr_config) :: cfg
-      type(daskr_callbacks) :: cb
+      type(options_t) :: cfg
+      type(procedures_t) :: cb
       type(ctx_t), target :: ctx
       real(dp) :: t, y(3), yd(3), t2, y2(3), yd2(3), t2d, y2d(2), yd2d(2)
       integer :: roots(1)
@@ -1751,7 +1743,7 @@ contains
       cfg%atol = [1.0e-9_dp]
 
       ! jroot: a root of y(1) - 0.98 at about t = 0.5
-      call expect(s%initialize(cb, 3, cfg, nroots=1), 0, 0, 'jroot: initialize')
+      call expect(init(s, cb, 3, cfg, nroots=1), 0, 0, 'jroot: initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
                   0, 0, 'jroot: start')
       roots = -7
@@ -1769,7 +1761,7 @@ contains
       ctx%id = 4
       cfg%initial_conditions = DASKR_IC_ALGEBRAIC
       cfg%algebraic = [.false., .true.]
-      call expect(s%initialize(cb, 2, cfg, nroots=1), 0, 0, 'jroot ic: initialize')
+      call expect(init(s, cb, 2, cfg, nroots=1), 0, 0, 'jroot ic: initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 2.0_dp], [1.0_dp, 0.0_dp]), 0, 0, &
                   'jroot ic: start')
       call expect(s%solve(3.0_dp, t2d, y2d, yd2d, roots=roots), DASKR_ROOT_FOUND, 0, &
@@ -1789,7 +1781,7 @@ contains
       ! ic_done: the first call after `start` computes the initial values again
       cfg%initial_conditions = DASKR_IC_ALGEBRAIC
       cfg%algebraic = [.false., .false., .true.]
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 'ic_done: initialize')
+      call expect(init(s, cb, 3, cfg), 0, 0, 'ic_done: initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
                   0, 0, 'ic_done: start')
       call expect(s%correct_initial(1.0_dp), DASKR_INITIAL_CONDITIONS, 0, &
@@ -1800,7 +1792,7 @@ contains
       call need_ok(s%solve(1.0_dp, t, y, yd), 'ic_done: solve')
       a = s%statistics()
       ! the same, with a solver that never computed anything before
-      call expect(f%initialize(cb, 3, cfg), 0, 0, 'ic_done: initialize fresh')
+      call expect(init(f, cb, 3, cfg), 0, 0, 'ic_done: initialize fresh')
       call expect(f%start(0.0_dp, [1.0_dp, 0.0_dp, 0.5_dp], ydot_ref), &
                   0, 0, 'ic_done: start fresh')
       call need_ok(f%solve(1.0_dp, t2, y2, yd2), 'ic_done: solve fresh')
@@ -1952,8 +1944,8 @@ contains
 
    impure subroutine test_interleaved()
       type(daskr_solver) :: sa, sb, ra, rb
-      type(daskr_config) :: ca, cb2
-      type(daskr_callbacks) :: cba, cbb
+      type(options_t) :: ca, cb2
+      type(procedures_t) :: cba, cbb
       type(ctx_t), target :: xa, xb, ya, yb
       type(daskr_status) :: st
       real(dp) :: ta, tb, ya1(3), yda(3), yb1(2), ydb(2), tout
@@ -1973,7 +1965,7 @@ contains
       ca%atol = [1.0e-9_dp]
       cb2%rtol = [1.0e-6_dp]
       cb2%atol = [1.0e-8_dp]
-      cb2%linear_solver = DASKR_KRYLOV
+      cb2%linear_solver = KRYLOV
       cba%res => new_res
       cba%data = c_loc(xa)
       cbb%res => new_res
@@ -1981,8 +1973,8 @@ contains
       cbb%data = c_loc(xb)
 
       ! Interleaved: solver a (Robertson, dense) and b (Van der Pol, Krylov, roots)
-      call need_ok_code(sa%initialize(cba, 3, ca), 'a')
-      call need_ok_code(sb%initialize(cbb, 2, cb2, nroots=2), 'b')
+      call need_ok_code(init(sa, cba, 3, ca), 'a')
+      call need_ok_code(init(sb, cbb, 2, cb2, nroots=2), 'b')
       call need_ok_code(sa%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], &
                                  [-0.04_dp, 0.04_dp, 0.0_dp]), 'a start')
       call need_ok_code(sb%start(0.0_dp, [2.0_dp, 0.0_dp], [0.0_dp, -200.0_dp]), &
@@ -2003,7 +1995,7 @@ contains
       s2 = sb%statistics()
 
       ! Alone
-      call need_ok_code(ra%initialize(cba, 3, ca), 'ra')
+      call need_ok_code(init(ra, cba, 3, ca), 'ra')
       call need_ok_code(ra%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], &
                                  [-0.04_dp, 0.04_dp, 0.0_dp]), 'ra start')
       do i = 1, 6
@@ -2014,7 +2006,7 @@ contains
       s3 = ra%statistics()
       if (s3%nst /= s1%nst .or. s3%nre /= s1%nre) &
          call fail('interleaved: counters of a')
-      call need_ok_code(rb%initialize(cbb, 2, cb2, nroots=2), 'rb')
+      call need_ok_code(init(rb, cbb, 2, cb2, nroots=2), 'rb')
       call need_ok_code(rb%start(0.0_dp, [2.0_dp, 0.0_dp], [0.0_dp, -200.0_dp]), &
                         'rb start')
       do i = 1, 6
@@ -2036,8 +2028,8 @@ contains
    !! sequence works and gives what a new solver gives. (The allocation failures of the
    !! operating system are tested in `c/test/test_memory.c`.)
       type(daskr_solver) :: s, f
-      type(daskr_config) :: cfg
-      type(daskr_callbacks) :: cb
+      type(options_t) :: cfg
+      type(procedures_t) :: cb
       type(ctx_t), target :: ctx
       type(banded_preconditioner) :: bp
       type(ilu_preconditioner) :: ip
@@ -2055,41 +2047,41 @@ contains
       cfg%atol = [1.0e-9_dp]
 
       ! The result of a solver that never failed
-      call expect(f%initialize(cb, 3, cfg), 0, 0, 'oom: initialize fresh')
+      call expect(init(f, cb, 3, cfg), 0, 0, 'oom: initialize fresh')
       call expect(f%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), 0, 0, &
                   'oom: start fresh')
       call need_ok(f%solve(4.0_dp, t2, y2, yd2), 'oom: solve fresh')
 
       ! Dense: neq**2 > huge(0)
-      call expect(s%initialize(cb, 46341, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: dense')
+      call expect(init(s, cb, 46341, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: dense')
       call ill(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
                illegal_not_initialized, 'oom: start after dense')
       call oom_then_normal(s, cb, cfg, 'oom: after dense', t2, y2, yd2)
 
       ! Banded: (2*ml + mu + 1)*neq > huge(0)
-      cfg%linear_solver = DASKR_BANDED
+      cfg%linear_solver = BANDED
       cfg%ml = 39999
       cfg%mu = 39999
-      call expect(s%initialize(cb, 40000, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: banded')
+      call expect(init(s, cb, 40000, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: banded')
       call ill(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
                illegal_not_initialized, 'oom: start after banded')
       call oom_then_normal(s, cb, cfg, 'oom: after banded', t2, y2, yd2)
 
       ! Krylov: neq*(maxl + 1) > huge(0)
-      cfg%linear_solver = DASKR_KRYLOV
-      cfg%krylov_max_dimension = 50000
-      call expect(s%initialize(cb, 50000, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: krylov')
+      cfg%linear_solver = KRYLOV
+      cfg%max_dimension = 50000
+      call expect(init(s, cb, 50000, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: krylov')
       call ill(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
                illegal_not_initialized, 'oom: start after krylov')
       call oom_then_normal(s, cb, cfg, 'oom: after krylov', t2, y2, yd2)
 
       ! A failed initialization of an initialized solver leaves it not initialized
-      cfg%linear_solver = DASKR_DENSE
-      cfg%krylov_max_dimension = 0
-      call expect(s%initialize(cb, 3, cfg), 0, 0, 'oom: initialize')
+      cfg%linear_solver = DENSE
+      cfg%max_dimension = 0
+      call expect(init(s, cb, 3, cfg), 0, 0, 'oom: initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), 0, 0, &
                   'oom: start')
-      call expect(s%initialize(cb, 46341, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: again')
+      call expect(init(s, cb, 46341, cfg), DASKR_OUT_OF_MEMORY, 0, 'oom: again')
       call ill(s%solve(1.0_dp, t, y, yd), illegal_not_initialized, 'oom: solve')
       call ill(s%step(1.0_dp, t, y, yd), illegal_not_initialized, 'oom: step')
       call ill(s%correct_initial(1.0_dp), illegal_not_initialized, 'oom: correct')
@@ -2099,47 +2091,66 @@ contains
       call expect(st, DASKR_SUCCESS, 0, 'oom: tolerances')
       if (size(rt) /= 1 .or. size(at) /= 1) call fail('oom: tolerances size')
 
-      ! The preconditioners: `init` returns its own error flag
-      call bp%init(40000, 39999, 39999, ierr)
-      call same_value(ierr, 4, 'oom: banded preconditioner')
-      call bp%init(10, 1, 1, ierr)
+      ! The preconditioners
+      bp = banded_preconditioner(39999, 39999)
+      call bp%initialize(40000, ierr)
+      call same_value(ierr, 1, 'oom: banded preconditioner')
+      bp = banded_preconditioner(1, 1)
+      call bp%initialize(10, ierr)
       call same_value(ierr, 0, 'oom: banded preconditioner again')
-      call ip%init(3, ilu_options(ml=1, mu=1, lenpfac=715827883, lenplufac=2, &
-                                  lfil=1), ierr)
-      call same_value(ierr, 41, 'oom: ilu lenpfac')
-      call ip%init(3, ilu_options(ml=1, mu=1, lenpfac=2, lenplufac=715827882, &
-                                  lfil=1), ierr)
-      call same_value(ierr, 41, 'oom: ilu lenplufac')
-      call ip%init(3, ilu_options(ml=1, mu=1, lenpfac=0, lenplufac=715827882, lfil=1), &
-                   ierr)
-      call same_value(ierr, 3, 'oom: ilu illegal option first')
-      call ip%init(3, ilu_options(ml=1, mu=1, lenpfac=4, lenplufac=4, lfil=1), ierr)
+      ip = ilu_preconditioner(ilu_options(ml=1, mu=1, lenpfac=715827883, lenplufac=2, &
+                                          lfil=1))
+      call same_value(ip%check(3), 0, 'oom: ilu lenpfac is legal')
+      call ip%initialize(3, ierr)
+      call same_value(ierr, 1, 'oom: ilu lenpfac')
+      ip%options = ilu_options(ml=1, mu=1, lenpfac=2, lenplufac=715827882, lfil=1)
+      call ip%initialize(3, ierr)
+      call same_value(ierr, 1, 'oom: ilu lenplufac')
+      ip%options%lenpfac = 0
+      call ip%initialize(3, ierr)
+      call same_value(ierr, -1, 'oom: ilu illegal option first')
+      ip%options = ilu_options(ml=1, mu=1, lenpfac=4, lenplufac=4, lfil=1)
+      call ip%initialize(3, ierr)
       call same_value(ierr, 0, 'oom: ilu again')
-      call rd%init(1, 1, 50000, 1, ierr)
-      call same_value(ierr, 5, 'oom: rbd')
-      call rd%init(2, 2, 2, 1, ierr)
+      rd = rbd_preconditioner(1, 1, 50000, 1, rblock)
+      call rd%initialize(50000, ierr)
+      call same_value(ierr, 1, 'oom: rbd')
+      rd = rbd_preconditioner(2, 2, 2, 1, rblock)
+      call rd%initialize(8, ierr)
       call same_value(ierr, 0, 'oom: rbd again')
-      call rg%init(1, 1, 50000, 1, 1, 1, ierr)
-      call same_value(ierr, 7, 'oom: rbg')
-      call rg%init(2, 2, 2, 1, 1, 1, ierr)
+      rg = rbg_preconditioner(1, 1, 50000, 1, 1, 1, rblock)
+      call rg%initialize(50000, ierr)
+      call same_value(ierr, 1, 'oom: rbg')
+      rg = rbg_preconditioner(2, 2, 2, 1, 1, 1, rblock)
+      call rg%initialize(8, ierr)
       call same_value(ierr, 0, 'oom: rbg again')
 
    end subroutine test_out_of_memory
 
+   impure subroutine rblock(t, jx, jy, uxy, rxy, data)
+   !! Never called.
+      real(dp), intent(in) :: t
+      integer, intent(in) :: jx, jy
+      real(dp), intent(in) :: uxy(*)
+      real(dp), intent(out) :: rxy(*)
+      type(c_ptr), value :: data
+      rxy(1) = uxy(1)
+   end subroutine rblock
+
    impure subroutine oom_then_normal(s, cb, cfg, name, t2, y2, yd2)
    !! The same solver, with a normal size: it works, and gives the result of a new one.
       type(daskr_solver), intent(inout) :: s
-      type(daskr_callbacks), intent(in) :: cb
-      type(daskr_config), intent(inout) :: cfg
+      type(procedures_t), intent(in) :: cb
+      type(options_t), intent(inout) :: cfg
       character(len=*), intent(in) :: name
       real(dp), intent(in) :: t2, y2(3), yd2(3)
       real(dp) :: t, y(3), yd(3)
 
-      cfg%linear_solver = DASKR_DENSE
-      cfg%krylov_max_dimension = 0
+      cfg%linear_solver = DENSE
+      cfg%max_dimension = 0
       cfg%ml = 0
       cfg%mu = 0
-      call expect(s%initialize(cb, 3, cfg), 0, 0, name//': initialize')
+      call expect(init(s, cb, 3, cfg), 0, 0, name//': initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), 0, 0, &
                   name//': start')
       call need_ok(s%solve(4.0_dp, t, y, yd), name//': solve')

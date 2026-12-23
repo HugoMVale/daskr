@@ -1,9 +1,8 @@
 module heat_m
 !! Procedures and constants of [[example_heat]].
 
-   use iso_c_binding, only: c_f_pointer, c_ptr
+   use iso_c_binding, only: c_ptr
    use iso_fortran_env, only: real64
-   use daskr, only: banded_preconditioner
    implicit none
    integer, parameter :: dp = real64
    real(dp), parameter :: zero = 0.0_dp
@@ -21,14 +20,8 @@ module heat_m
    real(dp), parameter :: coeff = one/dx**2
       !! Coefficient \(1/\Delta x^2\).
 
-   type :: heat_data
-   !! User data: the preconditioner.
-      type(banded_preconditioner) :: pre
-         !! Banded preconditioner.
-   end type heat_data
-
-   public :: m, neq, nrt, heat_data
-   public :: uinit, res, root, psetup, psolve
+   public :: m, neq, nrt
+   public :: uinit, res, root
 
 contains
 
@@ -122,50 +115,6 @@ contains
 
    end subroutine root
 
-   impure subroutine psetup(neq, t, u, udot, savr, rwt, h, cj, ierr, data)
-   !! Preconditioner setup: the banded preconditioner evaluates and factorizes a banded
-   !! approximation of the iteration matrix.
-
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: u(neq)
-      real(dp), intent(in) :: udot(neq)
-      real(dp), intent(in) :: savr(neq)
-      real(dp), intent(in) :: rwt(neq)
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: cj
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-
-      type(heat_data), pointer :: d
-
-      call c_f_pointer(data, d)
-      call d%pre%setup(res, data, neq, t, u, udot, savr, rwt, h, cj, ierr)
-
-   end subroutine psetup
-
-   impure subroutine psolve(neq, t, u, udot, savr, rwt, cj, epslin, b, ierr, data)
-   !! Preconditioner solve: \(P x = b\), with the factors of the last setup.
-
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: u(neq)
-      real(dp), intent(in) :: udot(neq)
-      real(dp), intent(in) :: savr(neq)
-      real(dp), intent(in) :: rwt(neq)
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: epslin
-      real(dp), intent(inout) :: b(neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-
-      type(heat_data), pointer :: d
-
-      call c_f_pointer(data, d)
-      call d%pre%solve(b, ierr)
-
-   end subroutine psolve
-
 end module heat_m
 
 program example_heat
@@ -209,10 +158,8 @@ program example_heat
 !! system solution costs for a tridiagonal matrix.
 !!
 !! The constants of the problem (mesh size, spacing) are named constants of the module
-!! `heat_m`. The preconditioner is a [[banded_preconditioner]], which the program keeps in
-!! its user data (the derived type `heat_data`). The procedures `psetup` and `psolve` of
-!! the problem call its type-bound procedures `setup` and `solve`. The user data reach the
-!! callbacks as a `type(c_ptr)` (`c_loc` in the program, `c_f_pointer` in the callbacks).
+!! `heat_m`. The preconditioner is a [[banded_preconditioner]], which is given to the
+!! [[krylov_solver]].
 !!
 !! The output times are \(t = 0.01 \times 2^n, (n = 0,..., 10)\). The maximum of \(|u|\)
 !! over the mesh and various performance statistics are printed.
@@ -229,49 +176,29 @@ program example_heat
 !! [[example_heat_ilu]] solves the same problem, but using sparse incomplete LU
 !! factorization.
 
-   use iso_c_binding, only: c_loc
    use iso_fortran_env, only: stdout => output_unit, real64
-   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
-                    daskr_status, DASKR_KRYLOV, DASKR_ROOT_FOUND
-   use heat_m, only: heat_data, m, neq, nrt, psetup, psolve, res, root, uinit
+   use daskr, only: banded_preconditioner, daskr_config, daskr_solver, daskr_statistics, &
+                    daskr_status, krylov_solver, DASKR_ROOT_FOUND
+   use heat_m, only: m, neq, nrt, res, root, uinit
    implicit none
    integer, parameter :: dp = real64
    real(dp), parameter :: zero = 0.0_dp
 
    integer, parameter :: ml = 1, mu = 1
-   integer :: iout, ierr, jroot(nrt), nre
+   integer :: iout, jroot(nrt), nre
    real(dp) :: avdim, t, tout, umax
    real(dp) :: u(neq), udot(neq)
-   type(heat_data), target :: d
-   type(daskr_callbacks) :: callbacks
    type(daskr_config) :: config
    type(daskr_solver) :: solver
    type(daskr_status) :: status
    type(daskr_statistics) :: stats
 
-   ! Set the half-bandwidths of the preconditioner and allocate its data.
-   call d%pre%init(neq, ml, mu, ierr)
-   if (ierr /= 0) error stop 'Illegal dimensions of the preconditioner'
-
    ! Initialize u and udot.
    call uinit(u, udot)
-
-   ! Describe the problem to the solver: the procedures, and the user data.
-   !
-   ! We select the iterative preconditioned Krylov method, and supply the preconditioner
-   ! procedures `psetup` and `psolve`. Since the preconditioner involves approximate
-   ! Jacobian elements requiring preprocessing, we have a `psetup` routine. The user data
-   ! are passed as a C pointer; the callbacks convert it back with `c_f_pointer`.
-   callbacks%res => res
-   callbacks%psetup => psetup
-   callbacks%psolve => psolve
-   callbacks%roots => root
-   callbacks%data = c_loc(d)
 
    ! Set tolerances to indicate how much accuracy we want in the solution, in the sense of
    ! local error control. For this example, we ask for pure absolute error control with a
    ! tolerance of 1e-5. No other options need to be changed for this example.
-   config%linear_solver = DASKR_KRYLOV
    config%rtol = [zero]
    config%atol = [1.0e-5_dp]
 
@@ -291,8 +218,10 @@ program example_heat
    write (stdout, '("t", 12x, "UMAX", 9x, "NQ", 6x, "H", 8x, "STEPS", 5x, "NNI", 5x, &
                    &"NLI")')
 
-   ! Check the configuration, allocate the solver, and set the initial point.
-   status = solver%initialize(callbacks, neq, config, nroots=nrt)
+   ! Give the problem and the linear solver, which is the Krylov method with the
+   ! preconditioner; check the configuration, and allocate. Then set the initial point.
+   status = solver%initialize(res, neq, config, roots=root, nroots=nrt, &
+      linear_solver=krylov_solver(banded_preconditioner(ml, mu)))
    if (.not. status%ok()) error stop trim(status%message())
    t = zero
    status = solver%start(t, u, udot)
@@ -350,7 +279,7 @@ program example_heat
    ! Krylov linear iterative method.
    ! The residual evaluations include those of the preconditioner setup.
    stats = solver%statistics()
-   nre = stats%nre + d%pre%nre
+   nre = stats%nre + stats%nre_precond
    avdim = zero
    if (stats%nni /= 0) avdim = real(stats%nli, dp)/stats%nni
 

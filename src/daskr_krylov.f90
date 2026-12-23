@@ -3,89 +3,121 @@ module daskr_krylov
 
    use daskr_kinds, only: dp, i8, zero, one
    use daskr_vector, only: axpy, dot, norm
-   use daskr_linear_solver, only: linear_solver
-   use daskr_problem, only: dae_problem
-   use daskr_stats, only: daskr_statistics
+   use daskr_solver_types, only: apply_preconditioner, base_linear_solver, &
+      base_preconditioner, newton_system, setup_preconditioner, SOLVER_RECOVERABLE, &
+      SOLVER_STOP, SOLVER_SUCCESS
+   use daskr_status_codes, only: illegal_kmp, illegal_maxl, illegal_nrmax, &
+      illegal_preconditioner
    implicit none
    private
 
-   public :: krylov_solver
+   public :: krylov_solver, release_linear_solver
 
-   type, extends(linear_solver) :: krylov_solver
-      !! Preconditioned GMRES with restarts, as linear solver of the Newton iterations.
-      !! The Krylov basis and the other work arrays are components, which [[init]]
-      !! allocates; the preconditioner belongs to the [[dae_problem]].
-      integer :: maxl = 0
-         !! Maximum dimension of the Krylov subspace (`iwork(24)`).
-      integer :: kmp = 0
+   type, extends(base_linear_solver) :: krylov_solver
+      !! Krylov method: preconditioned GMRES with restarts. It needs no matrix, only
+      !! products with it, which it takes from differences of the residual. The inherited
+      !! component `tolerance` is the constant of the convergence test (`rwork(10)`, `epli`):
+      !! with a weak preconditioner (many iterations per Newton step, or many error test
+      !! failures), a smaller value (0.01 to 0.02) or a larger `max_dimension` (10 to 20)
+      !! can save many steps.
+      integer :: max_dimension = 0
+         !! Maximum dimension of the Krylov subspace (`iwork(24)`, `maxl`); `0`:
+         !! `min(5, neq)`.
+      integer :: orthogonalization = 0
          !! Number of vectors against which the new Krylov vector is orthogonalized
-         !! (`iwork(25)`); `kmp == maxl` is full orthogonalization.
-      integer :: nrmax = 0
-         !! Maximum number of restarts of GMRES (`iwork(26)`).
-      real(dp) :: sqrtn = zero
+         !! (`iwork(25)`, `kmp`); `0`: all of them.
+      integer :: max_restarts = 5
+         !! Maximum number of restarts of GMRES (`iwork(26)`, `nrmax`); `0` is legal.
+      class(base_preconditioner), allocatable :: preconditioner
+         !! Left preconditioner, if any.
+      integer, private :: maxl = 0
+         !! `max_dimension`, or its default value.
+      integer, private :: kmp = 0
+         !! `orthogonalization`, or its default value.
+      real(dp), private :: sqrtn = zero
          !! Square root of `neq`.
-      real(dp) :: rsqrtn = zero
+      real(dp), private :: rsqrtn = zero
          !! Reciprocal of the square root of `neq`.
-      real(dp), allocatable :: v(:, :)
+      real(dp), allocatable, private :: v(:, :)
          !! Orthonormal basis of the Krylov subspace, `(neq, maxl + 1)`.
-      real(dp), allocatable :: r(:)
+      real(dp), allocatable, private :: r(:)
          !! Right-hand side of the system being solved by GMRES, `(neq + 1)`.
-      real(dp), allocatable :: hes(:, :)
+      real(dp), allocatable, private :: hes(:, :)
          !! Hessenberg matrix, `(maxl + 1, maxl)`.
-      real(dp), allocatable :: q(:)
+      real(dp), allocatable, private :: q(:)
          !! Givens rotations, `(2*maxl)`.
-      real(dp), allocatable :: wk(:)
-         !! Work array, `(neq)`: the incomplete orthogonalization, and the temporary
-         !! vector of `precond_matvec` and the preconditioner.
-      real(dp), allocatable :: dl(:)
+      real(dp), allocatable, private :: wk(:)
+         !! Work array of `precond_matvec`, `(neq)`.
+      real(dp), allocatable, private :: dl(:)
          !! Residual of the restarts, `(neq)`.
-      real(dp), allocatable :: z(:)
+      real(dp), allocatable, private :: z(:)
          !! Solution of GMRES for the current restart, `(neq)`.
    contains
-      procedure :: init => krylov_solver_init
+      procedure :: initialize => krylov_solver_initialize
       procedure :: setup => krylov_solver_setup
       procedure :: solve => krylov_solver_solve
       procedure :: precondition => krylov_solver_precondition
    end type krylov_solver
 
+   interface krylov_solver
+      module procedure :: new_krylov_solver
+   end interface krylov_solver
+
 contains
 
-   pure subroutine krylov_solver_init(self, neq, maxl, kmp, nrmax, has_setup, ierr)
-   !! Set the parameters of the solver and allocate its work arrays. The arguments
-   !! are not checked: the driver does it.
-      class(krylov_solver), intent(inout) :: self
-         !! The solver.
-      integer, intent(in) :: neq
-         !! Problem size.
-      integer, intent(in) :: maxl
-         !! Maximum dimension of the Krylov subspace.
-      integer, intent(in) :: kmp
-         !! Number of vectors for the orthogonalization, `kmp <= maxl`.
-      integer, intent(in) :: nrmax
-         !! Maximum number of restarts.
-      logical, intent(in) :: has_setup
-         !! `.true.` if the preconditioner has a setup (`info(15) = 1`).
-      integer, intent(out) :: ierr
-         !! `0` success; `1` out of memory, or an array with more elements than
-         !! `huge(0)`. After an error the arrays are not allocated.
+   impure function new_krylov_solver(preconditioner, max_dimension, orthogonalization, &
+                                     max_restarts, tolerance) result(solver)
+   !! Krylov solver with a copy of `preconditioner`; see the components of
+   !! [[krylov_solver]].
+      class(base_preconditioner), intent(in), optional :: preconditioner
+      integer, intent(in), optional :: max_dimension
+      integer, intent(in), optional :: orthogonalization
+      integer, intent(in), optional :: max_restarts
+      real(dp), intent(in), optional :: tolerance
+      type(krylov_solver) :: solver
 
-      ! A pure procedure cannot have a polymorphic `intent(out)` argument: reset by hand
-      call krylov_solver_free(self)
-      ierr = 0
-      if (int(neq, i8)*(int(maxl, i8) + 1) > huge(0) .or. int(neq, i8) + 1 > huge(0) &
-          .or. (int(maxl, i8) + 1)*maxl > huge(0) .or. 2_i8*maxl > huge(0)) then
-         ierr = 1
-         return
+      if (present(preconditioner)) then
+         allocate (solver%preconditioner, source=preconditioner)
       end if
-      self%cj_setup = zero
-      self%neq = neq
+      if (present(max_dimension)) solver%max_dimension = max_dimension
+      if (present(orthogonalization)) solver%orthogonalization = orthogonalization
+      if (present(max_restarts)) solver%max_restarts = max_restarts
+      if (present(tolerance)) solver%tolerance = tolerance
+   end function new_krylov_solver
+
+   impure subroutine krylov_solver_initialize(self, neq, ierr)
+   !! Checks the options, allocates the work arrays, and initializes the preconditioner.
+      class(krylov_solver), intent(inout) :: self
+      integer, intent(in) :: neq
+      integer, intent(out) :: ierr
+
+      integer :: maxl
+
+      call krylov_solver_free(self)
       self%iterative = .true.
-      self%has_setup = has_setup
+      self%has_setup = .false.
+      if (allocated(self%preconditioner)) self%has_setup = self%preconditioner%has_setup
+
+      maxl = self%max_dimension
+      if (maxl == 0) maxl = min(5, neq)
+      ierr = 0
+      if (maxl < 1 .or. maxl > neq) then
+         ierr = -illegal_maxl
+      else if (self%orthogonalization < 0 .or. self%orthogonalization > maxl) then
+         ierr = -illegal_kmp
+      else if (self%max_restarts < 0) then
+         ierr = -illegal_nrmax
+      end if
+      if (ierr /= 0) return
       self%maxl = maxl
-      self%kmp = kmp
-      self%nrmax = nrmax
+      self%kmp = self%orthogonalization
+      if (self%kmp == 0) self%kmp = maxl
       self%sqrtn = sqrt(real(neq, dp))
       self%rsqrtn = 1.0_dp/self%sqrtn
+
+      ierr = 1
+      if (int(neq, i8)*(int(maxl, i8) + 1) > huge(0) .or. int(neq, i8) + 1 > huge(0) &
+          .or. (int(maxl, i8) + 1)*maxl > huge(0) .or. 2_i8*maxl > huge(0)) return
       allocate (self%v(neq, maxl + 1), self%r(neq + 1), self%hes(maxl + 1, maxl), &
                 stat=ierr)
       if (ierr == 0) allocate (self%q(2*maxl), self%wk(neq), stat=ierr)
@@ -93,9 +125,14 @@ contains
       if (ierr /= 0) then
          ierr = 1
          call krylov_solver_free(self)
+         return
       end if
-
-   end subroutine krylov_solver_init
+      if (allocated(self%preconditioner)) then
+         call self%preconditioner%initialize(neq, ierr)
+         if (ierr < 0) ierr = -illegal_preconditioner
+         self%has_setup = self%preconditioner%has_setup
+      end if
+   end subroutine krylov_solver_initialize
 
    pure subroutine krylov_solver_free(self)
    !! Deallocates the work arrays that are allocated.
@@ -110,161 +147,93 @@ contains
       if (allocated(self%z)) deallocate (self%z)
    end subroutine krylov_solver_free
 
-   impure subroutine krylov_solver_setup(self, problem, stats, t, y, ydot, delta, wt, &
-                                         wk, cj, h, uround, ires, ierr)
-   !! Set up the preconditioner, with `problem%psetup`. Counts one evaluation of the
-   !! matrix (`stats%nje`).
+   impure subroutine release_linear_solver(solver)
+   !! Deallocate a linear solver. `deallocate (solver)` is enough by the language, but flang
+   !! 22 does not free the allocatable components of a polymorphic component. (A final
+   !! procedure of [[krylov_solver]] would do it, but with one, gfortran 13 does not free the
+   !! result of the constructor.)
+      class(base_linear_solver), allocatable, intent(inout) :: solver
+
+      if (.not. allocated(solver)) return
+      select type (solver)
+      class is (krylov_solver)
+         if (allocated(solver%preconditioner)) deallocate (solver%preconditioner)
+      end select
+      deallocate (solver)
+   end subroutine release_linear_solver
+
+   impure subroutine krylov_solver_setup(self, system, ierr)
+   !! Set up the preconditioner.
       class(krylov_solver), intent(inout) :: self
-         !! The solver.
-      class(dae_problem), intent(inout) :: problem
-         !! The problem: preconditioner setup.
-      type(daskr_statistics), intent(inout) :: stats
-         !! Counters; `nje` is updated.
-      real(dp), intent(in) :: t
-         !! Independent variable.
-      real(dp), intent(inout) :: y(self%neq)
-         !! Solution vector.
-      real(dp), intent(inout) :: ydot(self%neq)
-         !! Derivative of the solution vector.
-      real(dp), intent(inout) :: delta(self%neq)
-         !! Residual at `(t, y, ydot)`.
-      real(dp), intent(inout) :: wt(self%neq)
-         !! Error weights.
-      real(dp), intent(inout) :: wk(self%neq)
-         !! Work array.
-      real(dp), intent(in) :: cj
-         !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: h
-         !! Current step size.
-      real(dp), intent(in) :: uround
-         !! Unit roundoff error. Not used.
-      integer, intent(inout) :: ires
-         !! Error flag of the residual.
+      type(newton_system), intent(inout) :: system
       integer, intent(out) :: ierr
-         !! Error flag of the preconditioner setup: `0` on success.
 
-      ierr = 0
-      call problem%psetup(t, y, ydot, wt, delta, wk, h, cj, ires, ierr)
-      stats%nje = stats%nje + 1
-
+      ierr = SOLVER_SUCCESS
+      if (.not. allocated(self%preconditioner)) return
+      call setup_preconditioner(self%preconditioner, system, ierr)
    end subroutine krylov_solver_setup
 
-   impure subroutine krylov_solver_solve(self, problem, stats, t, y, ydot, savr, x, wt, &
-                                         cj, epslin, ires, ierr)
+   impure subroutine krylov_solver_solve(self, system, b, ierr)
    !! Solve the linear system of a Newton iteration with GMRES and restarts.
-   !! The weights `wt` are scaled by `1/sqrt(neq)` during the call, which
-   !! changes their last bits.
+   !! The weights are scaled by `1/sqrt(neq)` during the call, which changes their last
+   !! bits, as in DASKR.
       class(krylov_solver), intent(inout) :: self
-         !! The solver.
-      class(dae_problem), intent(inout) :: problem
-         !! The problem: residual and preconditioner solve.
-      type(daskr_statistics), intent(inout) :: stats
-         !! Counters; `nli`, `nps`, `ncfl` and `nre` are updated.
-      real(dp), intent(in) :: t
-         !! Independent variable.
-      real(dp), intent(in) :: y(self%neq)
-         !! Solution vector.
-      real(dp), intent(in) :: ydot(self%neq)
-         !! Derivative of the solution vector.
-      real(dp), intent(in) :: savr(self%neq)
-         !! Residual at `(t, y, ydot)`.
-      real(dp), intent(inout) :: x(self%neq)
-         !! On entry, the right-hand side; on exit, the solution.
-      real(dp), intent(inout) :: wt(self%neq)
-         !! Error weights.
-      real(dp), intent(in) :: cj
-         !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: epslin
-         !! Tolerance of the linear system solver.
-      integer, intent(out) :: ires
-         !! Error flag of the residual: negative if it failed.
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
       integer, intent(out) :: ierr
-         !! `0`: success (or `ires < 0`); `1`: GMRES did not converge; `-1`:
-         !! unrecoverable error of GMRES.
 
       integer, parameter :: irst = 1
-      integer :: i, iflag, lgmr, neq, npsol, nres, nrsts
+      integer :: iflag, lgmr, neq, npsol, nrsts
       real(dp) :: rhok
 
-      neq = self%neq
-      ierr = 0
-      ires = 0
+      neq = system%neq
+      ierr = SOLVER_SUCCESS
 
       ! Restart strategy for P*X = -F, with zero as initial guess for X.
-      wt(1:neq) = self%rsqrtn*wt(1:neq)
-      self%r(1:neq) = x(1:neq)
-      x = zero
+      system%weights = self%rsqrtn*system%weights
+      self%r(1:neq) = b
+      b = zero
 
       ! The first pass approximates X and sets up a transformed system for the
       ! restarts. If convergence is not achieved after nrmax restarts, the linear
       ! solver has failed.
       iflag = 1
       nrsts = -1
-      do while ((iflag == 1) .and. (nrsts < self%nrmax) .and. (ires == 0))
+      do while ((iflag == 1) .and. (nrsts < self%max_restarts) .and. (ierr == 0))
          nrsts = nrsts + 1
          if (nrsts > 0) self%r(1:neq) = self%dl(1:neq)
-         call gmres(neq, t, y, ydot, savr, self%r, wt, self%maxl, self%kmp, epslin, cj, &
-                    problem, ires, nres, npsol, self%z, self%v, self%hes, self%q, lgmr, &
-                    self%wk, self%dl, rhok, iflag, irst, nrsts)
-         stats%nli = stats%nli + lgmr
-         stats%nps = stats%nps + npsol
-         stats%nre = stats%nre + nres
-         do i = 1, neq
-            x(i) = x(i) + self%z(i)
-         end do
+         call gmres(neq, system, self%preconditioner, self%r, system%weights, self%maxl, &
+                    self%kmp, system%tolerance, ierr, npsol, self%z, self%v, self%hes, &
+                    self%q, lgmr, self%wk, self%dl, rhok, iflag, irst, nrsts)
+         system%iterations = system%iterations + lgmr
+         system%preconditioner_solves = system%preconditioner_solves + npsol
+         b = b + self%z
       end do
 
-      if (ires < 0) then
-         stats%ncfl = stats%ncfl + 1
-      elseif (iflag /= 0) then
-         stats%ncfl = stats%ncfl + 1
-         if (iflag > 0) ierr = 1
-         if (iflag < 0) ierr = -1
-      end if
+      ! A failure of the residual (`ierr`), or of GMRES
+      if (ierr == 0 .and. iflag > 0) ierr = SOLVER_RECOVERABLE
+      if (ierr == 0 .and. iflag < 0) ierr = SOLVER_STOP
 
-      wt(1:neq) = self%sqrtn*wt(1:neq)
+      system%weights = self%sqrtn*system%weights
 
    end subroutine krylov_solver_solve
 
-   impure subroutine krylov_solver_precondition(self, problem, t, y, ydot, savr, wk, cj, &
-                                                wt, r, epslin, ierr)
-   !! Apply the inverse of the left preconditioner to `r`, with `problem%psolve`. The
-   !! weights `wt` are scaled by `1/sqrt(neq)` during the call.
+   impure subroutine krylov_solver_precondition(self, system, b, ierr)
+   !! Apply the inverse of the left preconditioner. The weights are scaled by `1/sqrt(neq)`
+   !! during the call.
       class(krylov_solver), intent(inout) :: self
-         !! The solver.
-      class(dae_problem), intent(inout) :: problem
-         !! The problem: preconditioner solve.
-      real(dp), intent(in) :: t
-         !! Independent variable.
-      real(dp), intent(in) :: y(self%neq)
-         !! Solution vector.
-      real(dp), intent(in) :: ydot(self%neq)
-         !! Derivative of the solution vector.
-      real(dp), intent(in) :: savr(self%neq)
-         !! Residual at `(t, y, ydot)`.
-      real(dp), intent(inout) :: wk(self%neq)
-         !! Work array.
-      real(dp), intent(in) :: cj
-         !! Scalar used in forming the system Jacobian.
-      real(dp), intent(inout) :: wt(self%neq)
-         !! Error weights.
-      real(dp), intent(inout) :: r(self%neq)
-         !! On entry, the vector; on exit, the result.
-      real(dp), intent(in) :: epslin
-         !! Tolerance of the preconditioner solve.
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
       integer, intent(out) :: ierr
-         !! Error flag of the preconditioner: `0` on success.
 
-      ierr = 0
-      wt(1:self%neq) = self%rsqrtn*wt(1:self%neq)
-      call problem%psolve(t, y, ydot, savr, wk, cj, wt, r, epslin, ierr)
-      wt(1:self%neq) = self%sqrtn*wt(1:self%neq)
+      system%weights = self%rsqrtn*system%weights
+      call apply_preconditioner(self%preconditioner, system, b, ierr)
+      system%weights = self%sqrtn*system%weights
 
    end subroutine krylov_solver_precondition
 
-   impure subroutine gmres(neq, t, y, ydot, savr, r, wght, maxl, kmp, epslin, cj, &
-                           problem, ires, nres, npsol, z, v, hes, q, lgmr, wk, dl, rhok, &
-                           iflag, irst, nrsts)
+   impure subroutine gmres(neq, system, preconditioner, r, wght, maxl, kmp, epslin, ires, &
+                           npsol, z, v, hes, q, lgmr, wk, dl, rhok, iflag, irst, nrsts)
    !! This routine solves the linear system \(A z = r\) using a scaled preconditioned
    !! version of the generalized minimum residual method. An initial guess of \(z=0\) is
    !! assumed.
@@ -275,14 +244,10 @@ contains
 
       integer, intent(in) :: neq
          !! Problem size.
-      real(dp), intent(in) :: t
-         !! Current independent variable.
-      real(dp), intent(in) :: y(neq)
-         !! Current dependent variables.
-      real(dp), intent(in) :: ydot(neq)
-         !! Current derivatives of dependent variables.
-      real(dp), intent(in) :: savr(neq)
-         !! Current residual evaluated at `(t, y, ydot)`.
+      type(newton_system), intent(inout) :: system
+         !! Current point, and evaluation of the residual.
+      class(base_preconditioner), allocatable, intent(inout) :: preconditioner
+         !! Left preconditioner.
       real(dp), intent(inout) :: r(neq + 1)
          !! On entry, the right hand side vector. Also used as workspace when computing
          !! the final approximation and will therefore be destroyed. `r` is the same as
@@ -296,16 +261,10 @@ contains
          !! (`kmp <= maxl`).
       real(dp), intent(in) :: epslin
          !! Tolerance on residuals \(Az - r\) in weighted rms norm.
-      real(dp), intent(in) :: cj
-         !! Scalar used in forming the system Jacobian.
-      class(dae_problem), intent(inout) :: problem
-         !! The problem: residual and preconditioner routines.
       integer, intent(inout) :: ires
-         !! Error flag from `res`.
-      integer, intent(inout) :: nres
-         !! Number of calls to `res`.
+         !! Error flag of the residual, nonzero if it failed.
       integer, intent(inout) :: npsol
-         !! Number of calls to `psol`.
+         !! Number of calls of the preconditioner.
       real(dp), intent(out) :: z(neq)
          !! Final computed approximation to the solution of the system \(Az = r\).
       real(dp), intent(inout) :: v(neq, *)
@@ -321,7 +280,7 @@ contains
          !! The number of iterations performed and the current order of the upper
          !! Hessenberg matrix `hes`.
       real(dp), intent(inout) :: wk(*)
-         !! Real work array used by `precond_matvec` and `psol`.
+         !! Real work array used by `precond_matvec`.
       real(dp), intent(inout) :: dl(*)
          !! Real work array used for calculation of the residual norm `rhok` when the
          !! method is incomplete (`kmp < maxl`) and/or when using restarting.
@@ -333,8 +292,8 @@ contains
          !! (`rho`) is less than the old residual norm (`rnrm`), and so `z` is computed.
          !! `2`: convergence test did not pass in `maxl` iterations, new residual norm
          !! (`rho`) is greater than or equal to old residual norm (`rnrm`), and the
-         !! initial guess, `z = 0`, is returned. `3`: recoverable error in `psol` caused
-         !! by the preconditioner being out of date. `-1`: unrecoverable error in `psol`.
+         !! initial guess, `z = 0`, is returned. `3`: recoverable error in the preconditioner caused
+         !! by the preconditioner being out of date. `-1`: unrecoverable error in the preconditioner.
       integer, intent(in) :: irst
          !! Restarting flag. If `irst > 0`, then restarting is being performed.
       integer, intent(in) :: nrsts
@@ -348,7 +307,6 @@ contains
       iflag = 0
       lgmr = 0
       npsol = 0
-      nres = 0
       ! Set in the first iteration of the loop below (maxl >= 1) before any use; the
       ! assignments only silence -Wmaybe-uninitialized.
       rho = zero
@@ -361,7 +319,7 @@ contains
       ! Apply inverse of left preconditioner to vector R if NRSTS == 0.
       ! Form V(:,1), the scaled preconditioned right hand side.
       if (nrsts == 0) then
-         call problem%psolve(t, y, ydot, savr, wk, cj, wght, r, epslin, ierr)
+         call apply_preconditioner(preconditioner, system, r(1:neq), ierr)
          npsol = 1
          if (ierr /= 0) then
             iflag = psol_iflag(ierr)
@@ -395,9 +353,9 @@ contains
 
          ! Call routine precond_matvec to compute VNEW = ABAR*V(LL), where ABAR is
          ! the matrix A with scaling and inverse preconditioner factors applied.
-         call precond_matvec(neq, y, t, ydot, savr, v(1, ll), wght, z, problem, ires, &
-                             v(1, ll + 1), wk, cj, epslin, ierr, nres, npsol)
-         if (ires < 0) return
+         call precond_matvec(neq, system, preconditioner, v(1, ll), wght, z, ires, &
+                             v(1, ll + 1), wk, ierr, npsol)
+         if (ires /= 0) return
          if (ierr /= 0) then
             iflag = psol_iflag(ierr)
             return
@@ -489,12 +447,12 @@ contains
    end subroutine gmres
 
    pure function psol_iflag(ierr) result(iflag)
-   !! Value of the error flag `iflag` of `gmres` for a nonzero error flag `ierr` of
-   !! `psol`: `-1` (unrecoverable error) if `ierr < 0`, and `3` (recoverable error: the
+   !! Value of the error flag `iflag` of `gmres` for a nonzero error flag `ierr` of the
+   !! preconditioner: `-1` (unrecoverable error) if `ierr < 0`, and `3` (recoverable error: the
    !! preconditioner is out of date) if `ierr > 0`.
 
       integer, intent(in) :: ierr
-         !! Error flag from `psol`.
+         !! Error flag of the preconditioner.
       integer :: iflag
 
       iflag = 0
@@ -572,8 +530,8 @@ contains
 
    end subroutine gmres_solution
 
-   impure subroutine precond_matvec(neq, y, t, ydot, savr, v, wght, ydottemp, problem, &
-                                    ires, z, vtemp, cj, epslin, ierr, nres, npsol)
+   impure subroutine precond_matvec(neq, system, preconditioner, v, wght, ydottemp, ires, &
+                                    z, vtemp, ierr, npsol)
    !! This routine computes the matrix-vector product:
    !!
    !! $$ z = D^{-1} P^{-1} (\partial F / \partial y) D v $$
@@ -584,68 +542,54 @@ contains
    !!
    !! \(D\) is a diagonal scaling matrix, and \(P\) is the left preconditioning matrix.
    !! \(v\) is assumed to have L-2 norm equal to 1. The product is stored in \(z\) and is
-   !! computed by means of a difference quotient, a call to `res`, and one call to `psol`.
+   !! computed by means of a difference quotient, an evaluation of the residual, and one call of the
+   !! preconditioner.
    !!
    !! In DASKR: `DATV`.
 
 
       integer, intent(in) :: neq
          !! Problem size.
-      real(dp), intent(in) :: y(neq)
-         !! Current dependent variables.
-      real(dp), intent(in) :: t
-         !! Current independent variable.
-      real(dp), intent(in) :: ydot(neq)
-         !! Current derivatives of dependent variables.
-      real(dp), intent(in) :: savr(neq)
-         !! Current residual evaluated at `(t, y, ydot)`.
+      type(newton_system), intent(inout) :: system
+         !! Current point, and evaluation of the residual.
+      class(base_preconditioner), allocatable, intent(inout) :: preconditioner
+         !! Left preconditioner.
       real(dp), intent(in) :: v(neq)
          !! Orthonormal vector (can be the same as `z`).
       real(dp), intent(in) :: wght(neq)
          !! Scaling factors. `1/wght(i)` are the diagonal elements of the matrix \(D\).
       real(dp), intent(out) :: ydottemp(neq)
          !! Work array used to store the incremented value of `ydot`.
-      class(dae_problem), intent(inout) :: problem
-         !! The problem: residual and preconditioner routines.
       integer, intent(out) :: ires
-         !! Error flag from `res`.
+         !! Error flag of the residual, nonzero if it failed.
       real(dp), intent(out) :: z(neq)
          !! Desired scaled matrix-vector product.
       real(dp), intent(out) :: vtemp(neq)
          !! Work array used to store the unscaled version of `v`.
-      real(dp), intent(in) :: cj
-         !! Scalar used in forming the system Jacobian.
-      real(dp), intent(in) :: epslin
-         !! Tolerance for linear system.
       integer, intent(out) :: ierr
-         !! Error flag from `psol`.
-      integer, intent(inout) :: nres
-         !! Number of calls to `res`.
+         !! Error flag of the preconditioner.
       integer, intent(inout) :: npsol
-         !! Number of calls to `psol`.
+         !! Number of calls of the preconditioner.
 
       ! Set VTEMP = D * V.
       vtemp = v/wght
 
       ! Store Y in Z and increment Z by VTEMP.
       ! Store YDOT in YDOTTEMP and increment YDOTTEMP by VTEM*CJ.
-      ydottemp = ydot + vtemp*cj
-      z = y + vtemp
+      ydottemp = system%ydot + vtemp*system%cj
+      z = system%y + vtemp
 
       ! Call RES with incremented Y, YDOT arguments
       ! stored in Z, YDOTTEMP. VTEMP is overwritten with new residual.
-      ires = 0
-      call problem%residual(t, z, ydottemp, cj, vtemp, ires)
-      nres = nres + 1
-      if (ires < 0) return
+      call system%eval_residual(z, ydottemp, vtemp, ires)
+      if (ires /= 0) return
 
       ! Set Z = (dF/dY) * VBAR using difference quotient.
       ! (VBAR is old value of VTEMP before calling RES)
-      z = vtemp - savr
+      z = vtemp - system%residual
 
       ! Apply inverse of left preconditioner to Z.
-      ierr = 0
-      call problem%psolve(t, y, ydot, savr, ydottemp, cj, wght, z, epslin, ierr)
+      call apply_preconditioner(preconditioner, system, z, ierr)
       npsol = npsol + 1
       if (ierr /= 0) return
 

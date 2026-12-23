@@ -4,7 +4,7 @@ module daskr_rbdpre
 !! This module is provided to assist in the generation and solution of preconditioner
 !! matrices for problems arising from reaction-transport systems. More specifically, the
 !! type [[rbd_preconditioner]] is intended as an *auxiliary* tool for the user-supplied
-!! preconditioner callbacks called by [[daskr]] when the Krylov method is selected.
+!! preconditioner of the Krylov method.
 !!
 !! These routines are meant for a DAE system obtained from a system of reaction-transport
 !! PDEs, in which some of the PDE variables obey differential equations, and the rest obey
@@ -43,19 +43,18 @@ module daskr_rbdpre
 !!
 !! ## Usage
 !!
-!! A program holds a [[rbd_preconditioner]] (for example, in the data behind the `data`
-!! pointer of the callbacks) and:
+!! Alone, \(A_R\) is a preconditioner without the spatial coupling:
 !!
-!! * calls `init(mx, my, ns, nsd, ierr)` once, to set the mesh; the object owns all its
-!!   arrays, so that several objects (with different meshes) can coexist, also in
-!!   different threads;
-!! * calls `setup(rblock, t, u, r0, rwt, cj, ierr)` from its `psetup` callback. The
-!!   argument `r0` is the current value of the reaction vector \(R\), for example saved
-!!   by the user's `res`; alternatively, the program can compute it with `rblock` in
-!!   `psetup`;
-!! * calls `solve(b, ierr)` from its `psolve` callback, for the solution of systems
-!!   \(A_R x = b\), and does any other linear system solving required by the
-!!   preconditioner.
+!! ```fortran
+!! status = solver%initialize(res, neq, config, linear_solver=krylov_solver( &
+!!    rbd_preconditioner(mx, my, ns, nsd, rblock)))
+!! ```
+!!
+!! More often it is a factor of a preconditioner that the user writes, an extension of
+!! [[base_preconditioner]] with a component [[rbd_preconditioner]]. The procedures of the
+!! preconditioner then call those of the factor: `initialize`, `setup` and `solve`. If the
+!! program already has the current value of the reaction vector \(R\), for example saved by
+!! `res`, call `factorize` instead of `setup`, which computes it with `rblock`.
 !!
 !! The ID array of the algebraic components is not set by the type; the first `nsd`
 !! variables at each mesh point are the differential ones.
@@ -76,16 +75,18 @@ module daskr_rbdpre
 !!    Consistent Initial Condition Calculation for Differential-Algebraic Systems,
 !!    SIAM Journal on Scientific Computing 19.5 (1998): 1495-1512.
 
+   use iso_c_binding, only: c_ptr
    use daskr_kinds, only: dp, i8, one
+   use daskr_solver_types, only: base_preconditioner, newton_system
    implicit none
    private
 
    public :: rblock_t, rbd_preconditioner
 
    abstract interface
-      impure subroutine rblock_t(t, jx, jy, uxy, rxy)
+      impure subroutine rblock_t(t, jx, jy, uxy, rxy, data)
       !! User routine that computes a single block of \(R\).
-         import :: dp
+         import :: c_ptr, dp
          real(dp), intent(in) :: t
             !! Current independent variable.
          integer, intent(in) :: jx
@@ -96,23 +97,35 @@ module daskr_rbdpre
             !! Block of `ns` dependent variables at spatial point `(jx,jy)`.
          real(dp), intent(out) :: rxy(*)
             !! Block `(jx,jy)` of \(R\).
+         type(c_ptr), value :: data
+            !! User data.
       end subroutine rblock_t
    end interface
 
-   type :: rbd_preconditioner
+   type, extends(base_preconditioner) :: rbd_preconditioner
    !! Block-diagonal reaction-based preconditioner without grouping, for a 2D rectangular
    !! mesh. It owns the mesh parameters and the factors of the blocks.
    !!
    !! Error flags `ierr` of `setup` and `solve`: `0` success; `k > 0` a zero pivot was
-   !! found
-   !! at the `k`-th stage in one of the LU factorizations (recoverable); `-99` the object
-   !! is
-   !! not initialized or the size of an argument is wrong.
+   !! found at the `k`-th stage in one of the LU factorizations (recoverable); `-99` the
+   !! object is not initialized or the size of an argument is wrong.
       private
-      integer :: mx = 0
-      integer :: my = 0
-      integer :: ns = 0
-      integer :: nsd = 0
+      integer, public :: mx = 0
+         !! Number of mesh points in x-direction, `>= 1`.
+      integer, public :: my = 0
+         !! Number of mesh points in y-direction, `>= 1`.
+      integer, public :: ns = 0
+         !! Number of PDE variables, the size of each block, `>= 1`.
+      integer, public :: nsd = 0
+         !! Number of differential PDE variables: the first `nsd` variables at each spatial
+         !! point have time derivatives, and the remaining `ns - nsd` do not;
+         !! `0 <= nsd <= ns`.
+      procedure(rblock_t), pointer, nopass, public :: rblock => null()
+         !! User routine that computes a single block of \(R\).
+      logical :: ready = .false.
+         !! `initialize` succeeded.
+      real(dp), allocatable :: r0(:)
+         !! Reaction vector.
       real(dp), allocatable :: bd(:)
          !! LU factors of the diagonal blocks.
       integer, allocatable :: ipbd(:)
@@ -122,18 +135,24 @@ module daskr_rbdpre
       real(dp), allocatable :: uw(:)
          !! Copy of `u`, which is perturbed.
       logical, private :: factored = .false.
-         !! `setup` succeeded since `init`: `solve` can be called.
+         !! `factorize` succeeded since `initialize`: `solve` can be called.
    contains
-      procedure :: init => rbd_preconditioner_init
+      procedure :: check => rbd_preconditioner_check
+      procedure :: initialize => rbd_preconditioner_initialize
+      procedure :: factorize => rbd_preconditioner_factorize
       procedure :: setup => rbd_preconditioner_setup
       procedure :: solve => rbd_preconditioner_solve
    end type rbd_preconditioner
 
+   interface rbd_preconditioner
+      module procedure :: new_rbd_preconditioner
+   end interface rbd_preconditioner
+
 contains
 
    impure subroutine rbd_factor(t, mx, my, mp, mpd, u, r0, rblock, r1, rewt, cj, bd, &
-                                ipbd, ierr)
-   !! Kernel of `rbd_preconditioner%setup`: generates and factorizes the diagonal blocks
+                                ipbd, data, ierr)
+   !! Kernel of `rbd_preconditioner%factorize`: generates and factorizes the diagonal blocks
    !! of \(c_J I_d - \partial R/ \partial u\) for a mesh of `mx` by `my` points, with `mp`
    !! variables per point, the first `mpd` of them differential. `u` is perturbed and
    !! restored.
@@ -152,6 +171,7 @@ contains
       real(dp), intent(in) :: cj
       real(dp), intent(out) :: bd(*)
       integer, intent(out) :: ipbd(*)
+      type(c_ptr), intent(in) :: data
       integer, intent(inout) :: ierr
 
       real(dp) :: del, dfac, fac, uj, srur
@@ -176,7 +196,7 @@ contains
                del = max(srur*abs(uj), dfac/rewt(j))
                u(j) = u(j) + del
                fac = -one/del
-               call rblock(t, jx, jy, u(j0 + 1), r1)
+               call rblock(t, jx, jy, u(j0 + 1), r1, data)
                do i = 1, mp
                   bd(ibd + i) = (r1(i) - r0(j0 + i))*fac
                end do
@@ -237,116 +257,147 @@ contains
       if (allocated(self%ipbd)) deallocate (self%ipbd)
       if (allocated(self%r1)) deallocate (self%r1)
       if (allocated(self%uw)) deallocate (self%uw)
+      if (allocated(self%r0)) deallocate (self%r0)
    end subroutine rbd_preconditioner_free
 
-   pure subroutine rbd_preconditioner_init(self, mx, my, ns, nsd, ierr)
-   !! Sets the mesh parameters and allocates the arrays. It can be called again to change
-   !! the mesh.
-      class(rbd_preconditioner), intent(inout) :: self
+   impure function new_rbd_preconditioner(mx, my, ns, nsd, rblock) &
+      result(preconditioner)
+   !! Preconditioner with these components (see [[rbd_preconditioner]]).
       integer, intent(in) :: mx
-         !! Number of mesh points in x-direction, `>= 1`.
       integer, intent(in) :: my
-         !! Number of mesh points in y-direction, `>= 1`.
       integer, intent(in) :: ns
-         !! Number of PDE variables, the size of each block, `>= 1`.
       integer, intent(in) :: nsd
-         !! Number of differential PDE variables: the first `nsd` variables at each
-         !! spatial
-         !! point have time derivatives, and the remaining `ns - nsd` do not;
-         !! `0 <= nsd <= ns`.
-      integer, intent(out) :: ierr
-         !! `0` success; `1`, `2`, `3`, `4`: illegal `mx`, `my`, `ns`, `nsd`; `5`: out of
-         !! memory (or an array with more than `huge(0)` elements). The object is
-         !! unusable after an error; after
-         !! out of memory it holds no memory.
+      procedure(rblock_t) :: rblock
+      type(rbd_preconditioner) :: preconditioner
 
-      self%ns = 0
-      self%factored = .false.
-      if (mx < 1) then
+      preconditioner%mx = mx
+      preconditioner%my = my
+      preconditioner%ns = ns
+      preconditioner%nsd = nsd
+      preconditioner%rblock => rblock
+   end function new_rbd_preconditioner
+
+   pure function rbd_preconditioner_check(self, neq) result(ierr)
+   !! Checks the components for a problem of size `neq`: `0` legal; `1`, `2`, `3`, `4`: illegal `mx`, `my`,
+   !! `ns`, `nsd`; `5`:
+   !! `neq` is not `ns*mx*my`, or `rblock` is not associated.
+      class(rbd_preconditioner), intent(in) :: self
+      integer, intent(in) :: neq
+      integer :: ierr
+
+      if (self%mx < 1) then
          ierr = 1
-      else if (my < 1) then
+      else if (self%my < 1) then
          ierr = 2
-      else if (ns < 1) then
+      else if (self%ns < 1) then
          ierr = 3
-      else if (nsd < 0 .or. nsd > ns) then
+      else if (self%nsd < 0 .or. self%nsd > self%ns) then
          ierr = 4
+      else if (int(self%ns, i8)*self%mx*self%my /= neq &
+               .or. .not. associated(self%rblock)) then
+         ierr = 5
       else
          ierr = 0
       end if
+   end function rbd_preconditioner_check
+
+   impure subroutine rbd_preconditioner_initialize(self, neq, ierr)
+   !! Checks the components and allocates the arrays. The object is unusable after an error;
+   !! after out of memory it holds no memory.
+      class(rbd_preconditioner), intent(inout) :: self
+      integer, intent(in) :: neq
+         !! Problem size, `ns*mx*my`.
+      integer, intent(out) :: ierr
+         !! `0` success; `-1` illegal components (see `check`); `1` out of memory (or an
+         !! array with more than `huge(0)` elements).
+
+      self%ready = .false.
+      self%factored = .false.
+      ierr = 0
+      if (self%check(neq) /= 0) ierr = -1
       if (ierr /= 0) return
 
-      self%mx = mx
-      self%my = my
-      self%ns = ns
-      self%nsd = nsd
       call rbd_preconditioner_free(self)
-      if (int(ns, i8)*ns*mx*my > huge(0)) then
-         ierr = 5
-         self%ns = 0
-         return
-      end if
-      allocate (self%bd(ns*ns*mx*my), self%ipbd(ns*mx*my), self%r1(ns), &
-                self%uw(ns*mx*my), stat=ierr)
+      ierr = 1
+      if (int(self%ns, i8)*neq > huge(0)) return
+      allocate (self%bd(self%ns*neq), self%ipbd(neq), self%r1(self%ns), self%uw(neq), &
+                self%r0(neq), stat=ierr)
       if (ierr /= 0) then
-         ierr = 5
-         self%ns = 0
+         ierr = 1
          call rbd_preconditioner_free(self)
          return
       end if
       self%bd = 0
       self%ipbd = 0
+      self%ready = .true.
 
-   end subroutine rbd_preconditioner_init
+   end subroutine rbd_preconditioner_initialize
 
-   impure subroutine rbd_preconditioner_setup(self, rblock, t, u, r0, rwt, cj, ierr)
+   impure subroutine rbd_preconditioner_setup(self, system, ierr)
+   !! Computes the reaction vector with `rblock`, then calls `factorize`.
+      class(rbd_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      integer, intent(out) :: ierr
+
+      integer :: j, jx, jy
+
+      ierr = -99
+      if (.not. self%ready .or. system%neq /= self%ns*self%mx*self%my) return
+      self%uw = system%y
+      j = 1
+      do jy = 1, self%my
+         do jx = 1, self%mx
+            call self%rblock(system%t, jx, jy, self%uw(j), self%r0(j), &
+                             system%data)
+            j = j + self%ns
+         end do
+      end do
+      call self%factorize(system, self%r0, ierr)
+
+   end subroutine rbd_preconditioner_setup
+
+   impure subroutine rbd_preconditioner_factorize(self, system, r0, ierr)
    !! Generates the block-diagonal matrix \(c_J I_d - \partial R/ \partial u\) by
    !! difference quotients, one block per spatial point, and factorizes each block
-   !! ([[dgefa]]). To be called from `psetup`.
+   !! ([[dgefa]]).
       class(rbd_preconditioner), intent(inout) :: self
-      procedure(rblock_t) :: rblock
-         !! User routine that computes a single block of \(R\).
-      real(dp), intent(in) :: t
-         !! Independent variable.
-      real(dp), intent(in) :: u(:)
-         !! Solution, of size `ns*mx*my`.
+      type(newton_system), intent(inout) :: system
+         !! Current point.
       real(dp), intent(in) :: r0(:)
          !! Current value of the vector \(R(t,u)\), of size `ns*mx*my`.
-      real(dp), intent(in) :: rwt(:)
-         !! Reciprocal error weights, of size `ns*mx*my`.
-      real(dp), intent(in) :: cj
-         !! Scalar of the iteration matrix.
       integer, intent(out) :: ierr
          !! `0` success; `k > 0` zero pivot; `-99` not initialized or wrong size.
 
       ierr = 0
       self%factored = .false.
-      if (self%ns < 1) then
+      if (.not. self%ready) then
          ierr = -99
          return
       end if
-      if (size(u) /= self%ns*self%mx*self%my .or. size(r0) /= size(u) &
-          .or. size(rwt) /= size(u)) then
+      if (system%neq /= self%ns*self%mx*self%my .or. size(r0) /= system%neq) then
          ierr = -99
          return
       end if
-      self%uw = u
-      call rbd_factor(t, self%mx, self%my, self%ns, self%nsd, self%uw, r0, rblock, &
-                      self%r1, rwt, cj, self%bd, self%ipbd, ierr)
+      self%uw = system%y
+      call rbd_factor(system%t, self%mx, self%my, self%ns, self%nsd, self%uw, r0, &
+                      self%rblock, self%r1, system%weights, system%cj, self%bd, self%ipbd, system%data, &
+                      ierr)
       self%factored = ierr == 0
 
-   end subroutine rbd_preconditioner_setup
+   end subroutine rbd_preconditioner_factorize
 
-   pure subroutine rbd_preconditioner_solve(self, b, ierr)
-   !! Solves \(A_R x = b\) with the LU factors of the last `setup` ([[dgesl]]). To be
-   !! called from `psolve`.
-      class(rbd_preconditioner), intent(in) :: self
-      real(dp), intent(inout) :: b(:)
+   impure subroutine rbd_preconditioner_solve(self, system, b, ierr)
+   !! Solves \(A_R x = b\) with the LU factors of the last `setup` or `factorize`
+   !! ([[dgesl]]).
+      class(rbd_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
          !! Right-hand side on entry, solution on return.
       integer, intent(out) :: ierr
-         !! `0` success; `-99` no successful `setup` since `init`, or wrong size of `b`.
+         !! `0` success; `-99` no successful `setup` or `factorize` since `initialize`, or
+         !! wrong size.
 
-      if (.not. self%factored .or. self%ns < 1 &
-          .or. size(b) /= self%ns*self%mx*self%my) then
+      if (.not. self%factored .or. system%neq /= self%ns*self%mx*self%my) then
          ierr = -99
          return
       end if

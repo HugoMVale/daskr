@@ -34,8 +34,8 @@ Krylov linear solvers, and root finding. It is a modernization of the Fortran 77
 DASKR.
 
 The Fortran API is the module [[daskr]]: a [[daskr_solver]] configured with a
-[[daskr_config]] and the procedures of the problem in a [[daskr_callbacks]]. Its
-operations return a [[daskr_status]]. The programs in `example/` show complete uses; the
+[[daskr_config]], with the procedures of the problem and a linear solver, such as
+[[banded_solver]] or [[krylov_solver]]. Its operations return a [[daskr_status]]. The programs in `example/` show complete uses; the
 C API is described in [Use from C](page/c.html).
 
 Guides: [Building and installing](page/building.html), [Use from Fortran](page/fortran.html),

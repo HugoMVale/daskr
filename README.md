@@ -69,9 +69,8 @@ library for C, and the other details are in the documentation.
 
 ## Usage
 
-The problem is described in a `daskr_callbacks` (the residual, and optionally the Jacobian,
-the preconditioner and the root functions), the options in a `daskr_config`, and the
-integration is done by a `daskr_solver`. The solution of $\dot{y} = -y$:
+The integration is done by a `daskr_solver`. It receives the residual and optionally the root
+functions, the options, in a `daskr_config`, and the linear solver, an object. The solution of $\dot{y} = -y$:
 
 ```fortran
 module decay_problem
@@ -93,22 +92,20 @@ end module decay_problem
 
 program decay
    use iso_fortran_env, only: real64
-   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_status
+   use daskr, only: daskr_config, daskr_solver, daskr_status
    use decay_problem, only: res
    implicit none
    integer, parameter :: dp = real64
 
-   type(daskr_callbacks) :: callbacks
    type(daskr_config) :: config
    type(daskr_solver) :: solver
    type(daskr_status) :: status
    real(dp) :: y(1), ydot(1), t
 
-   callbacks%res => res
    config%rtol = [1.0e-8_dp]
    config%atol = [1.0e-10_dp]
 
-   status = solver%initialize(callbacks, neq=1, config=config)
+   status = solver%initialize(res, neq=1, config=config)
    if (.not. status%ok()) error stop trim(status%message())
 
    y = [1.0_dp]

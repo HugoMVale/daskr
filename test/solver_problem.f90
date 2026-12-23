@@ -2,9 +2,9 @@ module solver_problem
 !! Test problem of the linear solvers: `u' = c*laplacian(u) - u**2` on a square grid of
 !! `m*m` points, with the algebraic equations `u = 0` on the boundary.
 
-   use iso_c_binding, only: c_ptr
+   use iso_c_binding, only: c_null_ptr, c_ptr
    use iso_fortran_env, only: real64
-   use daskr, only: base_linear_solver, daskr_callbacks, daskr_config, daskr_solver, &
+   use daskr, only: base_linear_solver, daskr_config, daskr_solver, &
       daskr_statistics, daskr_status, DASKR_IC_ALGEBRAIC
    implicit none
    private
@@ -15,7 +15,7 @@ module solver_problem
    real(dp), parameter, public :: coeff = 0.1_dp*(m - 1)**2
    real(dp), parameter, public :: tol = 1.0e-6_dp
 
-   public :: interior, integrate, sparse_pattern, sparse_jac
+   public :: interior, integrate, jac, sparse_pattern, sparse_jac
 
 contains
 
@@ -128,13 +128,10 @@ contains
       end do
    end subroutine sparse_jac
 
-   impure subroutine integrate(builtin, user_jac, ic, y, stats, status, linear_solver, &
-                                  used)
-   !! Integrates from 0 to 1 with the linear solver `builtin` (`daskr_config`), or with the
-   !! object `linear_solver`. `ic`: compute the initial values. `used`: copy of the object after the
-   !! integration; not allocated without `linear_solver`.
-      integer, intent(in) :: builtin
-      logical, intent(in) :: user_jac, ic
+   impure subroutine integrate(ic, y, stats, status, linear_solver, used)
+   !! Integrates from 0 to 1 with `linear_solver`, or with the default one. `ic`: compute the
+   !! initial values. `used`: copy of the object after the integration.
+      logical, intent(in) :: ic
       real(dp), intent(out) :: y(neq)
       type(daskr_statistics), intent(out) :: stats
       type(daskr_status), intent(out) :: status
@@ -142,25 +139,19 @@ contains
       class(base_linear_solver), allocatable, intent(out), optional :: used
 
       class(base_linear_solver), pointer :: current
-      type(daskr_callbacks) :: callbacks
       type(daskr_config) :: config
       type(daskr_solver), target :: solver
       real(dp) :: ydot(neq), y0(neq), ydot0(neq), t, x, z
       integer :: k, ierr, pass
 
-      callbacks%res => res
-      if (user_jac) callbacks%jac => jac
       config%rtol = [tol]
       config%atol = [tol]
-      config%linear_solver = builtin
-      config%ml = m
-      config%mu = m
       if (ic) then
          config%initial_conditions = DASKR_IC_ALGEBRAIC
          config%algebraic = [(.not. interior(k), k=1, neq)]
       end if
       y = 0
-      status = solver%initialize(callbacks, neq, config, linear_solver=linear_solver)
+      status = solver%initialize(res, neq, config, linear_solver=linear_solver)
       if (.not. status%ok()) return
 
       do k = 1, neq
@@ -170,7 +161,7 @@ contains
       end do
       ydot0 = 0
       ierr = 0
-      call res(neq, 0.0_dp, y0, ydot0, 0.0_dp, ydot, ierr, callbacks%data)
+      call res(neq, 0.0_dp, y0, ydot0, 0.0_dp, ydot, ierr, c_null_ptr)
       ydot0 = -ydot
       if (ic) then
          ! Not with `where`: flang 22 crashes on a function call in its mask
