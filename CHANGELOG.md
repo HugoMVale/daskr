@@ -21,10 +21,15 @@ change.
 
 - The dependency on BLAS, the option `blas_option` of meson, and the OpenBLAS link in
   `fpm.toml`. The few vector operations needed are now part of the library
-  (`daskr_vector`), with the results of the reference BLAS, bit by bit.
+  (`daskr_vector`), with the results of the reference BLAS, bit by bit
+  (except the dot products, see below).
 
 ### Changed
 
+- The Krylov method adds its dot products in eight partial sums, which compilers can
+  vectorize: a GMRES iteration takes 3-18 % less time (gfortran, x86-64). The results
+  change by rounding errors, and the counts of steps and iterations can change slightly. They
+  are those of the original DASKR with the same dot product. The direct methods do not change.
 - The LINPACK routines `dgefa`, `dgesl`, `dgbfa` and `dgbsl` are ported directly from the
   original LINPACK, instead of John Burkardt's Fortran 90 versions (LGPL). The dense ones skip
   zero multipliers again, which makes the dense solver much faster for matrices with many
