@@ -17,11 +17,13 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gfortran valgrind meson ninja-build
+          sudo apt-get install -y gfortran valgrind meson ninja-build pkg-config \
+            liblapack-dev libsuitesparse-dev
 
       - name: Build
         run: |
-          meson setup build_valgrind --buildtype=debug -Dbuild_tests=true -Dvalgrind_tests=true
+          meson setup build_valgrind --buildtype=debug -Dbuild_tests=true -Dvalgrind_tests=true \
+            -Dlapack=enabled -Dklu=enabled
           meson compile -C build_valgrind
 
       - name: Test with Valgrind

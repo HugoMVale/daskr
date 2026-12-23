@@ -19,6 +19,7 @@ module daskr_state
    use daskr_nonlinear, only: newton_init, newton_state
    use daskr_linear_solver, only: linear_solver, direct_solver
    use daskr_krylov, only: krylov_solver
+   use daskr_external_solver, only: external_solver
    use daskr_initial, only: ic_solve
    use daskr_roots, only: root_check, root_init, root_state
    implicit none
@@ -97,6 +98,8 @@ module daskr_state
          !! calculation (`rwork(15)`).
       real(dp) :: stptol = zero
          !! Tolerance of the step in the initial condition calculation (`rwork(14)`).
+      logical :: external = .false.
+         !! The linear solver is an object of the user, which is not in the state.
       logical :: krylov = .false.
          !! Krylov linear solver (`info(12)`).
       logical :: has_psetup = .false.
@@ -179,7 +182,9 @@ contains
 
       associate (c => self%config)
          self%bdf%maxord = c%max_order
-         if (c%krylov) then
+         if (c%external) then
+            ierr = 0
+         else if (c%krylov) then
             call self%krylov%init(self%neq, c%maxl, c%kmp, c%nrmax, c%has_psetup, ierr)
          else
             call self%direct%init(self%neq, c%banded, c%analytic_jacobian, c%ml, c%mu, &
@@ -320,7 +325,7 @@ contains
    end subroutine release_state
 
    impure subroutine solver_state_run(self, problem, t, tout, y, ydot, rtol, atol, &
-                                      jroot, idid, ierr)
+                                      jroot, idid, ierr, external)
    !! Integrates from `t` towards `tout`: the first call (`jstart = 0`) or a
    !! continuation. On return, `idid` tells why it stopped, and `jstart` is `-1` after a
    !! failure. `ierr /= 0` if the input is illegal, with a code of
@@ -347,8 +352,15 @@ contains
          !! Completion code.
       integer, intent(out) :: ierr
          !! Code of the illegal input, or `0`.
+      type(external_solver), intent(inout) :: external
+         !! Linear solver of the user, used if `config%external` is `.true.`. Not in the
+         !! state: a pure procedure cannot have an `intent(out)` argument with polymorphic
+         !! components.
 
-      if (self%config%krylov) then
+      if (self%config%external) then
+         call run_steps(self, external, problem, t, tout, y, ydot, rtol, atol, &
+                        jroot, idid, ierr)
+      else if (self%config%krylov) then
          call run_steps(self, self%krylov, problem, t, tout, y, ydot, rtol, atol, &
                         jroot, idid, ierr)
       else

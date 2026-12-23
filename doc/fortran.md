@@ -68,3 +68,65 @@ preconditioner ([[example_heat]]) or the incomplete LU one ([[example_heat_ilu]]
 web problem with the reaction-based preconditioners ([[example_web]]) or the incomplete LU one
 ([[example_web_ilu]]). The heat examples also find roots. The tests in
 [`test/`](https://github.com/HugoMVale/daskr/tree/main/test) exercise the options. Every type and procedure is documented in these pages: start with [[daskr]].
+
+## Linear solvers as objects (experimental)
+
+By default, `config%linear_solver` selects one of the solvers of the library. Instead,
+`initialize` accepts an object:
+
+```fortran
+use daskr, only: banded_solver
+use daskr_klu, only: klu_solver     ! separate library, option `klu` of meson
+
+status = solver%initialize(callbacks, neq, config, linear_solver=banded_solver(ml, mu))
+status = solver%initialize(callbacks, neq, config, linear_solver=klu_solver(colptr, rowind))
+```
+
+A program can write its own solver: a type that extends `base_linear_solver`, with two
+procedures. This one is for a system whose iteration matrix is diagonal:
+
+```fortran
+type, extends(base_linear_solver) :: diagonal_solver
+   real(dp), allocatable :: d(:)
+contains
+   procedure :: setup
+   procedure :: solve
+end type
+
+subroutine setup(self, system, ierr)       ! dG/dy + cj*dG/dydot at the current point
+   class(diagonal_solver), intent(inout) :: self
+   type(newton_system), intent(inout) :: system
+   integer, intent(out) :: ierr
+   self%d = 2*system%y + system%cj         ! G = ydot + y**2
+   ierr = SOLVER_SUCCESS
+end subroutine
+
+subroutine solve(self, system, b, ierr)    ! b becomes the solution
+   class(diagonal_solver), intent(inout) :: self
+   type(newton_system), intent(inout) :: system
+   real(dp), intent(inout) :: b(system%neq)
+   integer, intent(out) :: ierr
+   b = b/self%d
+   ierr = SOLVER_SUCCESS
+end subroutine
+```
+
+`initialize` keeps a copy of the object. To read data from it after an integration, such as
+counts that the solver keeps:
+
+```fortran
+type(daskr_solver), target :: solver
+class(base_linear_solver), pointer :: current
+
+current => solver%get_linear_solver()
+select type (current)
+type is (diagonal_solver)
+   print *, current%d
+end select
+```
+
+The pointer is valid until the next `initialize` or `start`, which make a new copy.
+
+To use another library for a dense, banded or sparse matrix, extend `dense_solver`,
+`banded_solver` or `sparse_solver`, and override only the factorization and the solution. The
+solvers of `extras/lapack` and `extras/klu` are examples.

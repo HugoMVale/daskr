@@ -24,6 +24,8 @@ module daskr_api
       illegal_not_initialized, illegal_not_started, illegal_nrmax, illegal_nrt, &
       illegal_option, illegal_rtol, illegal_size, illegal_tol_zero, &
       illegal_tout_equal_t, illegal_y_constraints
+   use daskr_external_solver, only: external_solver
+   use daskr_solver_types, only: base_linear_solver
    use daskr_norms, only: check_initial_constraints
    use daskr_state, only: solver_options, solver_state, solver_state_init, &
       release_state, copy_options, phi_columns, krylov_defaults, ic_defaults, &
@@ -152,6 +154,10 @@ module daskr_api
       real(dp), allocatable :: y(:), ydot(:)
       integer, allocatable :: jroot(:)
       real(dp) :: t = zero
+      class(base_linear_solver), allocatable :: linear_solver
+         !! The linear solver that `initialize` received, if any; never used, only copied.
+      type(external_solver) :: external
+         !! The copy in use.
    contains
       procedure :: initialize => daskr_solver_initialize
       procedure :: start => daskr_solver_start
@@ -162,9 +168,23 @@ module daskr_api
       procedure :: set_max_order => daskr_solver_set_max_order
       procedure :: statistics => daskr_solver_statistics
       procedure :: tolerances => daskr_solver_tolerances
+      procedure :: get_linear_solver => daskr_solver_get_linear_solver
    end type daskr_solver
 
 contains
+
+   impure function daskr_solver_get_linear_solver(self) result(linear_solver)
+   !! The linear solver object in use: the copy of the one that `initialize` received, for
+   !! instance to read the counts that it keeps. Not associated if `initialize` received
+   !! none. The actual argument needs the attribute `target`. The pointer is valid until the
+   !! next `initialize` or `start`: each of them makes a new copy of the original object.
+      class(daskr_solver), intent(in), target :: self
+      class(base_linear_solver), pointer :: linear_solver
+
+      linear_solver => null()
+      if (.not. self%initialized .or. .not. self%options%external) return
+      if (allocated(self%external%solver)) linear_solver => self%external%solver
+   end function daskr_solver_get_linear_solver
 
    pure function illegal(reason) result(status)
    !! Status of an illegal input.
@@ -174,7 +194,8 @@ contains
       status = daskr_status(DASKR_ILLEGAL_INPUT, reason)
    end function illegal
 
-   impure function daskr_solver_initialize(self, callbacks, neq, config, nroots) &
+   impure function daskr_solver_initialize(self, callbacks, neq, config, nroots, &
+                                         linear_solver) &
       result(status)
    !! Checks the configuration, allocates the solver and prepares it. Calling it again
    !! re-initializes the solver. `nroots` is the number of root functions (default 0). If
@@ -189,6 +210,10 @@ contains
          !! Options.
       integer, intent(in), optional :: nroots
          !! Number of root functions.
+      class(base_linear_solver), intent(in), optional :: linear_solver
+         !! Linear solver, instead of that of `config%linear_solver`, which must then have
+         !! its default value. The solver keeps a copy; `get_linear_solver` gives access to
+         !! it.
       type(daskr_status) :: status
 
       integer :: ierr, nrt
@@ -223,6 +248,11 @@ contains
          return
       end if
 
+      if (present(linear_solver) .and. config%linear_solver /= DASKR_DENSE) then
+         status = illegal(illegal_option)
+         return
+      end if
+
       ! Everything is legal: commit. The allocations can fail; then the solver is not
       ! initialized, and nothing stays allocated.
       call make_options(neq, callbacks, config, self%options, ierr)
@@ -231,15 +261,22 @@ contains
          status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
          return
       end if
+      if (allocated(self%linear_solver)) deallocate (self%linear_solver)
+      if (allocated(self%external%solver)) deallocate (self%external%solver)
+      self%options%external = present(linear_solver)
+      if (present(linear_solver)) then
+         allocate (self%linear_solver, source=linear_solver, stat=ierr)
+         if (ierr /= 0) then
+            call release_solver(self)
+            status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
+            return
+         end if
+      end if
       self%neq = neq
       self%nroots = nrt
       self%problem%neq = neq
       self%problem%nrt = nrt
       self%problem%callbacks = callbacks
-      self%problem%ldpd = neq
-      if (config%linear_solver == DASKR_BANDED) then
-         self%problem%ldpd = int(min(2_i8*config%ml + config%mu + 1, int(huge(0), i8)))
-      end if
       call set_vectors(self, config, ierr)
       if (ierr /= 0) then
          call release_solver(self)
@@ -247,10 +284,11 @@ contains
          return
       end if
       self%t = zero
-      call build_state(self, ierr)
+      call prepare(self, ierr)
       if (ierr /= 0) then
          call release_solver(self)
          status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
+         if (ierr < 0) status = illegal(illegal_option)
          return
       end if
       self%first_call = .true.
@@ -536,6 +574,20 @@ contains
       end if
    end subroutine make_options
 
+   impure subroutine prepare(self, ierr)
+   !! Prepares the state and, if there is one, the linear solver of the user.
+      type(daskr_solver), intent(inout) :: self
+      integer, intent(out) :: ierr
+         !! `0` success; positive: out of memory; negative: the linear solver of the user
+         !! has illegal options.
+
+      call build_state(self, ierr)
+      if (ierr == 0 .and. self%options%external) then
+         call self%external%init(self%neq, self%options%analytic_jacobian, &
+                                 self%linear_solver, ierr)
+      end if
+   end subroutine prepare
+
    pure subroutine build_state(self, ierr)
    !! Sets the state to zero, with the pristine options. The next call is a first call.
       type(daskr_solver), intent(inout) :: self
@@ -579,9 +631,10 @@ contains
          return
       end if
       self%started = .false.
-      call build_state(self, ierr)
+      call prepare(self, ierr)
       if (ierr /= 0) then
          status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
+         if (ierr < 0) status = illegal(illegal_option)
          return
       end if
       self%t = t0
@@ -783,7 +836,7 @@ contains
 
          idid = 1
          call s%run(self%problem, self%t, tout, self%y, self%ydot, self%rtol, &
-                    self%atol, self%jroot, idid, ierr)
+                    self%atol, self%jroot, idid, ierr, self%external)
       end associate
 
       if (ierr /= 0) then

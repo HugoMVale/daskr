@@ -38,6 +38,8 @@ daskr_source = files(
   'src/daskr_bdf.f90',
   'src/daskr_linear_solver.f90',
   'src/daskr_krylov.f90',
+  'src/daskr_solver_types.f90',
+  'src/daskr_external_solver.f90',
   'src/daskr_nonlinear.f90',
   'src/daskr_initial.f90',
   'src/daskr_roots.f90',
@@ -136,6 +138,11 @@ endif
 # Tests
 if get_option('build_tests')
   subdir('test')
+endif
+
+# Linear solvers with other libraries
+if get_option('lapack').enabled() or get_option('klu').enabled()
+  subdir('extras')
 endif
 
 # Benchmark against SUNDIALS IDA and the original DASKR (see benchmark/meson.build)

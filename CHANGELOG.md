@@ -8,6 +8,16 @@ change.
 
 ## [Unreleased]
 
+### Added
+
+- Linear solvers as objects: `initialize` accepts a `linear_solver`, of the types
+  `dense_solver` or `banded_solver`, or of a type that the user writes (`base_linear_solver`)
+  or extends (`sparse_solver`, and the first two). `get_linear_solver` gives access to the
+  object in use. Fortran only; experimental, the interface
+  can change.
+- Optional libraries `daskr_lapack` (option `lapack` of meson) and `daskr_klu` (option `klu`),
+  with solvers of these types.
+
 ### Removed
 
 - The dependency on BLAS, the option `blas_option` of meson, and the OpenBLAS link in
