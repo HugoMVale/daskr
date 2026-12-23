@@ -16,7 +16,7 @@ endforeach
 # C examples of the C API (`c/example`), compiled with -Wall -Wextra -pedantic. They check
 # their own result: the exit status is nonzero if it is wrong.
 c_inc = include_directories('../c/include')
-c_examples = ['robertson', 'heat', 'heat_ilu']
+c_examples = ['robertson', 'heat', 'heat_ilu', 'tridiagonal']
 foreach e : c_examples
     exe = executable(
       'example-c-@0@'.format(e),

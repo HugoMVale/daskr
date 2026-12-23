@@ -149,7 +149,7 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION = 21,
     /** `max_restarts` of the Krylov method is negative. */
     DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS = 22,
-    /** `tolerance` of the Krylov method is not in the open interval (0, 1). */
+    /** `tolerance` of the Krylov method, or of an iterative daskr_user_solver(), is not in the open interval (0, 1). */
     DASKR_ILLEGAL_KRYLOV_TOLERANCE = 23,
     /** `algebraic` is NULL, but `initial_conditions` is DASKR_IC_ALGEBRAIC or
      *  `exclude_algebraic` is set. */
@@ -169,7 +169,8 @@ enum daskr_illegal_reason {
     /** No integration was started (daskr_start()). */
     DASKR_ILLEGAL_NOT_STARTED = 41,
     /** A required callback is NULL (`res`, `roots` if `nroots > 0`, `psolve` of
-     *  daskr_user_preconditioner()). */
+     *  daskr_user_preconditioner(), `solve` of daskr_user_solver()), or daskr_user_solver()
+     *  received `destroy` without `initialize`. */
     DASKR_ILLEGAL_CALLBACK = 42,
     /** An array has a wrong size (`ntol` is not 1 or `neq`). */
     DASKR_ILLEGAL_SIZE = 43,
@@ -177,6 +178,8 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_OPTION = 44,
     /** The initial conditions can only be corrected before the first step. */
     DASKR_ILLEGAL_IC_AFTER_STEP = 45,
+    /** `initialize` of daskr_user_solver() returned a negative value. */
+    DASKR_ILLEGAL_LINEAR_SOLVER = 46,
     /** The handle is NULL. */
     DASKR_ILLEGAL_NULL_HANDLE = 50,
     /** A required pointer argument, or a required pointer of the configuration, is NULL. */
@@ -394,7 +397,84 @@ typedef struct {
     double permtol;
 } daskr_ilu_options;
 
-/** @brief Counters, step sizes and orders of the integration since daskr_start(). */
+/**
+ * @brief The linear system of a Newton iteration, as the functions of daskr_user_solver()
+ *        see it. The matrix is `J = dG/dy + cj*dG/dydot`. The arrays have `neq` elements,
+ *        and are valid only during the call.
+ */
+typedef struct {
+    /** Problem size. */
+    int neq;
+    /** Independent variable. */
+    double t;
+    /** Factor of `dG/dydot` in the matrix. */
+    double cj;
+    /** Step size, in `setup`; else 0. */
+    double h;
+    /** For an iterative method, in `solve`: bound of the norm of the error, which is
+     *  `sqrt(sum((weights*error)^2)/neq)`. Else 0. */
+    double tolerance;
+    /** Solution. */
+    const double *y;
+    /** Derivative of the solution. */
+    const double *ydot;
+    /** Residual at (t, y, ydot); NULL in `solve` of a method that is not iterative. */
+    const double *residual;
+    /** Reciprocal error weights: `1/(rtol*|y| + atol)`. */
+    const double *weights;
+    /** User data of daskr_initialize(). */
+    void *data;
+    /** For an iterative method: `solve` adds its iterations (`nli` of the statistics). */
+    int iterations;
+    /** For an iterative method: `solve` adds the solutions with its preconditioner (`nps` of
+     *  the statistics). */
+    int preconditioner_solves;
+    /** For the library. */
+    void *internal;
+} daskr_newton_system;
+
+/**
+ * @brief The functions of a linear solver of the user, for daskr_user_solver(). Set the
+ *        unused members to 0 or NULL. Only `solve` is required.
+ *
+ * `setup` and `solve` return 0 on success, a positive value if they failed and a smaller step
+ * may help (for example, the matrix is singular), and a negative value to stop the
+ * integration (status DASKR_CALLBACK_STOP; for `solve` of an iterative method,
+ * DASKR_PSOLVE_FAILED).
+ *
+ * The solver works with copies of the linear solver, and makes a new one in daskr_start().
+ * `initialize` and `destroy` give each copy its own memory. `memory` is what `initialize`
+ * stored in `*memory`; without `initialize`, it is the `data` of daskr_user_solver(), which
+ * all the copies share.
+ */
+typedef struct {
+    /** Boolean: `solve` is an iterative method, which stops at `system->tolerance`. The
+     *  Newton iteration then uses the convergence test and the defaults of the Krylov
+     *  method. */
+    int iterative;
+    /** Only if `iterative`: tolerance of the linear systems relative to that of the Newton
+     *  iteration, in (0, 1); 0: the default, 0.05. */
+    double tolerance;
+    /** Allocates the memory of a copy, for a problem of size `neq`. `data` is that of
+     *  daskr_user_solver(). Returns 0 on success, a positive value if memory runs out, and a
+     *  negative value if the linear solver does not fit the problem (daskr_initialize() then
+     *  returns DASKR_ILLEGAL_INPUT). After a failure, `destroy` is not called. */
+    int (*initialize)(int neq, void *data, void **memory);
+    /** Updates the solver for the matrix at the point of `system`: usually, evaluates and
+     *  factorizes the matrix. NULL if the solver needs no update. */
+    int (*setup)(daskr_newton_system *system, void *memory);
+    /** Solves `J x = b` with the matrix of the last `setup`; `x` replaces `b` (`neq`
+     *  elements). The point of `system` can be later than that of the last `setup`. */
+    int (*solve)(daskr_newton_system *system, double *b, void *memory);
+    /** Applies an approximate inverse of the matrix to `b`, for the norm of the residual in
+     *  the calculation of the initial values. NULL: `solve`. */
+    int (*precondition)(daskr_newton_system *system, double *b, void *memory);
+    /** Releases `memory`. NULL if there is nothing to release. */
+    void (*destroy)(void *memory);
+} daskr_user_solver_functions;
+
+/** @brief Counters, step sizes and orders of the integration since daskr_start(). The
+ *         counters begin again after the calculation of the initial values. */
 typedef struct {
     int nst;          /**< Steps taken. */
     int nre;          /**< Calls of `res` by the solver. */
@@ -463,6 +543,32 @@ DASKR_EXTERN daskr_linear_solver *daskr_banded_solver(int ml, int mu, daskr_jac_
  */
 DASKR_EXTERN daskr_linear_solver *daskr_krylov_solver(
     const daskr_preconditioner *preconditioner, const daskr_krylov_options *options);
+
+/**
+ * @brief Linear solver of the user (experimental: the interface can still change).
+ *
+ * @param functions  Its functions (copied); required (daskr_initialize() reports NULL as
+ *                   illegal).
+ * @param data       Passed to `initialize`, or to the other functions if there is no
+ *                   `initialize`; may be NULL. It must stay valid as long as a solver uses
+ *                   it.
+ */
+DASKR_EXTERN daskr_linear_solver *daskr_user_solver(
+    const daskr_user_solver_functions *functions, void *data);
+
+/**
+ * @brief Residual `r = G(t, y, ydot)` at the `t` of `system`, for finite differences or
+ *        products with the matrix. Only for `setup`, `solve` and `precondition` of
+ *        daskr_user_solver(), during the call. The solver counts it (`nre`).
+ *
+ * @param system  The argument of the function.
+ * @param y       Solution (`neq` elements).
+ * @param ydot    Derivative (`neq` elements).
+ * @param r       The residual (`neq` elements); it must not overlap the other arrays.
+ * @return 0 on success. Else `res` failed: return this value from the function.
+ */
+DASKR_EXTERN int daskr_eval_residual(daskr_newton_system *system, const double *y,
+                                     const double *ydot, double *r);
 
 /** @brief Releases a linear solver. NULL is ignored. */
 DASKR_EXTERN void daskr_linear_solver_destroy(daskr_linear_solver *linear_solver);

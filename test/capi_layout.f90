@@ -5,12 +5,13 @@ module capi_layout
 !! difference is a break of the ABI.
 
    use iso_c_binding, only: c_int, c_intptr_t, c_loc, c_ptr
-   use daskr_capi, only: config_c, ilu_options_c, krylov_options_c, statistics_c
+   use daskr_capi, only: config_c, ilu_options_c, krylov_options_c, newton_system_c, &
+      solver_functions_c, statistics_c
    implicit none
    private
 
    public :: layout_config, layout_statistics, layout_krylov_options, &
-      layout_ilu_options
+      layout_ilu_options, layout_newton_system, layout_solver_functions
 
 contains
 
@@ -138,5 +139,55 @@ contains
       offsets(13) = distance(c_loc(x(1)), c_loc(x(2)))
       n = 13
    end function layout_ilu_options
+
+   impure function layout_newton_system(offsets, cap) &
+      bind(C, name='daskr_test_layout_newton_system') result(n)
+   !! As `layout_config`, for `newton_system_c`.
+      integer(c_int), intent(out) :: offsets(*)
+      integer(c_int), value :: cap
+      integer(c_int) :: n
+
+      type(newton_system_c), target :: x(2)
+
+      n = 0
+      if (cap < 14) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%neq))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%t))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%cj))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%h))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%tolerance))
+      offsets(6) = distance(c_loc(x(1)), c_loc(x(1)%y))
+      offsets(7) = distance(c_loc(x(1)), c_loc(x(1)%ydot))
+      offsets(8) = distance(c_loc(x(1)), c_loc(x(1)%residual))
+      offsets(9) = distance(c_loc(x(1)), c_loc(x(1)%weights))
+      offsets(10) = distance(c_loc(x(1)), c_loc(x(1)%data))
+      offsets(11) = distance(c_loc(x(1)), c_loc(x(1)%iterations))
+      offsets(12) = distance(c_loc(x(1)), c_loc(x(1)%preconditioner_solves))
+      offsets(13) = distance(c_loc(x(1)), c_loc(x(1)%internal))
+      offsets(14) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 14
+   end function layout_newton_system
+
+   impure function layout_solver_functions(offsets, cap) &
+      bind(C, name='daskr_test_layout_solver_functions') result(n)
+   !! As `layout_config`, for `solver_functions_c`.
+      integer(c_int), intent(out) :: offsets(*)
+      integer(c_int), value :: cap
+      integer(c_int) :: n
+
+      type(solver_functions_c), target :: x(2)
+
+      n = 0
+      if (cap < 8) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%iterative))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%tolerance))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%initialize))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%setup))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%solve))
+      offsets(6) = distance(c_loc(x(1)), c_loc(x(1)%precondition))
+      offsets(7) = distance(c_loc(x(1)), c_loc(x(1)%destroy))
+      offsets(8) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 8
+   end function layout_solver_functions
 
 end module capi_layout
