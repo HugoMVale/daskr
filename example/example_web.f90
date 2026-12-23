@@ -568,8 +568,8 @@ program example_web
 
    use iso_c_binding, only: c_loc
    use iso_fortran_env, only: real64
-   use daskr, only: banded_solver, base_linear_solver, daskr_config, daskr_solver, &
-                    daskr_statistics, daskr_status, krylov_solver, rbd_preconditioner, &
+   use daskr, only: banded_solver, daskr_config, daskr_solver, daskr_statistics, &
+                    daskr_status, krylov_solver, rbd_preconditioner, &
                     rbg_preconditioner, DASKR_IC_ALGEBRAIC, DASKR_ROOT_FOUND
    use web_m, only: aa, algebraic, alpha, bb, beta, dpred, dprey, ee, gg, mx, my, neq, &
                     np, nrt, ns, web_data, web_preconditioner, c1_average, cinit, output, &
@@ -584,7 +584,6 @@ program example_web
    real(dp) :: c(neq), cdot(neq), pred_ic, t, tout
    type(web_data), target :: d
    type(web_preconditioner) :: preconditioner
-   class(base_linear_solver), allocatable :: linear_solver
    type(daskr_config) :: config
    type(daskr_solver) :: solver
    type(daskr_status) :: status
@@ -649,10 +648,9 @@ program example_web
          write (ldout, '(/, 80("."), //, a)') 'Linear solver method: Krylov'
       end if
 
-      ! In the case of the direct method, set the half-bandwidths. The iteration matrix is
+      ! In the case of the direct method, the matrix is banded. The iteration matrix is
       ! approximated by difference quotients, since there is no routine `jac`.
       if (meth == 0) then
-         linear_solver = banded_solver(ml=mx*ns, mu=mx*ns)
          write (ldout, '(a, i4)') &
             'Difference-quotient banded Jacobian, half-bandwidths =', mx*ns
       end if
@@ -684,7 +682,6 @@ program example_web
             write (ldout, '(a, i5, a, i3, a, i3, a)') &
                'Number of groups =', ng, ' (NGX by NGY, NGX =', nxg, ',  NGY =', nyg, ')'
          end if
-         linear_solver = krylov_solver(preconditioner)
       end if
 
       ! Set the initial t and tout, and set the initial values.
@@ -694,8 +691,15 @@ program example_web
 
       ! Give the problem, the linear solver and the user data (a C pointer); check the
       ! configuration, and allocate. Then set the initial point.
-      status = solver%initialize(res, neq, config, roots=root, nroots=nrt, &
-                                 linear_solver=linear_solver, data=c_loc(d))
+      if (meth == 0) then
+         status = solver%initialize(res, neq, config, roots=root, nroots=nrt, &
+                                    linear_solver=banded_solver(ml=mx*ns, mu=mx*ns), &
+                                    data=c_loc(d))
+      else
+         status = solver%initialize(res, neq, config, roots=root, nroots=nrt, &
+                                    linear_solver=krylov_solver(preconditioner), &
+                                    data=c_loc(d))
+      end if
       if (.not. status%ok()) error stop trim(status%message())
       status = solver%start(t, c, cdot)
       if (.not. status%ok()) error stop trim(status%message())

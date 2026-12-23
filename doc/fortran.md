@@ -113,6 +113,10 @@ status = solver%initialize(res, neq, config, &
                            linear_solver=krylov_solver(banded_preconditioner(1, 1)))
 ```
 
+To choose the solver at run time, call `initialize` in each branch, or use
+`allocate (solver_object, source=...)` with a variable of `class(base_linear_solver)`. Do not
+assign to such a variable twice: gfortran 12 then corrupts the memory.
+
 ### Reading data from the solver
 
 `initialize` keeps a copy of the object. To read data from it after an integration, such as
