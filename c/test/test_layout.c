@@ -91,6 +91,12 @@
     X(precondition) \
     X(destroy)
 
+#define PRECOND_MEMBERS(X) \
+    X(initialize) \
+    X(setup) \
+    X(solve) \
+    X(destroy)
+
 /* From test/capi_layout.f90: the offsets of the members, then the size; the count */
 extern int daskr_test_layout_config(int *offsets, int cap);
 extern int daskr_test_layout_statistics(int *offsets, int cap);
@@ -98,6 +104,7 @@ extern int daskr_test_layout_krylov_options(int *offsets, int cap);
 extern int daskr_test_layout_ilu_options(int *offsets, int cap);
 extern int daskr_test_layout_newton_system(int *offsets, int cap);
 extern int daskr_test_layout_solver_functions(int *offsets, int cap);
+extern int daskr_test_layout_preconditioner_functions(int *offsets, int cap);
 
 #define NAME(m) #m,
 #define OFFSET_CONFIG(m) (int)offsetof(daskr_config, m),
@@ -105,6 +112,7 @@ extern int daskr_test_layout_solver_functions(int *offsets, int cap);
 #define OFFSET_KRYLOV(m) (int)offsetof(daskr_krylov_options, m),
 #define OFFSET_ILU(m) (int)offsetof(daskr_ilu_options, m),
 #define OFFSET_SYSTEM(m) (int)offsetof(daskr_newton_system, m),
+#define OFFSET_PRECOND(m) (int)offsetof(daskr_user_preconditioner_functions, m),
 #define OFFSET_FUNCTIONS(m) (int)offsetof(daskr_user_solver_functions, m),
 
 #define COMPARE(NAMEU, namel, type)                                                      \
@@ -132,6 +140,7 @@ int main(void)
     COMPARE(ILU, ilu_options, daskr_ilu_options);
     COMPARE(SYSTEM, newton_system, daskr_newton_system);
     COMPARE(FUNCTIONS, solver_functions, daskr_user_solver_functions);
+    COMPARE(PRECOND, preconditioner_functions, daskr_user_preconditioner_functions);
 
     if (nfail != 0) {
         printf("test_layout: %d FAILED\n", nfail);

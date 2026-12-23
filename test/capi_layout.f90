@@ -6,12 +6,13 @@ module capi_layout
 
    use iso_c_binding, only: c_int, c_intptr_t, c_loc, c_ptr
    use daskr_capi, only: config_c, ilu_options_c, krylov_options_c, newton_system_c, &
-      solver_functions_c, statistics_c
+      preconditioner_functions_c, solver_functions_c, statistics_c
    implicit none
    private
 
    public :: layout_config, layout_statistics, layout_krylov_options, &
-      layout_ilu_options, layout_newton_system, layout_solver_functions
+      layout_ilu_options, layout_newton_system, layout_solver_functions, &
+      layout_preconditioner_functions
 
 contains
 
@@ -189,5 +190,24 @@ contains
       offsets(8) = distance(c_loc(x(1)), c_loc(x(2)))
       n = 8
    end function layout_solver_functions
+
+   impure function layout_preconditioner_functions(offsets, cap) &
+      bind(C, name='daskr_test_layout_preconditioner_functions') result(n)
+   !! As `layout_config`, for `preconditioner_functions_c`.
+      integer(c_int), intent(out) :: offsets(*)
+      integer(c_int), value :: cap
+      integer(c_int) :: n
+
+      type(preconditioner_functions_c), target :: x(2)
+
+      n = 0
+      if (cap < 5) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%initialize))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%setup))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%solve))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%destroy))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 5
+   end function layout_preconditioner_functions
 
 end module capi_layout

@@ -163,11 +163,11 @@ codes the integration has failed: do not continue it, but fix the cause and call
   0 means "let the solver choose". `daskr_krylov_options` and `daskr_ilu_options`
   have their own functions for the defaults. The ILU options `ml`, `mu`, `lenpfac` and
   `lenplufac` have no default: they are required.
-- **Callbacks.** The return value of `res`, `jac`, `psetup` and `psolve` is 0 for success; a
+- **Callbacks.** The return value of `res` and `jac` is 0 for success; a
   positive value means that the evaluation failed or the input is illegal in a way that a
   smaller step may cure (for example `y` outside the domain of `G`: the solver retries, and
   after repeated failures returns `DASKR_CALLBACK_RECOVERABLE`); a negative value stops the
-  integration (`DASKR_CALLBACK_STOP`, or `DASKR_PSOLVE_FAILED` for `psolve`). The root
+  integration (`DASKR_CALLBACK_STOP`). The root
   function `roots` returns `void`, so it cannot stop the integration: set a flag in the
   user data and return a negative value from the next call of `res`. The pointer `data`
   given to `daskr_initialize` is passed to every callback.
@@ -208,7 +208,7 @@ preconditioner is an object too, or `NULL` for none:
 |-------------|----------------|
 | `daskr_banded_preconditioner(ml, mu)` | banded approximation of the matrix, by finite differences of `res`; `0 <= ml, mu < neq` |
 | `daskr_ilu_preconditioner(&options)` | sparse approximation, by finite differences of `res`, with an incomplete LU factorization (SPARSKIT) |
-| `daskr_user_preconditioner(psetup, psolve)` | your own functions; `psetup` can be `NULL` |
+| `daskr_user_preconditioner(&functions, data)` | your own, see [below](#writing-a-preconditioner) |
 
 ```c
 daskr_ilu_options ilu;
@@ -236,20 +236,20 @@ daskr_preconditioner_destroy(p);
 - The calls of `res` made by a preconditioner are counted separately, in `nre_precond` of
   `daskr_statistics`; the total is `nre + nre_precond`.
 
-## Writing a linear solver (experimental)
+## Writing a preconditioner
 
-A solver that uses the structure of the matrix, or another library, can be written in C. It
-is a table of functions, `daskr_user_solver_functions`, of which only `solve` is required:
+A preconditioner is a matrix `P`, an approximation of the iteration matrix
+`dG/dy + cj*dG/dydot`, with which linear systems are cheap to solve. In C it is a table of
+functions, `daskr_user_preconditioner_functions`, of which only `solve` is required:
 
 | Member | What it does |
 |--------|--------------|
-| `initialize(neq, data, &memory)` | allocates the memory of the solver |
-| `setup(system, memory)` | updates the solver for the matrix `J = dG/dy + cj*dG/dydot` at the current point |
-| `solve(system, b, memory)` | replaces `b` by the solution of `J x = b` |
-| `precondition(system, b, memory)` | only for the initial values; without it, `solve` |
+| `initialize(neq, data, &memory)` | allocates the memory |
+| `setup(system, memory)` | updates `P` for the current point; not needed if `P` is constant |
+| `solve(system, b, memory)` | replaces `b` by the solution of `P x = b` |
 | `destroy(memory)` | releases the memory |
 
-This one is for a diagonal matrix, for `G = ydot + y*y`:
+This one is the diagonal of the matrix, for `G = ydot + y*y`:
 
 ```c
 typedef struct { double *d; } diagonal;
@@ -268,10 +268,10 @@ static int solve(daskr_newton_system *system, double *b, void *memory)
     return 0;
 }
 
-daskr_user_solver_functions f = {0};
+daskr_user_preconditioner_functions f = {0};
 f.setup = setup;
 f.solve = solve;
-daskr_linear_solver *ls = daskr_user_solver(&f, &my_diagonal);
+daskr_preconditioner *p = daskr_user_preconditioner(&f, &my_diagonal);
 ```
 
 - **The system.** `daskr_newton_system` holds the current point (`t`, `y`, `ydot`, `cj`, `h`),
@@ -280,14 +280,25 @@ daskr_linear_solver *ls = daskr_user_solver(&f, &my_diagonal);
   differences.
 - **Memory.** Without `initialize`, `memory` is the `data` of the constructor, as above. It
   belongs to the program, and only one solver can use it at a time. With `initialize` and
-  `destroy`, each copy of the linear solver has its own memory. daskr makes a copy in
+  `destroy`, each copy of the object has its own memory. daskr makes a copy in
   `daskr_initialize` and a new one in each `daskr_start`.
-- **Return values.** 0 for success; a positive value if a smaller step may help (a singular
-  matrix); a negative value to stop the integration. If `daskr_eval_residual` returns another
-  value than 0, return it.
-- **Iterative methods.** Set `iterative` to 1. Then `solve` has to reach only
+- **Return values.** 0 for success; a positive value if a new `setup` or a smaller step may
+  help (a singular matrix); a negative value to stop the integration. If `daskr_eval_residual`
+  returns another value than 0, return it.
+
+## Writing a linear solver (experimental)
+
+A solver that uses the structure of the matrix, or another library, can be written in C too.
+Its table, `daskr_user_solver_functions`, has the same functions, with the iteration matrix
+`J` instead of `P`, and `daskr_user_solver(&f, data)` creates the object. There are three
+more members:
+
+- `iterative`: set it to 1 for an iterative method. Then `solve` has to reach only
   `system->tolerance`, and the Newton iteration uses the convergence test of the Krylov
   method. Add the iterations to `system->iterations`.
+- `tolerance`: only for an iterative method, as in `daskr_krylov_options`.
+- `precondition(system, b, memory)`: only for the calculation of the initial values; without
+  it, `solve` is called.
 
 [`tridiagonal.c`](example/tridiagonal.c) is a complete example, with its own memory.
 

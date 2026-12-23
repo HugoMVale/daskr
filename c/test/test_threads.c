@@ -152,35 +152,19 @@ static int heat_jac(int neq, double t, const double *y, const double *ydot, doub
 }
 
 /* User preconditioner: the inverse of the diagonal, kept in the data of the solver. */
-static int heat_psetup(int neq, double t, const double *y, const double *ydot,
-                       const double *savr, const double *rwt, double h, double cj, void *p)
+static int heat_psetup(daskr_newton_system *system, void *memory)
 {
-    data *d = p;
-    (void)t;
-    (void)y;
-    (void)ydot;
-    (void)savr;
-    (void)rwt;
-    (void)h;
-    for (int i = 0; i < neq; i++) {
-        d->pdiag[i] = 1.0 / (2.0 * d->k + cj);
+    data *d = memory;
+    for (int i = 0; i < system->neq; i++) {
+        d->pdiag[i] = 1.0 / (2.0 * d->k + system->cj);
     }
     return 0;
 }
 
-static int heat_psolve(int neq, double t, const double *y, const double *ydot,
-                       const double *savr, const double *rwt, double cj, double epslin,
-                       double *b, void *p)
+static int heat_psolve(daskr_newton_system *system, double *b, void *memory)
 {
-    const data *d = p;
-    (void)t;
-    (void)y;
-    (void)ydot;
-    (void)savr;
-    (void)rwt;
-    (void)cj;
-    (void)epslin;
-    for (int i = 0; i < neq; i++) {
+    const data *d = memory;
+    for (int i = 0; i < system->neq; i++) {
         b[i] *= d->pdiag[i];
     }
     return 0;
@@ -237,7 +221,10 @@ static void run(const job *j, outcome *out)
         ls = daskr_banded_solver(1, 1, jac);
     } else {
         if (j->preconditioner == USER) {
-            p = daskr_user_preconditioner(heat_psetup, heat_psolve);
+            daskr_user_preconditioner_functions f = {0};
+            f.setup = heat_psetup;
+            f.solve = heat_psolve;
+            p = daskr_user_preconditioner(&f, &d);
         } else if (j->preconditioner == PRECOND_BANDED) {
             p = daskr_banded_preconditioner(1, 1);
         } else {

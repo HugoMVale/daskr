@@ -5,6 +5,7 @@
      daskr_dense_solver(), which reproduces the original DASKR. With DASKR_STRICT=1 the
      results are compared bit by bit;
    - an iterative method, against the dense one;
+   - a preconditioner written in C (daskr_user_preconditioner()), with the same functions;
    - the memory: each `initialize` has its `destroy`;
    - failures of each function, and illegal tables. */
 
@@ -115,7 +116,7 @@ static int dense_setup(daskr_newton_system *s, void *memory)
     const int n = d->n;
     int i, j, k, l, ierr;
 
-    CHECK(s->neq == n && s->residual != NULL && s->tolerance == 0.0);
+    CHECK(s->neq == n && s->residual != NULL && s->tolerance == 0.0 && s->h != 0.0);
     d->c->nsetup++;
     if (d->c->nsetup == d->c->fail_setup) return d->c->fail_code;
     ierr = dense_matrix(s, d);
@@ -246,7 +247,7 @@ static outcome robertson(const daskr_linear_solver *ls, int correct)
         CHECK(daskr_get_statistics(s, &o.st) == DASKR_SUCCESS);
         /* Also those of daskr_eval_residual(). (The counters begin again after the
            calculation of the initial values.) */
-        if (!correct) CHECK(nres == o.st.nre);
+        if (!correct) CHECK(nres == o.st.nre + o.st.nre_precond);
     }
     daskr_destroy(s);
     return o;
@@ -488,6 +489,94 @@ static void test_failures(void)
     }
 }
 
+/* ---- Preconditioner: the dense LU, with which GMRES converges at once -------------------- */
+
+static int precond_solve(daskr_newton_system *s, double *b, void *memory)
+{
+    dense *d = memory;
+
+    CHECK(s->neq == d->n && s->residual != NULL && s->tolerance > 0.0 && s->h == 0.0);
+    s->iterations += 1000; /* no effect: the counts are those of the linear solver */
+    d->c->nsolve++;
+    if (d->c->nsolve == d->c->fail_solve) return d->c->fail_code;
+    dense_backsolve(d, b);
+    return 0;
+}
+
+static outcome preconditioned(const daskr_user_preconditioner_functions *f, control *c)
+{
+    daskr_preconditioner *p = daskr_user_preconditioner(f, c);
+    daskr_linear_solver *ls = daskr_krylov_solver(p, NULL);
+    outcome o;
+
+    CHECK(p != NULL && ls != NULL);
+    daskr_preconditioner_destroy(p);
+    o = robertson(ls, 0);
+    daskr_linear_solver_destroy(ls);
+    CHECK(c->ninitialize == c->ndestroy);
+    return o;
+}
+
+static void test_preconditioner(void)
+{
+    daskr_user_preconditioner_functions f = {0};
+    daskr_linear_solver *ls = daskr_dense_solver(robertson_jac);
+    outcome reference = robertson(ls, 0), o;
+    int fd, i;
+
+    daskr_linear_solver_destroy(ls);
+    f.initialize = dense_initialize;
+    f.setup = dense_setup;
+    f.solve = precond_solve;
+    f.destroy = dense_destroy;
+    for (fd = 0; fd < 2; fd++) {
+        control c = {0};
+        c.finite_differences = fd;
+        o = preconditioned(&f, &c);
+        CHECK(o.code == DASKR_TOUT_REACHED);
+        for (i = 0; i < 3; i++)
+            CHECK(fabs(o.y[i] - reference.y[i]) < 1.0e-3 * fabs(reference.y[i]) + 1.0e-7);
+        CHECK(c.ninitialize == 2 && c.nsetup == o.st.nje && c.nsolve == o.st.nps);
+        CHECK(o.st.nli > 0 && o.st.nli < 3 * o.st.nni);
+        CHECK(o.st.nre_precond == (fd ? 3 * o.st.nje : 0)); /* daskr_eval_residual() */
+    }
+    {
+        control c = {0};
+        c.fail_setup = 5;
+        c.fail_code = 7;
+        o = preconditioned(&f, &c);
+        CHECK(o.code == DASKR_TOUT_REACHED && o.st.ncfn > 0);
+    }
+    {
+        control c = {0};
+        c.fail_solve = 9;
+        c.fail_code = -7;
+        o = preconditioned(&f, &c);
+        CHECK(o.code == DASKR_PSOLVE_FAILED && c.nsolve == 9);
+    }
+    {
+        control c = {0};
+        c.fail_initialize = 9;
+        o = preconditioned(&f, &c);
+        CHECK(o.code == DASKR_OUT_OF_MEMORY && c.ndestroy == 0);
+        c.fail_initialize = -1;
+        o = preconditioned(&f, &c);
+        CHECK(o.code == DASKR_ILLEGAL_INPUT && o.detail == DASKR_ILLEGAL_PRECONDITIONER);
+    }
+    {
+        control c = {0};
+        f.solve = NULL;
+        o = preconditioned(&f, &c);
+        CHECK(o.code == DASKR_ILLEGAL_INPUT && o.detail == DASKR_ILLEGAL_CALLBACK);
+        o = preconditioned(NULL, &c);
+        CHECK(o.code == DASKR_ILLEGAL_INPUT && o.detail == DASKR_ILLEGAL_CALLBACK);
+        f.solve = precond_solve;
+        f.initialize = NULL;
+        o = preconditioned(&f, &c);
+        CHECK(o.code == DASKR_ILLEGAL_INPUT && o.detail == DASKR_ILLEGAL_CALLBACK);
+    }
+}
+
 /* One object for two handles and several integrations: each one has its own memory. */
 static void test_copies(void)
 {
@@ -530,6 +619,7 @@ int main(void)
     test_dense();
     test_iterative();
     test_failures();
+    test_preconditioner();
     test_copies();
 
     if (nfail != 0) {
