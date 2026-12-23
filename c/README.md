@@ -15,6 +15,7 @@ Complete programs are in [`example/`](example):
 | [`robertson.c`](example/robertson.c) | Robertson's problem (index 1): dense direct method with an analytic Jacobian, vector tolerances, consistent initial values (`DASKR_IC_ALGEBRAIC`), root finding and continuation after `DASKR_ROOT_FOUND`, statistics. |
 | [`heat.c`](example/heat.c) | 2D heat equation: Krylov method with the banded preconditioner of the library, root functions. |
 | [`heat_ilu.c`](example/heat_ilu.c) | The same problem with the incomplete LU preconditioner and its options. |
+| [`tridiagonal.c`](example/tridiagonal.c) | 1D heat equation with a linear solver written in C. |
 
 Each example checks its result and returns a nonzero exit status if it is wrong.
 
@@ -196,6 +197,7 @@ creates and `daskr_initialize` receives:
 | `daskr_dense_solver(jac)` | direct, dense matrix |
 | `daskr_banded_solver(ml, mu, jac)` | direct, banded matrix with half-bandwidths `ml` and `mu` |
 | `daskr_krylov_solver(preconditioner, &options)` | preconditioned GMRES |
+| `daskr_user_solver(&functions, data)` | your own, see [below](#writing-a-linear-solver-experimental) |
 
 `jac` evaluates the matrix; if it is `NULL`, the matrix is approximated by finite differences.
 The options of the Krylov method are a `daskr_krylov_options` (`max_dimension`,
@@ -233,6 +235,61 @@ daskr_preconditioner_destroy(p);
   preconditioner is reported as `DASKR_ILLEGAL_PRECONDITIONER`, and the message names it.
 - The calls of `res` made by a preconditioner are counted separately, in `nre_precond` of
   `daskr_statistics`; the total is `nre + nre_precond`.
+
+## Writing a linear solver (experimental)
+
+A solver that uses the structure of the matrix, or another library, can be written in C. It
+is a table of functions, `daskr_user_solver_functions`, of which only `solve` is required:
+
+| Member | What it does |
+|--------|--------------|
+| `initialize(neq, data, &memory)` | allocates the memory of the solver |
+| `setup(system, memory)` | updates the solver for the matrix `J = dG/dy + cj*dG/dydot` at the current point |
+| `solve(system, b, memory)` | replaces `b` by the solution of `J x = b` |
+| `precondition(system, b, memory)` | only for the initial values; without it, `solve` |
+| `destroy(memory)` | releases the memory |
+
+This one is for a diagonal matrix, for `G = ydot + y*y`:
+
+```c
+typedef struct { double *d; } diagonal;
+
+static int setup(daskr_newton_system *system, void *memory)
+{
+    diagonal *m = memory;
+    for (int i = 0; i < system->neq; i++) m->d[i] = system->cj + 2.0 * system->y[i];
+    return 0;
+}
+
+static int solve(daskr_newton_system *system, double *b, void *memory)
+{
+    const diagonal *m = memory;
+    for (int i = 0; i < system->neq; i++) b[i] /= m->d[i];
+    return 0;
+}
+
+daskr_user_solver_functions f = {0};
+f.setup = setup;
+f.solve = solve;
+daskr_linear_solver *ls = daskr_user_solver(&f, &my_diagonal);
+```
+
+- **The system.** `daskr_newton_system` holds the current point (`t`, `y`, `ydot`, `cj`, `h`),
+  the residual, the error weights and the user `data` of `daskr_initialize`.
+  `daskr_eval_residual(system, y, ydot, r)` evaluates the residual at other points, for finite
+  differences.
+- **Memory.** Without `initialize`, `memory` is the `data` of the constructor, as above. It
+  belongs to the program, and only one solver can use it at a time. With `initialize` and
+  `destroy`, each copy of the linear solver has its own memory. daskr makes a copy in
+  `daskr_initialize` and a new one in each `daskr_start`.
+- **Return values.** 0 for success; a positive value if a smaller step may help (a singular
+  matrix); a negative value to stop the integration. If `daskr_eval_residual` returns another
+  value than 0, return it.
+- **Iterative methods.** Set `iterative` to 1. Then `solve` has to reach only
+  `system->tolerance`, and the Newton iteration uses the convergence test of the Krylov
+  method. Add the iterations to `system->iterations`.
+
+[`tridiagonal.c`](example/tridiagonal.c) is a complete example, with its own memory.
 
 ## A minimal program
 

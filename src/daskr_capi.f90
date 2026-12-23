@@ -3,9 +3,10 @@ module daskr_capi
 !! [[daskr_solver]].
 !!
 !! This module declares the interoperable types of the header (`daskr_config`,
-!! `daskr_statistics`, `daskr_krylov_options`, `daskr_ilu_options`) and the interfaces of
-!! the C callbacks. The layouts must match the header exactly: a change of one of them is a
-!! change of the ABI (`DASKR_ABI_VERSION`).
+!! `daskr_statistics`, `daskr_krylov_options`, `daskr_ilu_options`, `daskr_newton_system`,
+!! `daskr_user_solver_functions`) and the interfaces of the C callbacks. The layouts must
+!! match the header exactly: a change of one of them is a change of the ABI
+!! (`DASKR_ABI_VERSION`).
 !!
 !! A `daskr_linear_solver *` and a `daskr_preconditioner *` of the header are objects of
 !! [[linear_solver_handle]] and [[preconditioner_handle]], which hold an object of the
@@ -37,6 +38,7 @@ module daskr_capi
    private
 
    public :: config_c, statistics_c, krylov_options_c, ilu_options_c
+   public :: newton_system_c, solver_functions_c
    public :: res_c, jac_c, psetup_c, psolve_c, roots_c
    public :: ABI_VERSION
    public :: illegal_null_handle, illegal_null_pointer, illegal_reentrant_call, &
@@ -121,6 +123,40 @@ module daskr_capi
       real(c_double) :: permtol = 0
    end type ilu_options_c
 
+   type, bind(C) :: newton_system_c
+   !! `daskr_newton_system` of the header: a [[newton_system]].
+      integer(c_int) :: neq = 0
+      real(c_double) :: t = 0
+      real(c_double) :: cj = 0
+      real(c_double) :: h = 0
+      real(c_double) :: tolerance = 0
+      type(c_ptr) :: y = c_null_ptr
+      type(c_ptr) :: ydot = c_null_ptr
+      type(c_ptr) :: residual = c_null_ptr
+      type(c_ptr) :: weights = c_null_ptr
+      type(c_ptr) :: data = c_null_ptr
+      integer(c_int) :: iterations = 0
+      integer(c_int) :: preconditioner_solves = 0
+      type(c_ptr) :: internal = c_null_ptr
+         !! The [[newton_system]].
+   end type newton_system_c
+
+   type, bind(C) :: solver_functions_c
+   !! `daskr_user_solver_functions` of the header.
+      integer(c_int) :: iterative = 0
+      real(c_double) :: tolerance = 0
+      type(c_funptr) :: initialize = c_null_funptr
+         !! [[solver_initialize_c]].
+      type(c_funptr) :: setup = c_null_funptr
+         !! [[solver_setup_c]].
+      type(c_funptr) :: solve = c_null_funptr
+         !! [[solver_solve_c]].
+      type(c_funptr) :: precondition = c_null_funptr
+         !! [[solver_solve_c]].
+      type(c_funptr) :: destroy = c_null_funptr
+         !! [[solver_destroy_c]].
+   end type solver_functions_c
+
    abstract interface
 
       impure function res_c(neq, t, y, ydot, cj, delta, data) result(ierr) bind(C)
@@ -195,6 +231,38 @@ module daskr_capi
          type(c_ptr), value :: data
       end subroutine roots_c
 
+      impure function solver_initialize_c(neq, data, memory) result(ierr) bind(C)
+      !! `initialize` of `daskr_user_solver_functions`.
+         import :: c_int, c_ptr
+         integer(c_int), value :: neq
+         type(c_ptr), value :: data
+         type(c_ptr), intent(inout) :: memory
+         integer(c_int) :: ierr
+      end function solver_initialize_c
+
+      impure function solver_setup_c(system, memory) result(ierr) bind(C)
+      !! `setup` of `daskr_user_solver_functions`.
+         import :: c_int, c_ptr, newton_system_c
+         type(newton_system_c), intent(inout) :: system
+         type(c_ptr), value :: memory
+         integer(c_int) :: ierr
+      end function solver_setup_c
+
+      impure function solver_solve_c(system, b, memory) result(ierr) bind(C)
+      !! `solve` and `precondition` of `daskr_user_solver_functions`.
+         import :: c_double, c_int, c_ptr, newton_system_c
+         type(newton_system_c), intent(inout) :: system
+         real(c_double), intent(inout) :: b(*)
+         type(c_ptr), value :: memory
+         integer(c_int) :: ierr
+      end function solver_solve_c
+
+      impure subroutine solver_destroy_c(memory) bind(C)
+      !! `destroy` of `daskr_user_solver_functions`.
+         import :: c_ptr
+         type(c_ptr), value :: memory
+      end subroutine solver_destroy_c
+
    end interface
 
    integer, parameter :: MSG_LEN = DASKR_MESSAGE_LEN + 1
@@ -208,6 +276,23 @@ module daskr_capi
       procedure :: setup => c_preconditioner_setup
       procedure :: solve => c_preconditioner_solve
    end type c_preconditioner
+
+   type, extends(base_linear_solver) :: c_linear_solver
+   !! Linear solver with the C functions of the user.
+      type(solver_functions_c) :: functions
+      type(c_ptr) :: data = c_null_ptr
+         !! Data of the constructor.
+      type(c_ptr) :: memory = c_null_ptr
+         !! Last argument of the functions.
+      logical :: owns_memory = .false.
+         !! `initialize` of the user created `memory`. Never in an object that is copied.
+   contains
+      procedure :: initialize => c_linear_solver_initialize
+      procedure :: setup => c_linear_solver_setup
+      procedure :: solve => c_linear_solver_solve
+      procedure :: precondition => c_linear_solver_precondition
+      final :: c_linear_solver_final
+   end type c_linear_solver
 
    type :: linear_solver_handle
    !! What a `daskr_linear_solver *` points to.
@@ -359,6 +444,138 @@ contains
       ierr = f(int(system%neq, c_int), system%t, system%y, system%ydot, system%residual, &
                system%weights, system%cj, system%tolerance, b, ctx%data)
    end subroutine c_preconditioner_solve
+
+   impure subroutine c_linear_solver_initialize(self, neq, ierr)
+   !! Calls the `initialize` of the user.
+      class(c_linear_solver), intent(inout) :: self
+      integer, intent(in) :: neq
+      integer, intent(out) :: ierr
+         !! `0`: success; `1`: out of memory; `-1`: illegal.
+
+      procedure(solver_initialize_c), pointer :: f
+
+      ierr = 0
+      self%iterative = self%functions%iterative /= 0
+      self%has_setup = c_associated(self%functions%setup)
+      if (abs(self%functions%tolerance) > 0) self%tolerance = self%functions%tolerance
+      call release_memory(self)
+      self%memory = self%data
+      if (.not. c_associated(self%functions%initialize)) return
+      self%memory = c_null_ptr
+      call c_f_procpointer(self%functions%initialize, f)
+      ierr = f(int(neq, c_int), self%data, self%memory)
+      ierr = sign(min(abs(ierr), 1), ierr)
+      self%owns_memory = ierr == 0
+   end subroutine c_linear_solver_initialize
+
+   impure subroutine c_linear_solver_setup(self, system, ierr)
+   !! Calls the `setup` of the user.
+      class(c_linear_solver), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      integer, intent(out) :: ierr
+
+      type(newton_system_c) :: view
+      procedure(solver_setup_c), pointer :: f
+
+      call make_view(system, view)
+      call c_f_procpointer(self%functions%setup, f)
+      ierr = f(view, self%memory)
+   end subroutine c_linear_solver_setup
+
+   impure subroutine c_linear_solver_solve(self, system, b, ierr)
+   !! Calls the `solve` of the user.
+      class(c_linear_solver), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
+
+      call call_solve(self%functions%solve, self%memory, system, b, ierr)
+   end subroutine c_linear_solver_solve
+
+   impure subroutine c_linear_solver_precondition(self, system, b, ierr)
+   !! Calls the `precondition` of the user, or `solve` if there is none.
+      class(c_linear_solver), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
+
+      type(c_funptr) :: f
+
+      f = self%functions%precondition
+      if (.not. c_associated(f)) f = self%functions%solve
+      call call_solve(f, self%memory, system, b, ierr)
+   end subroutine c_linear_solver_precondition
+
+   impure subroutine call_solve(fn, memory, system, b, ierr)
+   !! Calls the [[solver_solve_c]] `fn`, and gives its counts to `system`.
+      type(c_funptr), intent(in) :: fn
+      type(c_ptr), intent(in) :: memory
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
+
+      type(newton_system_c) :: view
+      procedure(solver_solve_c), pointer :: f
+
+      call make_view(system, view)
+      call c_f_procpointer(fn, f)
+      ierr = f(view, b, memory)
+      system%iterations = view%iterations
+      system%preconditioner_solves = view%preconditioner_solves
+   end subroutine call_solve
+
+   impure subroutine make_view(system, view)
+   !! The structure of C for `system`. It points to `system`, which must exist as long as
+   !! `view` is used.
+      type(newton_system), intent(in), target :: system
+      type(newton_system_c), intent(out) :: view
+
+      view%neq = system%neq
+      view%t = system%t
+      view%cj = system%cj
+      view%h = system%h
+      view%tolerance = system%tolerance
+      view%y = c_loc(system%y)
+      view%ydot = c_loc(system%ydot)
+      if (associated(system%residual)) view%residual = c_loc(system%residual)
+      view%weights = c_loc(system%weights)
+      call user_data(system%data, view%data)
+      view%iterations = system%iterations
+      view%preconditioner_solves = system%preconditioner_solves
+      view%internal = c_loc(system)
+   end subroutine make_view
+
+   impure subroutine user_data(context, data)
+   !! Data of the user, from the `data` of the Fortran solver.
+      type(c_ptr), intent(in) :: context
+      type(c_ptr), intent(out) :: data
+
+      type(capi_context), pointer :: ctx
+
+      call c_f_pointer(context, ctx)
+      data = ctx%data
+   end subroutine user_data
+
+   impure subroutine release_memory(self)
+   !! Calls the `destroy` of the user for the memory that `initialize` created.
+      type(c_linear_solver), intent(inout) :: self
+
+      procedure(solver_destroy_c), pointer :: f
+
+      if (self%owns_memory .and. c_associated(self%functions%destroy)) then
+         call c_f_procpointer(self%functions%destroy, f)
+         call f(self%memory)
+      end if
+      self%memory = c_null_ptr
+      self%owns_memory = .false.
+   end subroutine release_memory
+
+   impure subroutine c_linear_solver_final(self)
+   !! Release the memory of the user.
+      type(c_linear_solver), intent(inout) :: self
+
+      call release_memory(self)
+   end subroutine c_linear_solver_final
 
    impure subroutine ctx_roots(neq, t, y, ydot, nroots, rval, data)
    !! `roots_t` that calls the `roots` of the user.
@@ -563,6 +780,42 @@ contains
       if (allocated(solver%preconditioner)) deallocate (solver%preconditioner)
    end function daskr_krylov_solver
 
+   impure function daskr_user_solver(functions, data) result(h) &
+      bind(C, name='daskr_user_solver')
+   !! `daskr_user_solver`: NULL if memory runs out. Without functions, `solve` is missing,
+   !! which `daskr_initialize` rejects.
+      type(c_ptr), value :: functions
+      type(c_ptr), value :: data
+      type(c_ptr) :: h
+
+      type(c_linear_solver) :: solver
+      type(solver_functions_c), pointer :: f
+
+      if (c_associated(functions)) then
+         call c_f_pointer(functions, f)
+         solver%functions = f
+      end if
+      solver%data = data
+      h = new_linear_solver(solver, c_null_funptr)
+   end function daskr_user_solver
+
+   impure function daskr_eval_residual(system, y, ydot, r) result(code) &
+      bind(C, name='daskr_eval_residual')
+   !! `daskr_eval_residual`: [[newton_system]]`%eval_residual`.
+      type(newton_system_c), intent(in) :: system
+      real(c_double), intent(in) :: y(*)
+      real(c_double), intent(in) :: ydot(*)
+      real(c_double), intent(inout) :: r(*)
+      integer(c_int) :: code
+
+      type(newton_system), pointer :: s
+      integer :: ierr
+
+      call c_f_pointer(system%internal, s)
+      call s%eval_residual(y, ydot, r, ierr)
+      code = ierr
+   end function daskr_eval_residual
+
    impure function new_linear_solver(solver, jac) result(h)
    !! A handle with a copy of `solver`; `c_null_ptr` if memory runs out.
       class(base_linear_solver), intent(in) :: solver
@@ -753,7 +1006,7 @@ contains
       ls => null()
       if (c_associated(linear_solver)) call c_f_pointer(linear_solver, ls)
       if (.not. c_associated(res) .or. (nroots > 0 .and. .not. c_associated(roots)) &
-          .or. lacks_psolve(ls)) then
+          .or. lacks_function(ls)) then
          call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_callback), code)
          return
       end if
@@ -817,8 +1070,9 @@ contains
       call store(ctx, status, code)
    end function daskr_initialize
 
-   pure function lacks_psolve(ls) result(yes)
-   !! The preconditioner is one of the user, without the required `psolve`.
+   pure function lacks_function(ls) result(yes)
+   !! The linear solver or its preconditioner is one of the user, without the required
+   !! `solve` or `psolve`; or `destroy` has no `initialize`.
       type(linear_solver_handle), pointer, intent(in) :: ls
       logical :: yes
 
@@ -831,8 +1085,12 @@ contains
          type is (c_preconditioner)
             yes = .not. c_associated(p%c_solve)
          end select
+      type is (c_linear_solver)
+         yes = .not. c_associated(solver%functions%solve) &
+               .or. (c_associated(solver%functions%destroy) &
+                     .and. .not. c_associated(solver%functions%initialize))
       end select
-   end function lacks_psolve
+   end function lacks_function
 
    impure subroutine to_fortran_config(cfg, neq, fc, ierr)
    !! The configuration of the Fortran API for `cfg`, whose pointers are checked.

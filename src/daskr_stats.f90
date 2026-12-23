@@ -8,7 +8,8 @@ module daskr_stats
    public :: daskr_statistics
 
    type :: daskr_statistics
-   !! Counters, step sizes and orders of an integration, since `start`.
+   !! Counters, step sizes and orders of an integration, since `start`. The counters begin
+   !! again after the calculation of the initial values.
       integer :: nst = 0
          !! Number of steps taken.
       integer :: nre = 0

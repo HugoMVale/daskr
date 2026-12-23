@@ -13,9 +13,12 @@ change.
 - Linear solvers as objects: `initialize` accepts a `linear_solver`, of the types
   `dense_solver`, `banded_solver` or `krylov_solver`, or of a type that the user writes
   (`base_linear_solver`) or extends (`sparse_solver`, and the first two). `get_linear_solver`
-  gives access to the object in use. Fortran only. Writing solvers is experimental: the
+  gives access to the object in use (Fortran only). Writing solvers is experimental: the
   interface can change.
 - `nre_precond` in `daskr_statistics`: residual evaluations of the preconditioner.
+- Linear solvers written in C: `daskr_user_solver`, with the functions of a
+  `daskr_user_solver_functions`. They receive the system as a `daskr_newton_system`, and can
+  evaluate residuals with `daskr_eval_residual`. Experimental, as in Fortran.
 - Optional libraries `daskr_lapack` (option `lapack` of meson) and `daskr_klu` (option `klu`),
   with solvers of these types.
 
