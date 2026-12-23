@@ -47,7 +47,7 @@ module reference_adapter
                     base_linear_solver, base_preconditioner, newton_system, &
                     dense_solver, banded_solver, krylov_solver, &
                     banded_preconditioner, ilu_options, ilu_preconditioner, &
-                    rbd_preconditioner, rbg_preconditioner, rblock_t
+                    rbd_preconditioner, rbg_preconditioner
    implicit none
    integer, parameter :: dp = real64
    private
@@ -84,6 +84,7 @@ module reference_adapter
    end type case_preconditioner
 
    ! The preconditioners
+   procedure(leg_rblock_t), pointer :: rblock_p => null()   ! during a setup
    type(newton_system) :: system_now      ! during a call of the above
    type(banded_preconditioner) :: bpre
    logical :: bpre_ready = .false.
@@ -615,7 +616,7 @@ contains
       integer :: ierr
 
       nrb = ns*mx*my
-      dpre = rbd_preconditioner(mx, my, ns, nsd, no_rblock)
+      dpre = rbd_preconditioner(mx, my, ns, nsd, adapter_rblock)
       call dpre%initialize(nrb, ierr)
       iwork(27) = ns*ns*mx*my
       iwork(28) = ns*mx*my
@@ -629,22 +630,23 @@ contains
       integer :: ierr
 
       nrb = ns*mx*my
-      gpre = rbg_preconditioner(mx, my, ns, nsd, nxg, nyg, no_rblock)
+      gpre = rbg_preconditioner(mx, my, ns, nsd, nxg, nyg, adapter_rblock)
       call gpre%initialize(nrb, ierr)
       iwork(27) = ns*ns*nxg*nyg
       iwork(28) = ns*nxg*nyg
       call set_id(mx*my, ns, nsd, lid, iwork)
    end subroutine adapter_rbgset
 
-   impure subroutine no_rblock(t, jx, jy, uxy, rxy)
-   !! In place of `rblock`, which the setup of the case receives.
+   impure subroutine adapter_rblock(t, jx, jy, uxy, rxy, data)
+   !! Calls the `rblock` that the setup of the case received.
       real(dp), intent(in) :: t
       integer, intent(in) :: jx, jy
       real(dp), intent(in) :: uxy(*)
       real(dp), intent(out) :: rxy(*)
+      type(c_ptr), value :: data
 
-      error stop 'reference_adapter: rblock is not set'
-   end subroutine no_rblock
+      call rblock_p(t, jx, jy, uxy, rxy)
+   end subroutine adapter_rblock
 
    pure subroutine set_id(npoints, ns, nsd, lid, iwork)
    !! `iwork(lid + 1:)`: `1` for the first `nsd` of the `ns` components of each point of
@@ -664,12 +666,12 @@ contains
 
    impure subroutine adapter_rbdja(t, u, r0, rblock, wk, rewt, cj, bd, ipbd, ierr)
       real(dp), intent(in) :: t, u(*), r0(*), rewt(*), cj
-      procedure(rblock_t) :: rblock
+      procedure(leg_rblock_t) :: rblock
       real(dp), intent(inout) :: wk(*), bd(*)
       integer, intent(inout) :: ipbd(*), ierr
 
-      dpre%rblock => rblock
-      call dpre%factorize(t, u(1:nrb), r0(1:nrb), rewt(1:nrb), cj, ierr)
+      rblock_p => rblock
+      call dpre%factorize(system_now, r0(1:nrb), ierr)
    end subroutine adapter_rbdja
 
    impure subroutine adapter_rbdps(b, bd, ipbd)
@@ -683,12 +685,12 @@ contains
 
    impure subroutine adapter_rbgja(t, u, r0, rblock, wk, rewt, cj, bd, ipbd, ierr)
       real(dp), intent(in) :: t, u(*), r0(*), rewt(*), cj
-      procedure(rblock_t) :: rblock
+      procedure(leg_rblock_t) :: rblock
       real(dp), intent(inout) :: wk(*), bd(*)
       integer, intent(inout) :: ipbd(*), ierr
 
-      gpre%rblock => rblock
-      call gpre%factorize(t, u(1:nrb), r0(1:nrb), rewt(1:nrb), cj, ierr)
+      rblock_p => rblock
+      call gpre%factorize(system_now, r0(1:nrb), ierr)
    end subroutine adapter_rbgja
 
    impure subroutine adapter_rbgps(b, bd, ipbd)

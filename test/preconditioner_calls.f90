@@ -2,7 +2,7 @@ module preconditioner_calls
 !! The procedures of the preconditioners with explicit arguments instead of a
 !! `newton_system`, for the tests.
 
-   use iso_c_binding, only: c_ptr
+   use iso_c_binding, only: c_null_ptr, c_ptr
    use iso_fortran_env, only: real64
    use daskr, only: banded_preconditioner, base_preconditioner, ilu_options, &
       ilu_preconditioner, newton_system, rblock_t, rbd_preconditioner, &
@@ -18,7 +18,7 @@ module preconditioner_calls
    integer, public, protected :: nre = 0
       !! Number of residuals that `setup` evaluated since the last `init`.
 
-   public :: init, setup, solve
+   public :: factorize, init, setup, solve
 
    interface init
    !! Sets the options, and calls `initialize`. `ierr` is the result of `check`, or
@@ -112,6 +112,29 @@ contains
       call close_system(system, n, n_precond, ires)
       nre = nre + n
    end subroutine setup
+
+   impure subroutine factorize(pre, t, u, r0, rwt, cj, ierr)
+   !! `factorize` of the reaction-based preconditioners, without user data.
+      class(base_preconditioner), intent(inout) :: pre
+      real(dp), intent(in) :: t
+      real(dp), intent(in), target, contiguous :: u(:), rwt(:)
+      real(dp), intent(in) :: r0(:), cj
+      integer, intent(out) :: ierr
+      type(newton_system) :: system
+      system%neq = size(u)
+      system%t = t
+      system%cj = cj
+      system%y => u
+      system%weights => rwt
+      system%data = c_null_ptr
+      ierr = 0
+      select type (pre)
+      type is (rbd_preconditioner)
+         call pre%factorize(system, r0, ierr)
+      type is (rbg_preconditioner)
+         call pre%factorize(system, r0, ierr)
+      end select
+   end subroutine factorize
 
    impure subroutine solve(pre, b, ierr, rwt)
       class(base_preconditioner), intent(inout) :: pre

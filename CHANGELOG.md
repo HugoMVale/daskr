@@ -46,6 +46,7 @@ change.
   `krylov_solver(banded_preconditioner(ml, mu))`. The program does not call their procedures
   any more, unless they are a part of its own preconditioner. `init` became `initialize`, and
   the reaction-based ones have `factorize` for a reaction vector that is already known.
+  Their routine `rblock` receives the user `data` as its last argument.
 - The Krylov method adds its dot products in eight partial sums, which compilers can
   vectorize: a GMRES iteration takes 3-18 % less time (gfortran, x86-64). The results
   change by rounding errors, and the counts of steps and iterations can change slightly. They

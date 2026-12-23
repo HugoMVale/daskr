@@ -75,6 +75,7 @@ module daskr_rbdpre
 !!    Consistent Initial Condition Calculation for Differential-Algebraic Systems,
 !!    SIAM Journal on Scientific Computing 19.5 (1998): 1495-1512.
 
+   use iso_c_binding, only: c_ptr
    use daskr_kinds, only: dp, i8, one
    use daskr_solver_types, only: base_preconditioner, newton_system
    implicit none
@@ -83,9 +84,9 @@ module daskr_rbdpre
    public :: rblock_t, rbd_preconditioner
 
    abstract interface
-      impure subroutine rblock_t(t, jx, jy, uxy, rxy)
+      impure subroutine rblock_t(t, jx, jy, uxy, rxy, data)
       !! User routine that computes a single block of \(R\).
-         import :: dp
+         import :: c_ptr, dp
          real(dp), intent(in) :: t
             !! Current independent variable.
          integer, intent(in) :: jx
@@ -96,6 +97,8 @@ module daskr_rbdpre
             !! Block of `ns` dependent variables at spatial point `(jx,jy)`.
          real(dp), intent(out) :: rxy(*)
             !! Block `(jx,jy)` of \(R\).
+         type(c_ptr), value :: data
+            !! User data.
       end subroutine rblock_t
    end interface
 
@@ -104,10 +107,8 @@ module daskr_rbdpre
    !! mesh. It owns the mesh parameters and the factors of the blocks.
    !!
    !! Error flags `ierr` of `setup` and `solve`: `0` success; `k > 0` a zero pivot was
-   !! found
-   !! at the `k`-th stage in one of the LU factorizations (recoverable); `-99` the object
-   !! is
-   !! not initialized or the size of an argument is wrong.
+   !! found at the `k`-th stage in one of the LU factorizations (recoverable); `-99` the
+   !! object is not initialized or the size of an argument is wrong.
       private
       integer, public :: mx = 0
          !! Number of mesh points in x-direction, `>= 1`.
@@ -150,7 +151,7 @@ module daskr_rbdpre
 contains
 
    impure subroutine rbd_factor(t, mx, my, mp, mpd, u, r0, rblock, r1, rewt, cj, bd, &
-                                ipbd, ierr)
+                                ipbd, data, ierr)
    !! Kernel of `rbd_preconditioner%factorize`: generates and factorizes the diagonal blocks
    !! of \(c_J I_d - \partial R/ \partial u\) for a mesh of `mx` by `my` points, with `mp`
    !! variables per point, the first `mpd` of them differential. `u` is perturbed and
@@ -170,6 +171,7 @@ contains
       real(dp), intent(in) :: cj
       real(dp), intent(out) :: bd(*)
       integer, intent(out) :: ipbd(*)
+      type(c_ptr), intent(in) :: data
       integer, intent(inout) :: ierr
 
       real(dp) :: del, dfac, fac, uj, srur
@@ -194,7 +196,7 @@ contains
                del = max(srur*abs(uj), dfac/rewt(j))
                u(j) = u(j) + del
                fac = -one/del
-               call rblock(t, jx, jy, u(j0 + 1), r1)
+               call rblock(t, jx, jy, u(j0 + 1), r1, data)
                do i = 1, mp
                   bd(ibd + i) = (r1(i) - r0(j0 + i))*fac
                end do
@@ -345,29 +347,24 @@ contains
       j = 1
       do jy = 1, self%my
          do jx = 1, self%mx
-            call self%rblock(system%t, jx, jy, self%uw(j), self%r0(j))
+            call self%rblock(system%t, jx, jy, self%uw(j), self%r0(j), &
+                             system%data)
             j = j + self%ns
          end do
       end do
-      call self%factorize(system%t, system%y, self%r0, system%weights, system%cj, ierr)
+      call self%factorize(system, self%r0, ierr)
 
    end subroutine rbd_preconditioner_setup
 
-   impure subroutine rbd_preconditioner_factorize(self, t, u, r0, rwt, cj, ierr)
+   impure subroutine rbd_preconditioner_factorize(self, system, r0, ierr)
    !! Generates the block-diagonal matrix \(c_J I_d - \partial R/ \partial u\) by
    !! difference quotients, one block per spatial point, and factorizes each block
    !! ([[dgefa]]).
       class(rbd_preconditioner), intent(inout) :: self
-      real(dp), intent(in) :: t
-         !! Independent variable.
-      real(dp), intent(in) :: u(:)
-         !! Solution, of size `ns*mx*my`.
+      type(newton_system), intent(inout) :: system
+         !! Current point.
       real(dp), intent(in) :: r0(:)
          !! Current value of the vector \(R(t,u)\), of size `ns*mx*my`.
-      real(dp), intent(in) :: rwt(:)
-         !! Reciprocal error weights, of size `ns*mx*my`.
-      real(dp), intent(in) :: cj
-         !! Scalar of the iteration matrix.
       integer, intent(out) :: ierr
          !! `0` success; `k > 0` zero pivot; `-99` not initialized or wrong size.
 
@@ -377,14 +374,14 @@ contains
          ierr = -99
          return
       end if
-      if (size(u) /= self%ns*self%mx*self%my .or. size(r0) /= size(u) &
-          .or. size(rwt) /= size(u)) then
+      if (system%neq /= self%ns*self%mx*self%my .or. size(r0) /= system%neq) then
          ierr = -99
          return
       end if
-      self%uw = u
-      call rbd_factor(t, self%mx, self%my, self%ns, self%nsd, self%uw, r0, self%rblock, &
-                      self%r1, rwt, cj, self%bd, self%ipbd, ierr)
+      self%uw = system%y
+      call rbd_factor(system%t, self%mx, self%my, self%ns, self%nsd, self%uw, r0, &
+                      self%rblock, self%r1, system%weights, system%cj, self%bd, self%ipbd, system%data, &
+                      ierr)
       self%factored = ierr == 0
 
    end subroutine rbd_preconditioner_factorize

@@ -526,7 +526,7 @@ program test_api
 !! The Fortran API: life cycle and checks, equality bit by bit with the results of the
 !! legacy driver (see `api_pair`), and two solvers interleaved.
 
-   use iso_c_binding, only: c_loc
+   use iso_c_binding, only: c_loc, c_ptr
    use iso_fortran_env, only: real64
    use api_options, only: BANDED, DENSE, init, KRYLOV, options_t, procedures_t
    use daskr, only: daskr_solver, daskr_status, &
@@ -2127,12 +2127,13 @@ contains
 
    end subroutine test_out_of_memory
 
-   impure subroutine rblock(t, jx, jy, uxy, rxy)
+   impure subroutine rblock(t, jx, jy, uxy, rxy, data)
    !! Never called.
       real(dp), intent(in) :: t
       integer, intent(in) :: jx, jy
       real(dp), intent(in) :: uxy(*)
       real(dp), intent(out) :: rxy(*)
+      type(c_ptr), value :: data
       rxy(1) = uxy(1)
    end subroutine rblock
 

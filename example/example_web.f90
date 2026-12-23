@@ -1,7 +1,7 @@
 module web_m
 !! Constants and procedures of [[example_web]].
 
-   use iso_c_binding, only: c_f_pointer, c_ptr
+   use iso_c_binding, only: c_f_pointer, c_null_ptr, c_ptr
    use iso_fortran_env, only: real64
    use daskr, only: base_preconditioner, newton_system, rbd_preconditioner, &
                     rbg_preconditioner
@@ -231,7 +231,7 @@ contains
          jyl = merge(jy + 1, jy - 1, jy == 1)
          do jx = 1, mx
             ! Get interaction rates at one point (x, y).
-            call rates(t, jx, jy, c(:, jx, jy), r(:, jx, jy))
+            call rates(t, jx, jy, c(:, jx, jy), r(:, jx, jy), c_null_ptr)
             jxu = merge(jx - 1, jx + 1, jx == mx)
             jxl = merge(jx + 1, jx - 1, jx == 1)
             do i = 1, ns
@@ -250,7 +250,7 @@ contains
 
    end subroutine f
 
-   pure subroutine rates(t, jx, jy, c, rxy)
+   pure subroutine rates(t, jx, jy, c, rxy, data)
    !! This routine computes one block of the interaction term of the system, namely block
    !! `(jx, jy)`, for use in the function `f` and in preconditioning. (The dummy arrays
    !! are assumed-size, as in the interface of the reaction-based preconditioners.)
@@ -260,6 +260,8 @@ contains
       integer, intent(in) :: jy
       real(dp), intent(in) :: c(*)
       real(dp), intent(out) :: rxy(*)
+      type(c_ptr), value :: data
+         !! User data; not used.
 
       integer :: i
       real(dp) :: fac, x, y
@@ -308,9 +310,9 @@ contains
 
       call c_f_pointer(system%data, d)
       if (self%grouping) then
-         call self%rbg%factorize(system%t, system%y, d%r, system%weights, system%cj, ierr)
+         call self%rbg%factorize(system, d%r, ierr)
       else
-         call self%rbd%factorize(system%t, system%y, d%r, system%weights, system%cj, ierr)
+         call self%rbd%factorize(system, d%r, ierr)
       end if
 
    end subroutine web_preconditioner_setup

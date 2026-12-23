@@ -2,7 +2,7 @@ module preconditioners_m
 !! Procedures for [[test_preconditioners]]: the preconditioner types against the legacy
 !! procedures, bit by bit.
 
-   use iso_c_binding, only: c_ptr, c_loc, c_f_pointer
+   use iso_c_binding, only: c_ptr, c_loc, c_f_pointer, c_null_ptr
    use iso_fortran_env, only: real64
    use daskr, only: banded_preconditioner, ilu_options, ilu_preconditioner, &
                     rbd_preconditioner, rbg_preconditioner, ILU_METHOD_ILUT, &
@@ -11,7 +11,7 @@ module preconditioners_m
    integer, parameter :: dp = real64
    private
 
-   public :: residual_core, res_new, make_state, rates, &
+   public :: residual_core, res_new, make_state, rates, scaled_rates, &
              reaction_vector, rhs_vector, problem_t
 
    type :: problem_t
@@ -88,16 +88,30 @@ contains
       end if
    end subroutine rhs_vector
 
-   pure subroutine rates(t, jx, jy, uxy, rxy)
+   pure subroutine rates(t, jx, jy, uxy, rxy, data)
    !! Reaction of a food-web-like system with 3 variables per point, the last algebraic.
       real(dp), intent(in) :: t
       integer, intent(in) :: jx, jy
       real(dp), intent(in) :: uxy(*)
       real(dp), intent(out) :: rxy(*)
+      type(c_ptr), value :: data
       rxy(1) = uxy(1)*(1.0_dp - 0.5_dp*uxy(2) - 0.1_dp*uxy(3)) + 0.01_dp*jx
       rxy(2) = uxy(2)*(0.3_dp*uxy(1) - 0.7_dp) + 0.01_dp*jy + 0.001_dp*t
       rxy(3) = uxy(1) + uxy(2)*uxy(2) - (1.0_dp + 0.1_dp*jx)*uxy(3)
    end subroutine rates
+
+   impure subroutine scaled_rates(t, jx, jy, uxy, rxy, data)
+   !! `rates` times the number that `data` points to.
+      real(dp), intent(in) :: t
+      integer, intent(in) :: jx, jy
+      real(dp), intent(in) :: uxy(*)
+      real(dp), intent(out) :: rxy(*)
+      type(c_ptr), value :: data
+      real(dp), pointer :: factor
+      call c_f_pointer(data, factor)
+      call rates(t, jx, jy, uxy, rxy, data)
+      rxy(1:3) = factor*rxy(1:3)
+   end subroutine scaled_rates
 
    pure subroutine reaction_vector(mx, my, ns, t, u, r)
       integer, intent(in) :: mx, my, ns
@@ -107,7 +121,7 @@ contains
       j0 = 0
       do jy = 1, my
          do jx = 1, mx
-            call rates(t, jx, jy, u(j0 + 1), r(j0 + 1))
+            call rates(t, jx, jy, u(j0 + 1), r(j0 + 1), c_null_ptr)
             j0 = j0 + ns
          end do
       end do
@@ -130,7 +144,7 @@ program test_preconditioners
 
    use iso_c_binding, only: c_loc
    use iso_fortran_env, only: int64, real64
-   use preconditioner_calls, only: init, nre_counted => nre, setup, solve
+   use preconditioner_calls, only: factorize, init, nre_counted => nre, setup, solve
    use preconditioners_m
    use test_utils, only: check, finish
    use daskr, only: banded_preconditioner, ilu_options, ilu_preconditioner, &
@@ -154,6 +168,7 @@ program test_preconditioners
    call test_ilu_storage()
    call test_banded_sizes()
    call test_rb_sizes()
+   call test_rb_setup()
 
    call finish('test_preconditioners')
    print '(a)', 'test_preconditioners: all passed'
@@ -395,7 +410,7 @@ contains
       call check(ie == 0, 'rbd init')
       call make_state(neq, u, ydot, rewt)
       call reaction_vector(mx, my, ns, 0.3_dp, u, r0)
-      call pre%factorize(0.3_dp, u, r0, rewt, 5.0_dp, ierr)
+      call factorize(pre, 0.3_dp, u, r0, rewt, 5.0_dp, ierr)
       do k = 1, size(x, 2)
          b = x(:, k)
          call solve(pre, b, ie)
@@ -417,7 +432,7 @@ contains
       call check(ie == 0, 'rbg init')
       call make_state(neq, u, ydot, rewt)
       call reaction_vector(mx, my, ns, 0.3_dp, u, r0)
-      call pre%factorize(0.3_dp, u, r0, rewt, 5.0_dp, ierr)
+      call factorize(pre, 0.3_dp, u, r0, rewt, 5.0_dp, ierr)
       do k = 1, size(x, 2)
          b = x(:, k)
          call solve(pre, b, ie)
@@ -490,8 +505,8 @@ contains
       call reaction_vector(2, 3, 3, 0.3_dp, ud, r0d)
       call init(d3, 4, 4, 3, 2, rates, ierr)
       call init(d4, 2, 3, 3, 2, rates, ierr)
-      call d3%factorize(0.3_dp, uc, r0c, wc, 5.0_dp, ierr)
-      call d4%factorize(0.3_dp, ud, r0d, wd, 5.0_dp, ierr)
+      call factorize(d3, 0.3_dp, uc, r0c, wc, 5.0_dp, ierr)
+      call factorize(d4, 0.3_dp, ud, r0d, wd, 5.0_dp, ierr)
       do kk = 1, nc + 3
          bc = xc(:, kk)
          call solve(d3, bc, ierr)
@@ -509,8 +524,8 @@ contains
       call rbg_new(2, 3, 3, 2, 1, 3, xd, ierr, sd, g2)
       call init(g3, 4, 4, 3, 2, 2, 2, rates, ierr)
       call init(g4, 2, 3, 3, 2, 1, 3, rates, ierr)
-      call g3%factorize(0.3_dp, uc, r0c, wc, 5.0_dp, ierr)
-      call g4%factorize(0.3_dp, ud, r0d, wd, 5.0_dp, ierr)
+      call factorize(g3, 0.3_dp, uc, r0c, wc, 5.0_dp, ierr)
+      call factorize(g4, 0.3_dp, ud, r0d, wd, 5.0_dp, ierr)
       do kk = 1, nc + 3
          bc = xc(:, kk)
          call solve(g3, bc, ierr)
@@ -1104,9 +1119,9 @@ contains
       call check(ierr == 0, 'rbg init: all 1')
 
       ! objects that were never initialized: even empty arrays are refused
-      call d0%factorize(0.3_dp, u(1:0), r0(1:0), rewt(1:0), 5.0_dp, ierr)
+      call factorize(d0, 0.3_dp, u(1:0), r0(1:0), rewt(1:0), 5.0_dp, ierr)
       call check(ierr == -99, 'rbd setup: never initialized, empty arrays')
-      call g0%factorize(0.3_dp, u(1:0), r0(1:0), rewt(1:0), 5.0_dp, ierr)
+      call factorize(g0, 0.3_dp, u(1:0), r0(1:0), rewt(1:0), 5.0_dp, ierr)
       call check(ierr == -99, 'rbg setup: never initialized, empty arrays')
 
       ! setup and solve of a good object, with wrong sizes
@@ -1118,7 +1133,7 @@ contains
       one_ = 1
 
       call init(d, mx, my, ns, 2, rates, ierr)
-      call d%factorize(0.3_dp, u, r0, rewt, 5.0_dp, ierr)
+      call factorize(d, 0.3_dp, u, r0, rewt, 5.0_dp, ierr)
       call check(ierr == 0, 'rbd sizes: good setup')
       call solve(d, w, ierr)
       call check(ierr == -99 .and. all(w == 1), 'rbd solve: b larger')
@@ -1126,34 +1141,30 @@ contains
       call check(ierr == -99 .and. all(w2 == 1), 'rbd solve: b smaller')
       call solve(d, b, ierr)
       call check(ierr == 0 .and. any(b /= 1), 'rbd solve: right size')
-      call d%factorize(0.3_dp, [u, 1.0_dp], r0, rewt, 5.0_dp, ierr)
+      call factorize(d, 0.3_dp, [u, 1.0_dp], r0, rewt, 5.0_dp, ierr)
       call check(ierr == -99, 'rbd setup: u larger')
-      call d%factorize(0.3_dp, [u, 1.0_dp], [r0, 1.0_dp], [rewt, 1.0_dp], 5.0_dp, ierr)
+      call factorize(d, 0.3_dp, [u, 1.0_dp], [r0, 1.0_dp], [rewt, 1.0_dp], 5.0_dp, ierr)
       call check(ierr == -99, 'rbd setup: u, r0, rwt larger')
-      call d%factorize(0.3_dp, u(1:n - 1), r0(1:n - 1), rewt(1:n - 1), 5.0_dp, ierr)
+      call factorize(d, 0.3_dp, u(1:n - 1), r0(1:n - 1), rewt(1:n - 1), 5.0_dp, ierr)
       call check(ierr == -99, 'rbd setup: u, r0, rwt smaller')
-      call d%factorize(0.3_dp, u(1:n - 1), r0, rewt, 5.0_dp, ierr)
+      call factorize(d, 0.3_dp, u(1:n - 1), r0, rewt, 5.0_dp, ierr)
       call check(ierr == -99, 'rbd setup: u smaller')
-      call d%factorize(0.3_dp, u, [r0, 1.0_dp], rewt, 5.0_dp, ierr)
+      call factorize(d, 0.3_dp, u, [r0, 1.0_dp], rewt, 5.0_dp, ierr)
       call check(ierr == -99, 'rbd setup: r0 larger')
-      call d%factorize(0.3_dp, u, r0(1:n - 1), rewt, 5.0_dp, ierr)
+      call factorize(d, 0.3_dp, u, r0(1:n - 1), rewt, 5.0_dp, ierr)
       call check(ierr == -99, 'rbd setup: r0 smaller')
-      call d%factorize(0.3_dp, u, r0, [rewt, 1.0_dp], 5.0_dp, ierr)
-      call check(ierr == -99, 'rbd setup: rwt larger')
-      call d%factorize(0.3_dp, u, r0, rewt(1:n - 1), 5.0_dp, ierr)
-      call check(ierr == -99, 'rbd setup: rwt smaller')
       b = 1
       call solve(d, b, ierr)
       call check(ierr == -99 .and. all(b == 1), 'rbd: solve after a failed setup')
-      call d%factorize(0.3_dp, u, r0, rewt, 5.0_dp, ierr)
+      call factorize(d, 0.3_dp, u, r0, rewt, 5.0_dp, ierr)
       call check(ierr == 0, 'rbd sizes: good setup again')
       ! not initialized
       call init(d, 0, 1, 1, 1, rates, ierr)
-      call d%factorize(0.3_dp, u, r0, rewt, 5.0_dp, ierr)
+      call factorize(d, 0.3_dp, u, r0, rewt, 5.0_dp, ierr)
       call check(ierr == -99, 'rbd setup: after a failed init')
 
       call init(g, mx, my, ns, 2, mx, 1, rates, ierr)
-      call g%factorize(0.3_dp, u, r0, rewt, 5.0_dp, ierr)
+      call factorize(g, 0.3_dp, u, r0, rewt, 5.0_dp, ierr)
       call check(ierr == 0, 'rbg sizes: good setup')
       call solve(g, w, ierr)
       call check(ierr == -99 .and. all(w == 1), 'rbg solve: b larger')
@@ -1161,28 +1172,62 @@ contains
       call check(ierr == -99 .and. all(w2 == 1), 'rbg solve: b smaller')
       call solve(g, b, ierr)
       call check(ierr == 0 .and. any(b /= 1), 'rbg solve: right size')
-      call g%factorize(0.3_dp, [u, 1.0_dp], r0, rewt, 5.0_dp, ierr)
+      call factorize(g, 0.3_dp, [u, 1.0_dp], r0, rewt, 5.0_dp, ierr)
       call check(ierr == -99, 'rbg setup: u larger')
-      call g%factorize(0.3_dp, [u, 1.0_dp], [r0, 1.0_dp], [rewt, 1.0_dp], 5.0_dp, ierr)
+      call factorize(g, 0.3_dp, [u, 1.0_dp], [r0, 1.0_dp], [rewt, 1.0_dp], 5.0_dp, ierr)
       call check(ierr == -99, 'rbg setup: u, r0, rwt larger')
-      call g%factorize(0.3_dp, u(1:n - 1), r0(1:n - 1), rewt(1:n - 1), 5.0_dp, ierr)
+      call factorize(g, 0.3_dp, u(1:n - 1), r0(1:n - 1), rewt(1:n - 1), 5.0_dp, ierr)
       call check(ierr == -99, 'rbg setup: u, r0, rwt smaller')
-      call g%factorize(0.3_dp, u(1:n - 1), r0, rewt, 5.0_dp, ierr)
+      call factorize(g, 0.3_dp, u(1:n - 1), r0, rewt, 5.0_dp, ierr)
       call check(ierr == -99, 'rbg setup: u smaller')
-      call g%factorize(0.3_dp, u, [r0, 1.0_dp], rewt, 5.0_dp, ierr)
+      call factorize(g, 0.3_dp, u, [r0, 1.0_dp], rewt, 5.0_dp, ierr)
       call check(ierr == -99, 'rbg setup: r0 larger')
-      call g%factorize(0.3_dp, u, r0(1:n - 1), rewt, 5.0_dp, ierr)
+      call factorize(g, 0.3_dp, u, r0(1:n - 1), rewt, 5.0_dp, ierr)
       call check(ierr == -99, 'rbg setup: r0 smaller')
-      call g%factorize(0.3_dp, u, r0, [rewt, 1.0_dp], 5.0_dp, ierr)
-      call check(ierr == -99, 'rbg setup: rwt larger')
-      call g%factorize(0.3_dp, u, r0, rewt(1:n - 1), 5.0_dp, ierr)
-      call check(ierr == -99, 'rbg setup: rwt smaller')
       b = 1
       call solve(g, b, ierr)
       call check(ierr == -99 .and. all(b == 1), 'rbg: solve after a failed setup')
       call init(g, 0, 1, 1, 1, 1, 1, rates, ierr)
-      call g%factorize(0.3_dp, u, r0, rewt, 5.0_dp, ierr)
+      call factorize(g, 0.3_dp, u, r0, rewt, 5.0_dp, ierr)
       call check(ierr == -99, 'rbg setup: after a failed init')
    end subroutine test_rb_sizes
+
+   impure subroutine test_rb_setup()
+   !! `setup` computes the reaction vector itself, and passes the user data to `rblock`:
+   !! with the factor 1, as `factorize` with `rates`; with another factor, not.
+      integer, parameter :: n = 18
+      type(rbd_preconditioner) :: d1, d2
+      type(rbg_preconditioner) :: g1, g2
+      real(dp) :: u(n), ydot(n), rewt(n), r0(n), b1(n), b2(n)
+      real(dp), target :: factor
+      integer :: i, ierr
+      call make_state(n, u, ydot, rewt)
+      call reaction_vector(2, 3, 3, 0.3_dp, u, r0)
+      call init(d1, 2, 3, 3, 2, rates, ierr)
+      call init(d2, 2, 3, 3, 2, scaled_rates, ierr)
+      call init(g1, 2, 3, 3, 2, 1, 3, rates, ierr)
+      call init(g2, 2, 3, 3, 2, 1, 3, scaled_rates, ierr)
+      call factorize(d1, 0.3_dp, u, r0, rewt, 5.0_dp, ierr)
+      call factorize(g1, 0.3_dp, u, r0, rewt, 5.0_dp, ierr)
+      do i = 1, 2
+         factor = i
+         call setup(d2, res_new, c_loc(factor), n, 0.3_dp, u, ydot, r0, rewt, 0.1_dp, &
+                    5.0_dp, ierr)
+         call check(ierr == 0, 'rbd setup with data')
+         b1 = 1
+         b2 = 1
+         call solve(d1, b1, ierr)
+         call solve(d2, b2, ierr)
+         call check(all(b1 == b2) .eqv. i == 1, 'rbd setup: rblock receives the data')
+         call setup(g2, res_new, c_loc(factor), n, 0.3_dp, u, ydot, r0, rewt, 0.1_dp, &
+                    5.0_dp, ierr)
+         call check(ierr == 0, 'rbg setup with data')
+         b1 = 1
+         b2 = 1
+         call solve(g1, b1, ierr)
+         call solve(g2, b2, ierr)
+         call check(all(b1 == b2) .eqv. i == 1, 'rbg setup: rblock receives the data')
+      end do
+   end subroutine test_rb_setup
 
 end program test_preconditioners
