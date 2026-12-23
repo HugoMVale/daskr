@@ -29,8 +29,7 @@ change.
 ### Changed
 
 - **Breaking, Fortran API**: `initialize` receives the procedures of the problem and the linear
-  solver as arguments. The types and options that did it before are removed. (The C API is the
-  same.)
+  solver as arguments. The types and options that did it before are removed.
 
   | Before | Now |
   | ------ | --- |
@@ -47,6 +46,21 @@ change.
   any more, unless they are a part of its own preconditioner. `init` became `initialize`, and
   the reaction-based ones have `factorize` for a reaction vector that is already known.
   Their routine `rblock` receives the user `data` as its last argument.
+- **Breaking, C API** (`DASKR_ABI_VERSION` is 2): the same design. `daskr_initialize` receives
+  the functions of the problem and the linear solver as arguments, in the order of the Fortran
+  API. `daskr_callbacks`, the enumerations of the linear solvers and preconditioners, and
+  their options in `daskr_config` are removed.
+
+  | Before | Now |
+  | ------ | --- |
+  | `daskr_initialize(s, neq, nroots, &cb, data, &config)` | `daskr_initialize(s, res, neq, &config, roots, nroots, linear_solver, data)` |
+  | `config.linear_solver = DASKR_DENSE`, `cb.jac` | `daskr_dense_solver(jac)`, or `NULL` without `jac` |
+  | `config.linear_solver = DASKR_BANDED`, `config.ml`, `config.mu`, `cb.jac` | `daskr_banded_solver(ml, mu, jac)` |
+  | `config.linear_solver = DASKR_KRYLOV`, `config.krylov_*` | `daskr_krylov_solver(preconditioner, &options)`, with a `daskr_krylov_options` |
+  | `cb.psetup`, `cb.psolve` | `daskr_user_preconditioner(psetup, psolve)` |
+  | `config.preconditioner = DASKR_PRECOND_BANDED`, `config.precond_*` | `daskr_banded_preconditioner(ml, mu)` |
+  | `config.preconditioner = DASKR_PRECOND_ILU`, `config.precond_*`, `config.ilu_*` | `daskr_ilu_preconditioner(&options)`, with a `daskr_ilu_options` |
+
 - The Krylov method adds its dot products in eight partial sums, which compilers can
   vectorize: a GMRES iteration takes 3-18 % less time (gfortran, x86-64). The results
   change by rounding errors, and the counts of steps and iterations can change slightly. They

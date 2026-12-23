@@ -3,6 +3,16 @@ _daskr_abi_version
 _daskr_create
 _daskr_destroy
 _daskr_config_defaults
+_daskr_dense_solver
+_daskr_banded_solver
+_daskr_krylov_solver
+_daskr_linear_solver_destroy
+_daskr_krylov_options_defaults
+_daskr_user_preconditioner
+_daskr_banded_preconditioner
+_daskr_ilu_preconditioner
+_daskr_preconditioner_destroy
+_daskr_ilu_options_defaults
 _daskr_initialize
 _daskr_start
 _daskr_correct_initial

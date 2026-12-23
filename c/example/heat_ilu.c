@@ -3,12 +3,11 @@
  * NEQ = (M+2)^2: an ODE at each interior point, and the equation u = 0 at each boundary
  * point. It is the problem of example/example_heat_ilu.f90, solved on 0 <= t <= 10.24.
  *
- * It shows the Krylov method with the built-in sparse preconditioner
- * (DASKR_PRECOND_ILU): an incomplete LU factorization (ILUT) of a sparse approximation of
- * the iteration matrix, with half-bandwidths 1 (it ignores the coupling in the y
- * direction). The options `ilu_*` choose the storage, the method, the reordering and the
- * scaling. The rest is as in heat.c. The program returns 0 if the integration was
- * successful, and 1 otherwise. */
+ * It shows the Krylov method with the sparse preconditioner of the library: an incomplete
+ * LU factorization (ILUT) of a sparse approximation of the iteration matrix, with
+ * half-bandwidths 1 (it ignores the coupling in the y direction). Its options choose the
+ * storage, the method, the reordering and the scaling. The rest is as in heat.c. The
+ * program returns 0 if the integration was successful, and 1 otherwise. */
 
 #include <daskr/daskr.h>
 
@@ -67,7 +66,9 @@ int main(void)
     problem p;
     daskr_solver *solver = daskr_create();
     daskr_config config;
-    daskr_callbacks cb = {res, NULL, NULL, NULL, roots};
+    daskr_preconditioner *preconditioner;
+    daskr_linear_solver *linear_solver;
+    daskr_ilu_options ilu;
     daskr_statistics stats;
     double u[NEQ], udot[NEQ], dx, t, tout, umax = 1.0, avdim;
     int jroot[NROOTS];
@@ -91,38 +92,48 @@ int main(void)
     }
     for (i = 0; i < NEQ; i++) udot[i] = 0.0;
 
-    /* Options: Krylov method, preconditioned by the built-in incomplete LU factorization of
-       a sparse approximation of the iteration matrix, with half-bandwidths 1 (at least 1
-       is required). psetup and psolve must then be NULL. */
+    /* Options of the solver */
     daskr_config_defaults(&config);
     config.ntol = 1; /* scalar tolerances */
     config.rtol = &rtol;
     config.atol = &atol;
-    config.linear_solver = DASKR_KRYLOV;
-    config.preconditioner = DASKR_PRECOND_ILU;
-    config.precond_ml = 1;
-    config.precond_mu = 1;
-    config.ilu_lenpfac = 5;    /* average number of nonzeros per row of the approximation */
-    config.ilu_lenplufac = 5;  /* average fill-in per row of the factors */
-    config.ilu_method = DASKR_ILU_ILUT;
-    config.ilu_lfil = 5;       /* fill-in parameter of ILUT */
-    config.ilu_tolilut = 0.001; /* drop tolerance */
-    config.ilu_permtol = 0.01;  /* only used by DASKR_ILU_ILUTP */
-    config.ilu_reorder = 1;     /* reverse Cuthill-McKee reordering */
-    config.ilu_row_norm = 1;    /* scale the rows by their norms ... */
-    config.ilu_norm_type = 2;   /* ... the 2-norm */
-    config.ilu_scale_columns = 1;
+
+    /* Krylov method, preconditioned by the incomplete LU factorization of a sparse
+       approximation of the iteration matrix, with half-bandwidths 1 (at least 1 is
+       required). daskr_krylov_solver() copies the preconditioner. */
+    daskr_ilu_options_defaults(&ilu);
+    ilu.ml = 1;
+    ilu.mu = 1;
+    ilu.lenpfac = 5;     /* average number of nonzeros per row of the approximation */
+    ilu.lenplufac = 5;   /* average fill-in per row of the factors */
+    ilu.method = DASKR_ILU_ILUT;
+    ilu.lfil = 5;        /* fill-in parameter of ILUT */
+    ilu.tolilut = 0.001; /* drop tolerance */
+    ilu.permtol = 0.01;  /* only used by DASKR_ILU_ILUTP */
+    ilu.reorder = 1;     /* reverse Cuthill-McKee reordering */
+    ilu.row_norm = 1;    /* scale the rows by their norms ... */
+    ilu.norm_type = 2;   /* ... the 2-norm */
+    ilu.scale_columns = 1;
+    preconditioner = daskr_ilu_preconditioner(&ilu);
+    linear_solver = daskr_krylov_solver(preconditioner, NULL);
+    if (preconditioner == NULL || linear_solver == NULL) {
+        fprintf(stderr, "out of memory\n");
+        daskr_destroy(solver);
+        return 1;
+    }
+    daskr_preconditioner_destroy(preconditioner);
 
     printf("HEATILU: Heat Equation Example Program for DASKR (C API)\n\n");
     printf("M+2 by M+2 mesh, M = %3d,  System size NEQ = %4d\n", M, NEQ);
     printf("Root functions are: R1 = max(u) - 0.1 and R2 = max(u) - 0.01\n");
     printf("Linear solver method: Krylov, with ILU preconditioner, ML = %d  MU = %d\n",
-           config.precond_ml, config.precond_mu);
+           ilu.ml, ilu.mu);
     printf("Incomplete factorization option = %d (1 = ILUT, 2 = ILUTP)\n",
-           config.ilu_method);
+           ilu.method);
     printf("Tolerances are RTOL = %9.1e  ATOL = %9.1e\n\n", rtol, atol);
 
-    code = daskr_initialize(solver, NEQ, NROOTS, &cb, &p, &config);
+    code = daskr_initialize(solver, res, NEQ, &config, roots, NROOTS, linear_solver, &p);
+    daskr_linear_solver_destroy(linear_solver); /* the solver has its own copy */
     if (code < 0) goto fail;
     code = daskr_start(solver, 0.0, u, udot);
     if (code < 0) goto fail;

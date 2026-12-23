@@ -23,7 +23,6 @@ int main(void)
 {
     const double rtol = 1e-8, atol = 1e-10;
     double y[1] = {1.0}, ydot[1] = {-1.0}, t;
-    daskr_callbacks cb = {res, NULL, NULL, NULL, NULL};
     daskr_config config;
     daskr_solver *s = daskr_create();
     int code;
@@ -34,7 +33,7 @@ int main(void)
     config.rtol = &rtol;
     config.atol = &atol;
 
-    code = daskr_initialize(s, 1, 0, &cb, NULL, &config);
+    code = daskr_initialize(s, res, 1, &config, NULL, 0, NULL, NULL);
     if (code >= 0) code = daskr_start(s, 0.0, y, ydot);
     if (code >= 0) code = daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL);
     if (code < 0)

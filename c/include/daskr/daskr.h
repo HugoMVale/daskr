@@ -4,7 +4,8 @@
  *        with variable-order BDF methods, direct or Krylov linear solvers, and root finding.
  *
  * Usage: create a handle with daskr_create(), fill a daskr_config (start from
- * daskr_config_defaults()) and a daskr_callbacks, then call, in this order,
+ * daskr_config_defaults()), create a linear solver (daskr_banded_solver(),
+ * daskr_krylov_solver(), ...) unless the default is wanted, then call, in this order,
  * daskr_initialize(), daskr_start(), optionally daskr_correct_initial(), and daskr_solve()
  * or daskr_step() as often as needed. Release the handle with daskr_destroy().
  *
@@ -14,8 +15,8 @@
  *   function returns DASKR_OUT_OF_MEMORY (daskr_create(): NULL).
  * - Arrays: indices start at 0; matrices are stored by columns (column-major).
  * - Booleans are `int`: 0 is false, any other value is true.
- * - The solver copies every array that it receives (configuration, initial values), so that
- *   the caller can release them after the call.
+ * - The solver copies everything that it receives (configuration, linear solver, initial
+ *   values), so that the caller can release it after the call.
  * - The arrays passed to a callback are valid only during that call.
  * - Thread safety: the library has no global state. Different handles can be used at the
  *   same time from different threads; one handle must not be used by two threads at the same
@@ -40,7 +41,7 @@
  * enumeration value changes. Bindings that mirror the declarations (for example, Python's
  * `ctypes`) should compare it with daskr_abi_version() before calling anything else.
  */
-#define DASKR_ABI_VERSION 1
+#define DASKR_ABI_VERSION 2
 
 /** @brief Length of the text of daskr_message(), without the terminating null character. */
 #define DASKR_MESSAGE_LEN 160
@@ -88,7 +89,7 @@ enum daskr_status_code {
     DASKR_CALLBACK_STOP = -11,
     /** The calculation of the initial conditions failed. */
     DASKR_INITIAL_CONDITIONS_FAILED = -12,
-    /** The `psolve` callback, or the built-in preconditioner, failed (negative value). */
+    /** The preconditioner failed (`psolve` returned a negative value). */
     DASKR_PSOLVE_FAILED = -13,
     /** The Krylov iteration did not converge. */
     DASKR_KRYLOV_FAILED = -14,
@@ -142,13 +143,13 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_MU = 18,
     /** `tout = t` on the first call. */
     DASKR_ILLEGAL_TOUT_EQUAL_T = 19,
-    /** `krylov_max_dimension` is not in 1..neq. */
+    /** `max_dimension` of the Krylov method is not in 1..neq. */
     DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION = 20,
-    /** `krylov_orthogonalization` is not in 1..krylov_max_dimension. */
+    /** `orthogonalization` of the Krylov method is not in 1..max_dimension. */
     DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION = 21,
-    /** `krylov_max_restarts` is negative. */
+    /** `max_restarts` of the Krylov method is negative. */
     DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS = 22,
-    /** `krylov_tolerance` is not in the open interval (0, 1). */
+    /** `tolerance` of the Krylov method is not in the open interval (0, 1). */
     DASKR_ILLEGAL_KRYLOV_TOLERANCE = 23,
     /** `algebraic` is NULL, but `initial_conditions` is DASKR_IC_ALGEBRAIC or
      *  `exclude_algebraic` is set. */
@@ -167,8 +168,8 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_NOT_INITIALIZED = 40,
     /** No integration was started (daskr_start()). */
     DASKR_ILLEGAL_NOT_STARTED = 41,
-    /** A required callback is NULL, or a callback is given that the configuration does not
-     *  allow. */
+    /** A required callback is NULL (`res`, `roots` if `nroots > 0`, `psolve` of
+     *  daskr_user_preconditioner()). */
     DASKR_ILLEGAL_CALLBACK = 42,
     /** An array has a wrong size (`ntol` is not 1 or `neq`). */
     DASKR_ILLEGAL_SIZE = 43,
@@ -182,19 +183,8 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_NULL_POINTER = 51,
     /** A callback called a function of this header on its own handle. */
     DASKR_ILLEGAL_REENTRANT_CALL = 52,
-    /** An option of the built-in preconditioner (`precond_*`, `ilu_*`) is illegal; the
-     *  message names it. */
+    /** An option of the preconditioner is illegal; the message names it. */
     DASKR_ILLEGAL_PRECONDITIONER = 53
-};
-
-/** @brief Methods for the linear systems of the Newton iteration. */
-enum daskr_linear_solver {
-    /** Direct method with a dense iteration matrix. */
-    DASKR_DENSE = 0,
-    /** Direct method with a banded iteration matrix (`ml`, `mu`). */
-    DASKR_BANDED = 1,
-    /** Krylov method (preconditioned GMRES). */
-    DASKR_KRYLOV = 2
 };
 
 /** @brief Calculation of consistent initial values. */
@@ -210,28 +200,22 @@ enum daskr_initial_conditions {
     DASKR_IC_Y = 2
 };
 
-/** @brief Preconditioners of the Krylov method. */
-enum daskr_preconditioner {
-    /** The callbacks `psetup` and `psolve`; none if `psolve` is NULL. */
-    DASKR_PRECOND_USER = 0,
-    /** Built-in banded approximation of the iteration matrix, by finite differences, with
-     *  half-bandwidths `precond_ml` and `precond_mu`. */
-    DASKR_PRECOND_BANDED = 1,
-    /** Built-in incomplete LU factorization (SPARSKIT) of a sparse approximation of the
-     *  iteration matrix, by finite differences (`precond_ml`, `precond_mu`, `ilu_*`). */
-    DASKR_PRECOND_ILU = 2
-};
-
-/** @brief Methods of the incomplete factorization of DASKR_PRECOND_ILU. */
+/** @brief Methods of the incomplete factorization of daskr_ilu_preconditioner(). */
 enum daskr_ilu_method {
-    /** ILUT: dual threshold (`ilu_tolilut`, `ilu_lfil`). */
+    /** ILUT: dual threshold (`tolilut`, `lfil`). */
     DASKR_ILU_ILUT = 1,
-    /** ILUTP: ILUT with column pivoting (`ilu_permtol`). */
+    /** ILUTP: ILUT with column pivoting (`permtol`). */
     DASKR_ILU_ILUTP = 2
 };
 
 /** @brief Solver handle (opaque). */
 typedef struct daskr_solver daskr_solver;
+
+/** @brief Method for the linear systems of the Newton iteration (opaque). */
+typedef struct daskr_linear_solver daskr_linear_solver;
+
+/** @brief Preconditioner of the Krylov method (opaque). */
+typedef struct daskr_preconditioner daskr_preconditioner;
 
 /*
  * Callbacks. The arrays have `neq` elements unless stated otherwise. `data` is the pointer
@@ -250,11 +234,11 @@ typedef int (*daskr_res_fn)(int neq, double t, const double *y, const double *yd
                             double cj, double *delta, void *data);
 
 /**
- * @brief Iteration matrix `dG/dy + cj*dG/dydot` of the direct methods. Optional: if it is
- *        NULL, the solver approximates the matrix by finite differences.
+ * @brief Iteration matrix `dG/dy + cj*dG/dydot`, for daskr_dense_solver() and
+ *        daskr_banded_solver().
  *
- * `pd` is zero on entry. DASKR_DENSE: `ldpd = neq`, and the element (i, j) is
- * `pd[i + j*ldpd]`. DASKR_BANDED, with half-bandwidths `ml` and `mu`: `ldpd = 2*ml + mu + 1`,
+ * `pd` is zero on entry. Dense matrix: `ldpd = neq`, and the element (i, j) is
+ * `pd[i + j*ldpd]`. Banded matrix, with half-bandwidths `ml` and `mu`: `ldpd = 2*ml + mu + 1`,
  * and the element (i, j) of the band (`-mu <= i - j <= ml`) is
  * `pd[(i - j + ml + mu) + j*ldpd]`: the band storage of LINPACK, whose first `ml` rows are
  * work space.
@@ -263,8 +247,8 @@ typedef int (*daskr_jac_fn)(int neq, double t, const double *y, const double *yd
                             double cj, int ldpd, double *pd, void *data);
 
 /**
- * @brief Setup of the preconditioner of the Krylov method (DASKR_PRECOND_USER): evaluate and
- *        factorize an approximation of the iteration matrix. Optional.
+ * @brief Setup of daskr_user_preconditioner(): evaluate and factorize an approximation of
+ *        the iteration matrix.
  *
  * `savr` is the residual at (t, y, ydot), `rwt` the reciprocal error weights, `h` the step
  * size, `cj` the scalar of the iteration matrix.
@@ -274,9 +258,8 @@ typedef int (*daskr_psetup_fn)(int neq, double t, const double *y, const double 
                                void *data);
 
 /**
- * @brief Solution of the preconditioner system `P x = b` of the Krylov method
- *        (DASKR_PRECOND_USER). Optional: without it, the Krylov method is not
- *        preconditioned.
+ * @brief Solution of the system `P x = b` with the matrix `P` of
+ *        daskr_user_preconditioner().
  *
  * `b` is the right-hand side on entry and the solution on return. `epslin` is a tolerance,
  * if the system is solved by an iteration. A positive return value means that a new setup
@@ -296,15 +279,6 @@ typedef int (*daskr_psolve_fn)(int neq, double t, const double *y, const double 
 typedef void (*daskr_roots_fn)(int neq, double t, const double *y, const double *ydot,
                                int nroots, double *rval, void *data);
 
-/** @brief The callbacks of the problem. Set the unused ones to NULL. */
-typedef struct {
-    daskr_res_fn res;       /**< Residual; required. */
-    daskr_jac_fn jac;       /**< Iteration matrix of the direct methods, or NULL. */
-    daskr_psetup_fn psetup; /**< Preconditioner setup (DASKR_PRECOND_USER), or NULL. */
-    daskr_psolve_fn psolve; /**< Preconditioner solve (DASKR_PRECOND_USER), or NULL. */
-    daskr_roots_fn roots;   /**< Root functions; required if `nroots > 0`. */
-} daskr_callbacks;
-
 /**
  * @brief Options of the solver. daskr_config_defaults() sets all of them; only the
  *        tolerances are required. daskr_initialize() copies the configuration and the arrays
@@ -319,13 +293,6 @@ typedef struct {
     const double *rtol;
     /** Absolute tolerances, `ntol` elements, not negative; required. */
     const double *atol;
-
-    /** enum daskr_linear_solver; default DASKR_DENSE. */
-    int linear_solver;
-    /** Lower half-bandwidth of the iteration matrix, `0 <= ml < neq`, for DASKR_BANDED. */
-    int ml;
-    /** Upper half-bandwidth of the iteration matrix, `0 <= mu < neq`, for DASKR_BANDED. */
-    int mu;
 
     /** Maximum absolute step size; 0 (default): none. */
     double hmax;
@@ -377,54 +344,55 @@ typedef struct {
     /** Initial conditions: tolerance of the step; 0: the unit roundoff to the power
      *  2/3. */
     double initial_step_tolerance;
-
-    /** Krylov: maximum dimension of the subspace; 0: `min(5, neq)`. */
-    int krylov_max_dimension;
-    /** Krylov: number of vectors of the orthogonalization; 0: `krylov_max_dimension`. */
-    int krylov_orthogonalization;
-    /** Krylov: maximum number of restarts, not negative; default 5. */
-    int krylov_max_restarts;
-    /** Krylov: constant of the convergence test, in (0, 1); default 0.05. With a weak
-     *  preconditioner (many iterations per Newton step, or many error test failures), a
-     *  smaller value (0.01 to 0.02) or a larger `krylov_max_dimension` (10 to 20) can
-     *  save many steps. */
-    double krylov_tolerance;
-
-    /** Krylov: enum daskr_preconditioner; default DASKR_PRECOND_USER. A built-in
-     *  preconditioner needs DASKR_KRYLOV, and `psetup` and `psolve` NULL. */
-    int preconditioner;
-    /** Built-in preconditioners: lower half-bandwidth of the approximation: `0 <= ml < neq`
-     *  for the banded one; `ml >= 1` for ILU (a value `>= neq` means the full width). */
-    int precond_ml;
-    /** Built-in preconditioners: upper half-bandwidth of the approximation, as
-     *  `precond_ml`. */
-    int precond_mu;
-
-    /** ILU: enum daskr_ilu_method; default DASKR_ILU_ILUT. */
-    int ilu_method;
-    /** ILU: average number of nonzeros per row of the approximation, `>= 2`; required (the
-     *  default 0 is illegal). */
-    int ilu_lenpfac;
-    /** ILU: average fill-in per row of the factors, `>= 2`; required (the default 0 is
-     *  illegal). */
-    int ilu_lenplufac;
-    /** ILU: fill-in parameter, `>= 0`: the largest `ilu_lfil` elements per row of the
-     *  factors are kept, besides the original nonzeros. */
-    int ilu_lfil;
-    /** ILU, boolean: reverse Cuthill-McKee reordering before the factorization. */
-    int ilu_reorder;
-    /** ILU, boolean: scale the rows of the system by their norms. */
-    int ilu_row_norm;
-    /** ILU: norm of `ilu_row_norm`: 0 max-norm, 1 1-norm, 2 2-norm. */
-    int ilu_norm_type;
-    /** ILU, boolean: scale the columns by the inverses of the error weights. */
-    int ilu_scale_columns;
-    /** ILU: drop tolerance, `>= 0`; good values are 0.001 to 0.01. */
-    double ilu_tolilut;
-    /** ILU: tolerance ratio of the pivoting of DASKR_ILU_ILUTP, `>= 0`; good values are 0.01
-     *  to 0.1. Used and checked only with DASKR_ILU_ILUTP. */
-    double ilu_permtol;
 } daskr_config;
+
+/** @brief Options of daskr_krylov_solver(); daskr_krylov_options_defaults() sets them. */
+typedef struct {
+    /** Maximum dimension of the Krylov subspace; default 0: `min(5, neq)`. */
+    int max_dimension;
+    /** Number of vectors of the orthogonalization; default 0: `max_dimension`. */
+    int orthogonalization;
+    /** Maximum number of restarts, not negative; default 5. */
+    int max_restarts;
+    /** Constant of the convergence test, in (0, 1); default 0.05. With a weak preconditioner
+     *  (many iterations per Newton step, or many error test failures), a smaller value (0.01
+     *  to 0.02) or a larger `max_dimension` (10 to 20) can save many steps. */
+    double tolerance;
+} daskr_krylov_options;
+
+/**
+ * @brief Options of daskr_ilu_preconditioner(). daskr_ilu_options_defaults() sets them;
+ *        `ml`, `mu`, `lenpfac` and `lenplufac` are required (their default 0 is illegal).
+ */
+typedef struct {
+    /** Lower half-bandwidth of the approximation, `>= 1`; a value `>= neq` means the full
+     *  width. */
+    int ml;
+    /** Upper half-bandwidth of the approximation, as `ml`. */
+    int mu;
+    /** Average number of nonzeros per row of the approximation, `>= 2`. */
+    int lenpfac;
+    /** Average fill-in per row of the factors, `>= 2`. */
+    int lenplufac;
+    /** enum daskr_ilu_method; default DASKR_ILU_ILUT. */
+    int method;
+    /** Fill-in parameter, `>= 0`: the largest `lfil` elements per row of the factors are
+     *  kept, besides the original nonzeros. */
+    int lfil;
+    /** Boolean: reverse Cuthill-McKee reordering before the factorization. */
+    int reorder;
+    /** Boolean: scale the rows of the system by their norms. */
+    int row_norm;
+    /** Norm of `row_norm`: 0 max-norm, 1 1-norm, 2 2-norm. */
+    int norm_type;
+    /** Boolean: scale the columns by the inverses of the error weights. */
+    int scale_columns;
+    /** Drop tolerance, `>= 0`; good values are 0.001 to 0.01. */
+    double tolilut;
+    /** Tolerance ratio of the pivoting of DASKR_ILU_ILUTP, `>= 0`; good values are 0.01 to
+     *  0.1. Used and checked only with DASKR_ILU_ILUTP. */
+    double permtol;
+} daskr_ilu_options;
 
 /** @brief Counters, step sizes and orders of the integration since daskr_start(). */
 typedef struct {
@@ -438,7 +406,7 @@ typedef struct {
     int nli;          /**< Krylov iterations. */
     int nps;          /**< Preconditioner solves. */
     int nrte;         /**< Evaluations of the root functions. */
-    int nre_precond;  /**< Calls of `res` by the built-in preconditioner; else 0. */
+    int nre_precond;  /**< Calls of `res` by the preconditioner (not in `nre`). */
     double h_last;    /**< Step size of the last successful step. */
     double h_next;    /**< Step size of the next step. */
     double tn;        /**< Point reached internally (beyond `t` after an interpolation). */
@@ -460,23 +428,100 @@ DASKR_EXTERN void daskr_destroy(daskr_solver *s);
 /** @brief Fills a configuration with the default values; pointers are NULL, `ntol` is 0. */
 DASKR_EXTERN void daskr_config_defaults(daskr_config *config);
 
+/*
+ * Linear solvers and preconditioners. A constructor returns a new object, or NULL if memory
+ * runs out. It checks nothing: daskr_initialize() checks the options, because most of them
+ * depend on the size of the problem. The functions that receive an object copy it. So an
+ * object can be used for several solvers, and must be released by the caller, already after
+ * the call that received it if it is not needed any more.
+ *
+ * Check the result of a constructor: NULL is a legal argument with another meaning (no
+ * preconditioner, the default linear solver).
+ */
+
+/**
+ * @brief Direct method with a dense iteration matrix.
+ *
+ * @param jac  Evaluates the matrix; NULL: finite differences.
+ */
+DASKR_EXTERN daskr_linear_solver *daskr_dense_solver(daskr_jac_fn jac);
+
+/**
+ * @brief Direct method with a banded iteration matrix.
+ *
+ * @param ml   Lower half-bandwidth, `0 <= ml < neq`.
+ * @param mu   Upper half-bandwidth, `0 <= mu < neq`.
+ * @param jac  Evaluates the matrix; NULL: finite differences.
+ */
+DASKR_EXTERN daskr_linear_solver *daskr_banded_solver(int ml, int mu, daskr_jac_fn jac);
+
+/**
+ * @brief Krylov method (preconditioned GMRES).
+ *
+ * @param preconditioner  Preconditioner (copied); NULL: none.
+ * @param options         Options (copied); NULL: the default values.
+ */
+DASKR_EXTERN daskr_linear_solver *daskr_krylov_solver(
+    const daskr_preconditioner *preconditioner, const daskr_krylov_options *options);
+
+/** @brief Releases a linear solver. NULL is ignored. */
+DASKR_EXTERN void daskr_linear_solver_destroy(daskr_linear_solver *linear_solver);
+
+/** @brief Fills the options of the Krylov method with the default values. */
+DASKR_EXTERN void daskr_krylov_options_defaults(daskr_krylov_options *options);
+
+/**
+ * @brief Preconditioner of the user.
+ *
+ * @param psetup  Setup; NULL if the preconditioner does not depend on the solution.
+ * @param psolve  Solution; required.
+ */
+DASKR_EXTERN daskr_preconditioner *daskr_user_preconditioner(daskr_psetup_fn psetup,
+                                                             daskr_psolve_fn psolve);
+
+/**
+ * @brief Banded approximation of the iteration matrix, by finite differences.
+ *
+ * @param ml  Lower half-bandwidth of the approximation, `0 <= ml < neq`.
+ * @param mu  Upper half-bandwidth of the approximation, `0 <= mu < neq`.
+ */
+DASKR_EXTERN daskr_preconditioner *daskr_banded_preconditioner(int ml, int mu);
+
+/**
+ * @brief Incomplete LU factorization (SPARSKIT) of a sparse approximation of the iteration
+ *        matrix, by finite differences.
+ *
+ * @param options  Options (copied); required (daskr_initialize() reports NULL as illegal).
+ */
+DASKR_EXTERN daskr_preconditioner *daskr_ilu_preconditioner(
+    const daskr_ilu_options *options);
+
+/** @brief Releases a preconditioner. NULL is ignored. */
+DASKR_EXTERN void daskr_preconditioner_destroy(daskr_preconditioner *preconditioner);
+
+/** @brief Fills the options of the ILU preconditioner with the default values. */
+DASKR_EXTERN void daskr_ilu_options_defaults(daskr_ilu_options *options);
+
 /**
  * @brief Checks the configuration, allocates, and prepares the solver. Calling it again
  *        re-initializes the handle.
  *
  * @param s       Handle.
- * @param neq     Problem size, `> 0`.
- * @param nroots  Number of root functions, `>= 0`.
- * @param cb      Callbacks (copied).
- * @param data    User data, passed to all the callbacks; may be NULL.
+ * @param res     Residual; required.
+ * @param neq     Number of equations, `> 0`.
  * @param config  Options (copied, with their arrays).
+ * @param roots   Root functions; required if `nroots > 0`, else NULL.
+ * @param nroots  Number of root functions, `>= 0`.
+ * @param linear_solver  Linear solver (copied); NULL: daskr_dense_solver() with finite
+ *                differences.
+ * @param data    User data, passed to all the callbacks; may be NULL.
  * @return DASKR_SUCCESS, DASKR_ILLEGAL_INPUT or DASKR_OUT_OF_MEMORY. After a failure the
- *         handle is not initialized. The built-in preconditioners count their calls of `res` from
- *         initialization (daskr_start() resets the counter).
+ *         handle is not initialized.
  */
-DASKR_EXTERN int daskr_initialize(daskr_solver *s, int neq, int nroots,
-                                  const daskr_callbacks *cb, void *data,
-                                  const daskr_config *config);
+DASKR_EXTERN int daskr_initialize(daskr_solver *s, daskr_res_fn res, int neq,
+                                  const daskr_config *config, daskr_roots_fn roots,
+                                  int nroots, const daskr_linear_solver *linear_solver,
+                                  void *data);
 
 /**
  * @brief Begins an integration at `t0` with the values `y0` and `ydot0` (`neq` elements,

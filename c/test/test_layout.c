@@ -13,9 +13,6 @@
     X(ntol) \
     X(rtol) \
     X(atol) \
-    X(linear_solver) \
-    X(ml) \
-    X(mu) \
     X(hmax) \
     X(h0) \
     X(max_order) \
@@ -30,24 +27,7 @@
     X(initial_max_h) \
     X(initial_line_search) \
     X(initial_newton_factor) \
-    X(initial_step_tolerance) \
-    X(krylov_max_dimension) \
-    X(krylov_orthogonalization) \
-    X(krylov_max_restarts) \
-    X(krylov_tolerance) \
-    X(preconditioner) \
-    X(precond_ml) \
-    X(precond_mu) \
-    X(ilu_method) \
-    X(ilu_lenpfac) \
-    X(ilu_lenplufac) \
-    X(ilu_lfil) \
-    X(ilu_reorder) \
-    X(ilu_row_norm) \
-    X(ilu_norm_type) \
-    X(ilu_scale_columns) \
-    X(ilu_tolilut) \
-    X(ilu_permtol)
+    X(initial_step_tolerance)
 
 #define STATISTICS_MEMBERS(X) \
     X(nst) \
@@ -67,22 +47,37 @@
     X(order_last) \
     X(order_next)
 
-#define CALLBACKS_MEMBERS(X) \
-    X(res) \
-    X(jac) \
-    X(psetup) \
-    X(psolve) \
-    X(roots)
+#define KRYLOV_MEMBERS(X) \
+    X(max_dimension) \
+    X(orthogonalization) \
+    X(max_restarts) \
+    X(tolerance)
+
+#define ILU_MEMBERS(X) \
+    X(ml) \
+    X(mu) \
+    X(lenpfac) \
+    X(lenplufac) \
+    X(method) \
+    X(lfil) \
+    X(reorder) \
+    X(row_norm) \
+    X(norm_type) \
+    X(scale_columns) \
+    X(tolilut) \
+    X(permtol)
 
 /* From test/capi_layout.f90: the offsets of the members, then the size; the count */
 extern int daskr_test_layout_config(int *offsets, int cap);
 extern int daskr_test_layout_statistics(int *offsets, int cap);
-extern int daskr_test_layout_callbacks(int *offsets, int cap);
+extern int daskr_test_layout_krylov_options(int *offsets, int cap);
+extern int daskr_test_layout_ilu_options(int *offsets, int cap);
 
 #define NAME(m) #m,
 #define OFFSET_CONFIG(m) (int)offsetof(daskr_config, m),
 #define OFFSET_STATISTICS(m) (int)offsetof(daskr_statistics, m),
-#define OFFSET_CALLBACKS(m) (int)offsetof(daskr_callbacks, m),
+#define OFFSET_KRYLOV(m) (int)offsetof(daskr_krylov_options, m),
+#define OFFSET_ILU(m) (int)offsetof(daskr_ilu_options, m),
 
 #define COMPARE(NAMEU, namel, type)                                                      \
     do {                                                                                 \
@@ -105,7 +100,8 @@ int main(void)
 {
     COMPARE(CONFIG, config, daskr_config);
     COMPARE(STATISTICS, statistics, daskr_statistics);
-    COMPARE(CALLBACKS, callbacks, daskr_callbacks);
+    COMPARE(KRYLOV, krylov_options, daskr_krylov_options);
+    COMPARE(ILU, ilu_options, daskr_ilu_options);
 
     if (nfail != 0) {
         printf("test_layout: %d FAILED\n", nfail);

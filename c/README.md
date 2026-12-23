@@ -13,8 +13,8 @@ Complete programs are in [`example/`](example):
 | File | What it shows |
 |------|---------------|
 | [`robertson.c`](example/robertson.c) | Robertson's problem (index 1): dense direct method with an analytic Jacobian, vector tolerances, consistent initial values (`DASKR_IC_ALGEBRAIC`), root finding and continuation after `DASKR_ROOT_FOUND`, statistics. |
-| [`heat.c`](example/heat.c) | 2D heat equation: Krylov method with the built-in banded preconditioner, root functions. |
-| [`heat_ilu.c`](example/heat_ilu.c) | The same problem with the built-in incomplete LU preconditioner and its options. |
+| [`heat.c`](example/heat.c) | 2D heat equation: Krylov method with the banded preconditioner of the library, root functions. |
+| [`heat_ilu.c`](example/heat_ilu.c) | The same problem with the incomplete LU preconditioner and its options. |
 
 Each example checks its result and returns a nonzero exit status if it is wrong.
 
@@ -70,9 +70,10 @@ daskr_config config;
 daskr_config_defaults(&config);                   /* then set what differs */
 config.ntol = 1; config.rtol = &rtol; config.atol = &atol;
 
-daskr_callbacks cb = {res, jac, NULL, NULL, NULL}; /* res, jac, psetup, psolve, roots */
+daskr_linear_solver *ls = daskr_banded_solver(ml, mu, jac);     /* NULL: out of memory */
 
-int code = daskr_initialize(s, neq, nroots, &cb, &data, &config);
+int code = daskr_initialize(s, res, neq, &config, roots, nroots, ls, &data);
+daskr_linear_solver_destroy(ls);                  /* the solver has its own copy */
 code = daskr_start(s, t0, y0, ydot0);             /* the initial point */
 code = daskr_correct_initial(s, tout, NULL, y, ydot);   /* optional */
 code = daskr_solve(s, tout, NULL, &t, y, ydot, NULL);   /* as often as needed */
@@ -81,8 +82,10 @@ daskr_destroy(s);
 
 1. `daskr_create` allocates the handle.
 2. `daskr_initialize` checks the configuration, allocates all the memory of the solver and
-   copies the callbacks, the configuration and the arrays it points to (the tolerances, `constraints`,
-   `algebraic`). Afterwards the caller can release or change them. Calling it again
+   copies the linear solver, the configuration and the arrays it points to (the tolerances,
+   `constraints`, `algebraic`). Afterwards the caller can release or change them.
+   `roots, nroots` are `NULL, 0` without root functions; the linear solver can be `NULL` (a
+   dense matrix by finite differences), and `data` too. Calling it again
    re-initializes the handle (new size, new options). After a failure the handle is not
    initialized.
 3. `daskr_start` sets the initial point `t0`, `y0`, `ydot0` (copied) and resets the counters.
@@ -120,7 +123,7 @@ DASKR.
 - `DASKR_ILLEGAL_INPUT` (-33) means that an argument or option is wrong. Then
   `daskr_status_detail(s)` gives the reason, a value of `enum daskr_illegal_reason`
   (`DASKR_ILLEGAL_RTOL`, `DASKR_ILLEGAL_PRECONDITIONER`, ...), and `daskr_message(s)` describes it
-  (for the preconditioner options it names the option). For any other status it returns 0.
+  (for an option of a preconditioner it names the option). For any other status it returns 0.
 - The getters (`daskr_get_*`) store a status only if they fail.
 - Running out of memory is a status, `DASKR_OUT_OF_MEMORY` (-20); `daskr_create` returns
   `NULL`. After it from `daskr_initialize` the handle is not initialized; after it from
@@ -147,17 +150,18 @@ codes the integration has failed: do not continue it, but fix the cause and call
 - **Indices** start at 0. Arrays of the solution have `neq` elements.
 - **Matrices** are stored by columns (column-major). The element `(i, j)` of the dense
   iteration matrix passed to `jac` is `pd[i + j*ldpd]`, with `ldpd = neq`. For
-  `DASKR_BANDED`, with half-bandwidths `ml` and `mu`, `ldpd = 2*ml + mu + 1` and the element
+  a banded matrix, with half-bandwidths `ml` and `mu`, `ldpd = 2*ml + mu + 1` and the element
   of the band (`-mu <= i - j <= ml`) is `pd[(i - j + ml + mu) + j*ldpd]`: the band storage of
   LINPACK, whose first `ml` rows are work space. `pd` is zero on entry; set only the nonzero
   elements. The matrix is `dG/dy + cj*dG/dydot`, with `cj` given to the callback.
 - **Booleans** are `int`: 0 is false, any other value true.
-- **Copies.** The solver copies the configuration, with the arrays that it points to, and the
-  initial values. The arrays passed to a callback are valid only during that call.
+- **Copies.** The solver copies the configuration, with the arrays that it points to, the
+  linear solver, and the initial values. The arrays passed to a callback are valid only during that call.
 - **Defaults.** `daskr_config_defaults` sets every member; only `ntol`, `rtol` and `atol`
   (scalar tolerances if `ntol == 1`, otherwise `ntol == neq`) are required. For most numerical controls
-  0 means "let the solver choose". The ILU options `ilu_lenpfac` and `ilu_lenplufac` have no
-  default: they are required with `DASKR_PRECOND_ILU` (see below).
+  0 means "let the solver choose". `daskr_krylov_options` and `daskr_ilu_options`
+  have their own functions for the defaults. The ILU options `ml`, `mu`, `lenpfac` and
+  `lenplufac` have no default: they are required.
 - **Callbacks.** The return value of `res`, `jac`, `psetup` and `psolve` is 0 for success; a
   positive value means that the evaluation failed or the input is illegal in a way that a
   smaller step may cure (for example `y` outside the domain of `G`: the solver retries, and
@@ -183,30 +187,52 @@ codes the integration has failed: do not continue it, but fix the cause and call
 
 ## Linear solvers and preconditioners
 
-`config.linear_solver` selects the method for the linear systems of the Newton iteration:
+The method for the linear systems of the Newton iteration is an object, which a constructor
+creates and `daskr_initialize` receives:
 
-- `DASKR_DENSE` (default): dense iteration matrix. `jac` is optional; without it the matrix
-  is approximated by finite differences.
-- `DASKR_BANDED`: banded matrix with half-bandwidths `ml` and `mu`; `jac` is optional.
-- `DASKR_KRYLOV`: preconditioned GMRES, controlled by the options `krylov_*`
-  (`krylov_max_dimension`, `krylov_orthogonalization`, `krylov_max_restarts`,
-  `krylov_tolerance`). The preconditioner is selected by `config.preconditioner`:
-  - `DASKR_PRECOND_USER` (default): your own `psetup` and `psolve` callbacks. Without
-    `psolve` there is no preconditioning.
-  - `DASKR_PRECOND_BANDED`: a built-in banded approximation of the iteration matrix, by
-    finite differences of `res`, with half-bandwidths `precond_ml` and `precond_mu`
-    (`0 <= precond_* < neq`). `psetup` and `psolve` must be `NULL`.
-  - `DASKR_PRECOND_ILU`: a built-in incomplete LU factorization (SPARSKIT) of a sparse
-    approximation of the iteration matrix, by finite differences of `res`, with
-    `precond_ml`, `precond_mu` (`>= 1`; a value `>= neq` means the full width) and the options `ilu_*`:
-    `ilu_method` (`DASKR_ILU_ILUT`, or `DASKR_ILU_ILUTP` with column pivoting), `ilu_lenpfac` and
-    `ilu_lenplufac` (storage, `>= 2`, required), `ilu_lfil`, `ilu_tolilut`, `ilu_permtol`, `ilu_reorder`,
-    `ilu_row_norm`, `ilu_norm_type`, `ilu_scale_columns`. A wrong option is reported as
-    `DASKR_ILLEGAL_PRECONDITIONER`, and the message names it. `psetup` and `psolve` must be
-    `NULL`.
+| Constructor | Method |
+|-------------|--------|
+| (`NULL`) | `daskr_dense_solver(NULL)` |
+| `daskr_dense_solver(jac)` | direct, dense matrix |
+| `daskr_banded_solver(ml, mu, jac)` | direct, banded matrix with half-bandwidths `ml` and `mu` |
+| `daskr_krylov_solver(preconditioner, &options)` | preconditioned GMRES |
 
-  The calls of `res` made by a built-in preconditioner are counted separately, in
-  `nre_precond` of `daskr_statistics`; the total is `nre + nre_precond`.
+`jac` evaluates the matrix; if it is `NULL`, the matrix is approximated by finite differences.
+The options of the Krylov method are a `daskr_krylov_options` (`max_dimension`,
+`orthogonalization`, `max_restarts`, `tolerance`), or `NULL` for the default values. The
+preconditioner is an object too, or `NULL` for none:
+
+| Constructor | Preconditioner |
+|-------------|----------------|
+| `daskr_banded_preconditioner(ml, mu)` | banded approximation of the matrix, by finite differences of `res`; `0 <= ml, mu < neq` |
+| `daskr_ilu_preconditioner(&options)` | sparse approximation, by finite differences of `res`, with an incomplete LU factorization (SPARSKIT) |
+| `daskr_user_preconditioner(psetup, psolve)` | your own functions; `psetup` can be `NULL` |
+
+```c
+daskr_ilu_options ilu;
+daskr_ilu_options_defaults(&ilu);
+ilu.ml = ilu.mu = 1;                              /* these four are required */
+ilu.lenpfac = ilu.lenplufac = 5;
+ilu.lfil = 5;
+ilu.tolilut = 0.001;
+
+daskr_preconditioner *p = daskr_ilu_preconditioner(&ilu);
+daskr_linear_solver *ls = daskr_krylov_solver(p, NULL);
+if (p == NULL || ls == NULL) { /* out of memory */ }
+
+code = daskr_initialize(s, res, neq, &config, NULL, 0, ls, &data);
+daskr_linear_solver_destroy(ls);
+daskr_preconditioner_destroy(p);
+```
+
+- **Ownership.** Whoever creates an object releases it. The functions that receive an object
+  copy it, so it can be released at once, or used for several solvers.
+- **Errors.** A constructor returns `NULL` only if memory runs out. Check it, because `NULL`
+  is also a legal argument (no preconditioner, the default linear solver). The options are
+  checked by `daskr_initialize`, which knows the size of the problem. A wrong option of a
+  preconditioner is reported as `DASKR_ILLEGAL_PRECONDITIONER`, and the message names it.
+- The calls of `res` made by a preconditioner are counted separately, in `nre_precond` of
+  `daskr_statistics`; the total is `nre + nre_precond`.
 
 ## A minimal program
 
@@ -227,7 +253,6 @@ int main(void)
 {
     const double rtol = 1e-8, atol = 1e-10;
     double y[1] = {1.0}, ydot[1] = {-1.0}, t;
-    daskr_callbacks cb = {res, NULL, NULL, NULL, NULL};
     daskr_config config;
     daskr_solver *s = daskr_create();
     int code;
@@ -238,7 +263,7 @@ int main(void)
     config.rtol = &rtol;
     config.atol = &atol;
 
-    code = daskr_initialize(s, 1, 0, &cb, NULL, &config);
+    code = daskr_initialize(s, res, 1, &config, NULL, 0, NULL, NULL);
     if (code >= 0) code = daskr_start(s, 0.0, y, ydot);
     if (code >= 0) code = daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL);
     if (code < 0)

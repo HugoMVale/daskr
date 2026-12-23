@@ -3,9 +3,14 @@ module daskr_capi
 !! [[daskr_solver]].
 !!
 !! This module declares the interoperable types of the header (`daskr_config`,
-!! `daskr_statistics`, `daskr_callbacks`) and the interfaces of the C callbacks. The
-!! layouts must match the header exactly: a change of one of them is a change of the ABI
-!! (`DASKR_ABI_VERSION`).
+!! `daskr_statistics`, `daskr_krylov_options`, `daskr_ilu_options`) and the interfaces of
+!! the C callbacks. The layouts must match the header exactly: a change of one of them is a
+!! change of the ABI (`DASKR_ABI_VERSION`).
+!!
+!! A `daskr_linear_solver *` and a `daskr_preconditioner *` of the header are objects of
+!! [[linear_solver_handle]] and [[preconditioner_handle]], which hold an object of the
+!! Fortran API. The callbacks receive the context of the solver as their `data`, and call
+!! the functions of the user with the pointer of the user.
 
    use iso_c_binding, only: c_associated, c_char, c_double, c_f_pointer, &
       c_f_procpointer, c_funptr, c_int, c_loc, c_null_char, c_null_funptr, c_null_ptr, &
@@ -20,24 +25,24 @@ module daskr_capi
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
       DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
       DASKR_KRYLOV_FAILED, DASKR_ILLEGAL_INPUT, DASKR_OUT_OF_MEMORY, illegal_callback, &
-      illegal_neq, illegal_not_initialized, illegal_nrt, illegal_option, illegal_size, &
+      illegal_neq, illegal_not_initialized, illegal_nrt, illegal_size, &
       illegal_fortran_preconditioner => illegal_preconditioner
    use daskr_api, only: daskr_solver, daskr_config
    use daskr_solver_types, only: banded_solver, base_linear_solver, base_preconditioner, &
       dense_solver, newton_system
-   use daskr_krylov, only: krylov_solver
+   use daskr_krylov, only: krylov_solver, release_linear_solver
    use daskr_banpre, only: banded_preconditioner
    use daskr_ilupre, only: ilu_options, ilu_preconditioner
    implicit none
    private
 
-   public :: config_c, statistics_c, callbacks_c
+   public :: config_c, statistics_c, krylov_options_c, ilu_options_c
    public :: res_c, jac_c, psetup_c, psolve_c, roots_c
-   public :: ABI_VERSION, DASKR_PRECOND_USER, DASKR_PRECOND_BANDED, DASKR_PRECOND_ILU
+   public :: ABI_VERSION
    public :: illegal_null_handle, illegal_null_pointer, illegal_reentrant_call, &
       illegal_preconditioner
 
-   integer(c_int), parameter :: ABI_VERSION = 1
+   integer(c_int), parameter :: ABI_VERSION = 2
       !! Version of the ABI; equal to `DASKR_ABI_VERSION` of the header.
 
    ! Reasons of illegal input of the C API (`enum daskr_illegal_reason`, from 50)
@@ -48,24 +53,13 @@ module daskr_capi
    integer, parameter :: illegal_reentrant_call = 52
       !! A callback called a function of the C API on its own handle.
    integer, parameter :: illegal_preconditioner = 53
-      !! An option of the built-in preconditioner is illegal.
-
-   ! Preconditioners of the configuration (`enum daskr_preconditioner`)
-   integer, parameter :: DASKR_PRECOND_USER = 0
-      !! The callbacks `psetup` and `psolve`.
-   integer, parameter :: DASKR_PRECOND_BANDED = 1
-      !! Built-in [[banded_preconditioner]].
-   integer, parameter :: DASKR_PRECOND_ILU = 2
-      !! Built-in [[ilu_preconditioner]].
+      !! An option of the preconditioner is illegal.
 
    type, bind(C) :: config_c
    !! `daskr_config` of the header.
       integer(c_int) :: ntol = 0
       type(c_ptr) :: rtol = c_null_ptr
       type(c_ptr) :: atol = c_null_ptr
-      integer(c_int) :: linear_solver = 0
-      integer(c_int) :: ml = 0
-      integer(c_int) :: mu = 0
       real(c_double) :: hmax = 0
       real(c_double) :: h0 = 0
       integer(c_int) :: max_order = 5
@@ -81,23 +75,6 @@ module daskr_capi
       integer(c_int) :: initial_line_search = 1
       real(c_double) :: initial_newton_factor = 0
       real(c_double) :: initial_step_tolerance = 0
-      integer(c_int) :: krylov_max_dimension = 0
-      integer(c_int) :: krylov_orthogonalization = 0
-      integer(c_int) :: krylov_max_restarts = 5
-      real(c_double) :: krylov_tolerance = 0.05_c_double
-      integer(c_int) :: preconditioner = DASKR_PRECOND_USER
-      integer(c_int) :: precond_ml = 0
-      integer(c_int) :: precond_mu = 0
-      integer(c_int) :: ilu_method = 1
-      integer(c_int) :: ilu_lenpfac = 0
-      integer(c_int) :: ilu_lenplufac = 0
-      integer(c_int) :: ilu_lfil = 0
-      integer(c_int) :: ilu_reorder = 0
-      integer(c_int) :: ilu_row_norm = 0
-      integer(c_int) :: ilu_norm_type = 0
-      integer(c_int) :: ilu_scale_columns = 0
-      real(c_double) :: ilu_tolilut = 0
-      real(c_double) :: ilu_permtol = 0
    end type config_c
 
    type, bind(C) :: statistics_c
@@ -120,19 +97,29 @@ module daskr_capi
       integer(c_int) :: order_next = 0
    end type statistics_c
 
-   type, bind(C) :: callbacks_c
-   !! `daskr_callbacks` of the header: C function pointers, or `c_null_funptr`.
-      type(c_funptr) :: res = c_null_funptr
-         !! [[res_c]]
-      type(c_funptr) :: jac = c_null_funptr
-         !! [[jac_c]]
-      type(c_funptr) :: psetup = c_null_funptr
-         !! [[psetup_c]]
-      type(c_funptr) :: psolve = c_null_funptr
-         !! [[psolve_c]]
-      type(c_funptr) :: roots = c_null_funptr
-         !! [[roots_c]]
-   end type callbacks_c
+   type, bind(C) :: krylov_options_c
+   !! `daskr_krylov_options` of the header.
+      integer(c_int) :: max_dimension = 0
+      integer(c_int) :: orthogonalization = 0
+      integer(c_int) :: max_restarts = 5
+      real(c_double) :: tolerance = 0.05_c_double
+   end type krylov_options_c
+
+   type, bind(C) :: ilu_options_c
+   !! `daskr_ilu_options` of the header.
+      integer(c_int) :: ml = 0
+      integer(c_int) :: mu = 0
+      integer(c_int) :: lenpfac = 0
+      integer(c_int) :: lenplufac = 0
+      integer(c_int) :: method = 1
+      integer(c_int) :: lfil = 0
+      integer(c_int) :: reorder = 0
+      integer(c_int) :: row_norm = 0
+      integer(c_int) :: norm_type = 0
+      integer(c_int) :: scale_columns = 0
+      real(c_double) :: tolilut = 0
+      real(c_double) :: permtol = 0
+   end type ilu_options_c
 
    abstract interface
 
@@ -210,11 +197,6 @@ module daskr_capi
 
    end interface
 
-   ! Values of `linear_solver` in `daskr_config` of the header
-   integer, parameter :: LINEAR_SOLVER_DENSE = 0
-   integer, parameter :: LINEAR_SOLVER_BANDED = 1
-   integer, parameter :: LINEAR_SOLVER_KRYLOV = 2
-
    integer, parameter :: MSG_LEN = DASKR_MESSAGE_LEN + 1
       !! Length of the message buffer, with the terminating null character.
 
@@ -222,20 +204,35 @@ module daskr_capi
    !! Preconditioner with the C functions `psetup` and `psolve` of the user.
       type(c_funptr) :: c_setup = c_null_funptr
       type(c_funptr) :: c_solve = c_null_funptr
-      type(c_ptr) :: data = c_null_ptr
-         !! Data of the user.
    contains
       procedure :: setup => c_preconditioner_setup
       procedure :: solve => c_preconditioner_solve
    end type c_preconditioner
+
+   type :: linear_solver_handle
+   !! What a `daskr_linear_solver *` points to.
+      class(base_linear_solver), allocatable :: solver
+         !! If it has a routine `jac`, that is [[ctx_jac]], which calls `jac`.
+      type(c_funptr) :: jac = c_null_funptr
+         !! [[jac_c]], or `c_null_funptr`.
+   end type linear_solver_handle
+
+   type :: preconditioner_handle
+   !! What a `daskr_preconditioner *` points to.
+      class(base_preconditioner), allocatable :: preconditioner
+   end type preconditioner_handle
 
    type :: capi_context
    !! What a handle of the C API points to. Allocated by `daskr_create`, released by
    !! `daskr_destroy`; its address never changes, because the solver stores it in the
    !! `data` of its callbacks.
       type(daskr_solver) :: solver
-      type(callbacks_c) :: cb
-         !! Copy of the callbacks of the user.
+      type(c_funptr) :: res = c_null_funptr
+         !! [[res_c]] of the user.
+      type(c_funptr) :: roots = c_null_funptr
+         !! [[roots_c]] of the user.
+      type(c_funptr) :: jac = c_null_funptr
+         !! [[jac_c]] of the user.
       type(c_ptr) :: data = c_null_ptr
          !! Data of the user, given to the callbacks of the user.
       integer :: neq = 0
@@ -308,7 +305,7 @@ contains
       procedure(res_c), pointer :: f
 
       call c_f_pointer(data, ctx)
-      call c_f_procpointer(ctx%cb%res, f)
+      call c_f_procpointer(ctx%res, f)
       ierr = f(int(neq, c_int), t, y, ydot, cj, delta, ctx%data)
    end subroutine ctx_res
 
@@ -328,7 +325,7 @@ contains
       procedure(jac_c), pointer :: f
 
       call c_f_pointer(data, ctx)
-      call c_f_procpointer(ctx%cb%jac, f)
+      call c_f_procpointer(ctx%jac, f)
       ierr = f(int(neq, c_int), t, y, ydot, cj, int(ldpd, c_int), pd, ctx%data)
    end subroutine ctx_jac
 
@@ -338,27 +335,29 @@ contains
       type(newton_system), intent(inout) :: system
       integer, intent(out) :: ierr
 
+      type(capi_context), pointer :: ctx
       procedure(psetup_c), pointer :: f
 
+      call c_f_pointer(system%data, ctx)
       call c_f_procpointer(self%c_setup, f)
       ierr = f(int(system%neq, c_int), system%t, system%y, system%ydot, system%residual, &
-               system%weights, system%h, system%cj, self%data)
+               system%weights, system%h, system%cj, ctx%data)
    end subroutine c_preconditioner_setup
 
    impure subroutine c_preconditioner_solve(self, system, b, ierr)
-   !! Calls the `psolve` of the user, if there is one.
+   !! Calls the `psolve` of the user.
       class(c_preconditioner), intent(inout) :: self
       type(newton_system), intent(inout) :: system
       real(dp), intent(inout) :: b(system%neq)
       integer, intent(out) :: ierr
 
+      type(capi_context), pointer :: ctx
       procedure(psolve_c), pointer :: f
 
-      ierr = 0
-      if (.not. c_associated(self%c_solve)) return
+      call c_f_pointer(system%data, ctx)
       call c_f_procpointer(self%c_solve, f)
       ierr = f(int(system%neq, c_int), system%t, system%y, system%ydot, system%residual, &
-               system%weights, system%cj, system%tolerance, b, self%data)
+               system%weights, system%cj, system%tolerance, b, ctx%data)
    end subroutine c_preconditioner_solve
 
    impure subroutine ctx_roots(neq, t, y, ydot, nroots, rval, data)
@@ -375,7 +374,7 @@ contains
       procedure(roots_c), pointer :: f
 
       call c_f_pointer(data, ctx)
-      call c_f_procpointer(ctx%cb%roots, f)
+      call c_f_procpointer(ctx%roots, f)
       call f(int(neq, c_int), t, y, ydot, int(nroots, c_int), rval, ctx%data)
    end subroutine ctx_roots
 
@@ -507,24 +506,226 @@ contains
       c = config_c()
    end subroutine daskr_config_defaults
 
-   impure function daskr_initialize(s, neq, nroots, cb, data, config) &
-      result(code) bind(C, name='daskr_initialize')
+   impure function daskr_dense_solver(jac) result(h) bind(C, name='daskr_dense_solver')
+   !! `daskr_dense_solver`: NULL if memory runs out.
+      type(c_funptr), value :: jac
+      type(c_ptr) :: h
+
+      type(dense_solver) :: solver
+
+      if (c_associated(jac)) solver%jac => ctx_jac
+      h = new_linear_solver(solver, jac)
+   end function daskr_dense_solver
+
+   impure function daskr_banded_solver(ml, mu, jac) result(h) &
+      bind(C, name='daskr_banded_solver')
+   !! `daskr_banded_solver`: NULL if memory runs out.
+      integer(c_int), value :: ml
+      integer(c_int), value :: mu
+      type(c_funptr), value :: jac
+      type(c_ptr) :: h
+
+      type(banded_solver) :: solver
+
+      solver%ml = ml
+      solver%mu = mu
+      if (c_associated(jac)) solver%jac => ctx_jac
+      h = new_linear_solver(solver, jac)
+   end function daskr_banded_solver
+
+   impure function daskr_krylov_solver(preconditioner, options) result(h) &
+      bind(C, name='daskr_krylov_solver')
+   !! `daskr_krylov_solver`: NULL if memory runs out.
+      type(c_ptr), value :: preconditioner
+      type(c_ptr), value :: options
+      type(c_ptr) :: h
+
+      type(krylov_solver) :: solver
+      type(preconditioner_handle), pointer :: p
+      type(krylov_options_c), pointer :: o
+      integer :: ierr
+
+      h = c_null_ptr
+      if (c_associated(options)) then
+         call c_f_pointer(options, o)
+         solver%max_dimension = o%max_dimension
+         solver%orthogonalization = o%orthogonalization
+         solver%max_restarts = o%max_restarts
+         solver%tolerance = o%tolerance
+      end if
+      if (c_associated(preconditioner)) then
+         call c_f_pointer(preconditioner, p)
+         allocate (solver%preconditioner, source=p%preconditioner, stat=ierr)
+         if (ierr /= 0) return
+      end if
+      h = new_linear_solver(solver, c_null_funptr)
+      ! (See `release_linear_solver`)
+      if (allocated(solver%preconditioner)) deallocate (solver%preconditioner)
+   end function daskr_krylov_solver
+
+   impure function new_linear_solver(solver, jac) result(h)
+   !! A handle with a copy of `solver`; `c_null_ptr` if memory runs out.
+      class(base_linear_solver), intent(in) :: solver
+      type(c_funptr), intent(in) :: jac
+      type(c_ptr) :: h
+
+      type(linear_solver_handle), pointer :: p
+      integer :: ierr
+
+      h = c_null_ptr
+      allocate (p, stat=ierr)
+      if (ierr /= 0) return
+      allocate (p%solver, source=solver, stat=ierr)
+      if (ierr /= 0) then
+         deallocate (p)
+         return
+      end if
+      p%jac = jac
+      h = c_loc(p)
+   end function new_linear_solver
+
+   impure subroutine daskr_linear_solver_destroy(linear_solver) &
+      bind(C, name='daskr_linear_solver_destroy')
+   !! `daskr_linear_solver_destroy`: NULL is ignored.
+      type(c_ptr), value :: linear_solver
+
+      type(linear_solver_handle), pointer :: p
+
+      if (.not. c_associated(linear_solver)) return
+      call c_f_pointer(linear_solver, p)
+      call release_linear_solver(p%solver)
+      deallocate (p)
+   end subroutine daskr_linear_solver_destroy
+
+   impure subroutine daskr_krylov_options_defaults(options) &
+      bind(C, name='daskr_krylov_options_defaults')
+   !! `daskr_krylov_options_defaults`: the defaults of [[krylov_solver]].
+      type(c_ptr), value :: options
+
+      type(krylov_options_c), pointer :: o
+
+      if (.not. c_associated(options)) return
+      call c_f_pointer(options, o)
+      o = krylov_options_c()
+   end subroutine daskr_krylov_options_defaults
+
+   impure function daskr_user_preconditioner(psetup, psolve) result(h) &
+      bind(C, name='daskr_user_preconditioner')
+   !! `daskr_user_preconditioner`: NULL if memory runs out.
+      type(c_funptr), value :: psetup
+      type(c_funptr), value :: psolve
+      type(c_ptr) :: h
+
+      type(c_preconditioner) :: preconditioner
+
+      preconditioner%has_setup = c_associated(psetup)
+      preconditioner%c_setup = psetup
+      preconditioner%c_solve = psolve
+      h = new_preconditioner(preconditioner)
+   end function daskr_user_preconditioner
+
+   impure function daskr_banded_preconditioner(ml, mu) result(h) &
+      bind(C, name='daskr_banded_preconditioner')
+   !! `daskr_banded_preconditioner`: NULL if memory runs out.
+      integer(c_int), value :: ml
+      integer(c_int), value :: mu
+      type(c_ptr) :: h
+
+      type(banded_preconditioner) :: preconditioner
+
+      preconditioner%ml = ml
+      preconditioner%mu = mu
+      h = new_preconditioner(preconditioner)
+   end function daskr_banded_preconditioner
+
+   impure function daskr_ilu_preconditioner(options) result(h) &
+      bind(C, name='daskr_ilu_preconditioner')
+   !! `daskr_ilu_preconditioner`: NULL if memory runs out. Without options, the default
+   !! ones, which `daskr_initialize` rejects.
+      type(c_ptr), value :: options
+      type(c_ptr) :: h
+
+      type(ilu_preconditioner) :: preconditioner
+      type(ilu_options_c), pointer :: o
+
+      if (c_associated(options)) then
+         call c_f_pointer(options, o)
+         preconditioner%options%ml = o%ml
+         preconditioner%options%mu = o%mu
+         preconditioner%options%lenpfac = o%lenpfac
+         preconditioner%options%lenplufac = o%lenplufac
+         preconditioner%options%method = o%method
+         preconditioner%options%lfil = o%lfil
+         preconditioner%options%reorder = o%reorder /= 0
+         preconditioner%options%row_norm = o%row_norm /= 0
+         preconditioner%options%norm_type = o%norm_type
+         preconditioner%options%scale_columns = o%scale_columns /= 0
+         preconditioner%options%tolilut = o%tolilut
+         preconditioner%options%permtol = o%permtol
+      end if
+      h = new_preconditioner(preconditioner)
+   end function daskr_ilu_preconditioner
+
+   impure function new_preconditioner(preconditioner) result(h)
+   !! A handle with a copy of `preconditioner`; `c_null_ptr` if memory runs out.
+      class(base_preconditioner), intent(in) :: preconditioner
+      type(c_ptr) :: h
+
+      type(preconditioner_handle), pointer :: p
+      integer :: ierr
+
+      h = c_null_ptr
+      allocate (p, stat=ierr)
+      if (ierr /= 0) return
+      allocate (p%preconditioner, source=preconditioner, stat=ierr)
+      if (ierr /= 0) then
+         deallocate (p)
+         return
+      end if
+      h = c_loc(p)
+   end function new_preconditioner
+
+   impure subroutine daskr_preconditioner_destroy(preconditioner) &
+      bind(C, name='daskr_preconditioner_destroy')
+   !! `daskr_preconditioner_destroy`: NULL is ignored.
+      type(c_ptr), value :: preconditioner
+
+      type(preconditioner_handle), pointer :: p
+
+      if (.not. c_associated(preconditioner)) return
+      call c_f_pointer(preconditioner, p)
+      deallocate (p%preconditioner)
+      deallocate (p)
+   end subroutine daskr_preconditioner_destroy
+
+   impure subroutine daskr_ilu_options_defaults(options) &
+      bind(C, name='daskr_ilu_options_defaults')
+   !! `daskr_ilu_options_defaults`: the defaults of [[ilu_options]].
+      type(c_ptr), value :: options
+
+      type(ilu_options_c), pointer :: o
+
+      if (.not. c_associated(options)) return
+      call c_f_pointer(options, o)
+      o = ilu_options_c()
+   end subroutine daskr_ilu_options_defaults
+
+   impure function daskr_initialize(s, res, neq, config, roots, nroots, linear_solver, &
+                                    data) result(code) bind(C, name='daskr_initialize')
    !! `daskr_initialize`.
       type(c_ptr), value :: s
+      type(c_funptr), value :: res
       integer(c_int), value :: neq
-      integer(c_int), value :: nroots
-      type(c_ptr), value :: cb
-      type(c_ptr), value :: data
       type(c_ptr), value :: config
+      type(c_funptr), value :: roots
+      integer(c_int), value :: nroots
+      type(c_ptr), value :: linear_solver
+      type(c_ptr), value :: data
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
-      logical :: ok
-      type(callbacks_c), pointer :: cbf
       type(config_c), pointer :: cfg
-      type(banded_preconditioner) :: banded
-      type(ilu_preconditioner) :: ilu
-      class(base_linear_solver), allocatable :: linear_solver
+      type(linear_solver_handle), pointer :: ls
       type(daskr_config) :: fc
       type(daskr_status) :: status
       integer :: ierr, n
@@ -532,15 +733,10 @@ contains
 
       if (.not. enter(s, ctx, code)) return
       ctx%initialized = .false.
-      if (.not. c_associated(cb)) then
-         call null_pointer(ctx, 'the argument cb', code)
-         return
-      end if
       if (.not. c_associated(config)) then
          call null_pointer(ctx, 'the argument config', code)
          return
       end if
-      call c_f_pointer(cb, cbf)
       call c_f_pointer(config, cfg)
       n = neq
 
@@ -554,11 +750,10 @@ contains
          call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_nrt), code)
          return
       end if
-      if (.not. c_associated(cbf%res)) then
-         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_callback), code)
-         return
-      end if
-      if (nroots > 0 .and. .not. c_associated(cbf%roots)) then
+      ls => null()
+      if (c_associated(linear_solver)) call c_f_pointer(linear_solver, ls)
+      if (.not. c_associated(res) .or. (nroots > 0 .and. .not. c_associated(roots)) &
+          .or. lacks_psolve(ls)) then
          call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_callback), code)
          return
       end if
@@ -576,37 +771,31 @@ contains
          call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_size), code)
          return
       end if
-      call check_precond(ctx, cfg, cbf, code, ok)
-      if (.not. ok) return
 
       call to_fortran_config(cfg, n, fc, ierr)
       if (ierr /= 0) then
          call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
          return
       end if
-      call to_linear_solver(cfg, cbf, data, linear_solver, ierr)
-      if (ierr /= 0) then
-         call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
-         return
-      end if
 
-      ctx%cb = cbf
+      ctx%res = res
+      ctx%roots = roots
       ctx%data = data
-      ! (`ctx_roots` is called only if `nroots > 0`; then `cbf%roots` is checked)
-      status = ctx%solver%initialize(ctx_res, n, fc, roots=ctx_roots, &
-                                     nroots=int(nroots), linear_solver=linear_solver, &
-                                     data=c_loc(ctx))
+      ! (`ctx_roots` is called only if `nroots > 0`; then `roots` is checked)
+      if (associated(ls)) then
+         ctx%jac = ls%jac
+         status = ctx%solver%initialize(ctx_res, n, fc, roots=ctx_roots, &
+                                        nroots=int(nroots), linear_solver=ls%solver, &
+                                        data=c_loc(ctx))
+      else
+         status = ctx%solver%initialize(ctx_res, n, fc, roots=ctx_roots, &
+                                        nroots=int(nroots), data=c_loc(ctx))
+      end if
       if (status%code == DASKR_ILLEGAL_INPUT .and. &
           status%detail == illegal_fortran_preconditioner) then
-         select case (cfg%preconditioner)
-         case (DASKR_PRECOND_BANDED)
-            banded = banded_preconditioner(int(cfg%precond_ml), int(cfg%precond_mu))
-            name = banded_option_name(banded%check(n))
-         case default
-            ilu = ilu_preconditioner(to_ilu_options(cfg))
-            name = ilu_option_name(ilu%check(n))
-         end select
-         call reject(ctx, illegal_preconditioner, 'illegal '//trim(name), code)
+         call find_illegal_option(ls%solver, n, name)
+         call reject(ctx, illegal_preconditioner, &
+                     'illegal '//trim(name)//' of the preconditioner', code)
          return
       end if
       if (status%code /= DASKR_SUCCESS) then
@@ -628,35 +817,22 @@ contains
       call store(ctx, status, code)
    end function daskr_initialize
 
-   impure subroutine check_precond(ctx, cfg, cbf, code, ok)
-   !! Checks the choice of the preconditioner, and the callbacks that go with it.
-      type(capi_context), intent(inout) :: ctx
-      type(config_c), intent(in) :: cfg
-      type(callbacks_c), intent(in) :: cbf
-      integer(c_int), intent(out) :: code
-      logical, intent(out) :: ok
+   pure function lacks_psolve(ls) result(yes)
+   !! The preconditioner is one of the user, without the required `psolve`.
+      type(linear_solver_handle), pointer, intent(in) :: ls
+      logical :: yes
 
-      ok = .false.
-      code = 0
-      if (cfg%linear_solver < LINEAR_SOLVER_DENSE .or. &
-          cfg%linear_solver > LINEAR_SOLVER_KRYLOV .or. &
-          cfg%preconditioner < DASKR_PRECOND_USER .or. &
-          cfg%preconditioner > DASKR_PRECOND_ILU) then
-         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_option), code)
-         return
-      end if
-      if (cfg%preconditioner /= DASKR_PRECOND_USER) then
-         if (cfg%linear_solver /= LINEAR_SOLVER_KRYLOV) then
-            call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_option), code)
-            return
-         end if
-         if (c_associated(cbf%psetup) .or. c_associated(cbf%psolve)) then
-            call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_callback), code)
-            return
-         end if
-      end if
-      ok = .true.
-   end subroutine check_precond
+      yes = .false.
+      if (.not. associated(ls)) return
+      select type (solver => ls%solver)
+      type is (krylov_solver)
+         if (.not. allocated(solver%preconditioner)) return
+         select type (p => solver%preconditioner)
+         type is (c_preconditioner)
+            yes = .not. c_associated(p%c_solve)
+         end select
+      end select
+   end function lacks_psolve
 
    impure subroutine to_fortran_config(cfg, neq, fc, ierr)
    !! The configuration of the Fortran API for `cfg`, whose pointers are checked.
@@ -711,111 +887,65 @@ contains
       fc%initial_step_tolerance = cfg%initial_step_tolerance
    end subroutine to_fortran_config
 
-   impure subroutine to_linear_solver(cfg, cbf, data, solver, ierr)
-   !! The linear solver of the Fortran API for `cfg` and the callbacks.
-      type(config_c), intent(in) :: cfg
-      type(callbacks_c), intent(in) :: cbf
-      type(c_ptr), intent(in) :: data
-      class(base_linear_solver), allocatable, intent(out) :: solver
-      integer, intent(out) :: ierr
-         !! `0` success; `1` out of memory.
+   pure subroutine find_illegal_option(solver, neq, name)
+   !! Name of the first illegal option of the preconditioner of `solver`.
+      class(base_linear_solver), intent(in) :: solver
+      integer, intent(in) :: neq
+      character(len=40), intent(out) :: name
 
-      type(banded_solver) :: banded
-      type(dense_solver) :: dense
-      type(krylov_solver), allocatable :: krylov
-
-      select case (cfg%linear_solver)
-      case (LINEAR_SOLVER_DENSE)
-         if (c_associated(cbf%jac)) dense%jac => ctx_jac
-         allocate (solver, source=dense, stat=ierr)
-      case (LINEAR_SOLVER_BANDED)
-         banded%ml = cfg%ml
-         banded%mu = cfg%mu
-         if (c_associated(cbf%jac)) banded%jac => ctx_jac
-         allocate (solver, source=banded, stat=ierr)
-      case default
-         allocate (krylov, stat=ierr)
-         if (ierr /= 0) return
-         krylov%max_dimension = cfg%krylov_max_dimension
-         krylov%orthogonalization = cfg%krylov_orthogonalization
-         krylov%max_restarts = cfg%krylov_max_restarts
-         krylov%tolerance = cfg%krylov_tolerance
-         select case (cfg%preconditioner)
-         case (DASKR_PRECOND_BANDED)
-            allocate (krylov%preconditioner, stat=ierr, source= &
-                      banded_preconditioner(int(cfg%precond_ml), int(cfg%precond_mu)))
-         case (DASKR_PRECOND_ILU)
-            allocate (krylov%preconditioner, stat=ierr, source= &
-                      ilu_preconditioner(to_ilu_options(cfg)))
-         case default
-            allocate (krylov%preconditioner, stat=ierr, source= &
-                      c_preconditioner(has_setup=c_associated(cbf%psetup), &
-                                       c_setup=cbf%psetup, c_solve=cbf%psolve, data=data))
+      name = 'option'
+      select type (solver)
+      type is (krylov_solver)
+         select type (p => solver%preconditioner)
+         type is (banded_preconditioner)
+            name = banded_option_name(p%check(neq))
+         type is (ilu_preconditioner)
+            name = ilu_option_name(p%check(neq))
          end select
-         if (ierr == 0) call move_alloc(krylov, solver)
       end select
-   end subroutine to_linear_solver
-
-   pure function to_ilu_options(cfg) result(o)
-   !! Options of the ILU preconditioner.
-      type(config_c), intent(in) :: cfg
-      type(ilu_options) :: o
-
-      o%ml = cfg%precond_ml
-      o%mu = cfg%precond_mu
-      o%lenpfac = cfg%ilu_lenpfac
-      o%lenplufac = cfg%ilu_lenplufac
-      o%method = cfg%ilu_method
-      o%lfil = cfg%ilu_lfil
-      o%reorder = cfg%ilu_reorder /= 0
-      o%row_norm = cfg%ilu_row_norm /= 0
-      o%norm_type = cfg%ilu_norm_type
-      o%scale_columns = cfg%ilu_scale_columns /= 0
-      o%tolilut = cfg%ilu_tolilut
-      o%permtol = cfg%ilu_permtol
-   end function to_ilu_options
+   end subroutine find_illegal_option
 
    pure function banded_option_name(ierr) result(name)
-   !! Option of the configuration for the `ierr` of `banded_preconditioner%check`.
+   !! Option for the `ierr` of `banded_preconditioner%check`.
       integer, intent(in) :: ierr
       character(len=40) :: name
 
       select case (ierr)
       case (2)
-         name = 'precond_ml'
+         name = 'ml'
       case (3)
-         name = 'precond_mu'
+         name = 'mu'
       case default
-         name = 'built-in preconditioner option'
+         name = 'option'
       end select
    end function banded_option_name
 
    pure function ilu_option_name(ierr) result(name)
-   !! Option of the configuration for the `ierr` of `ilu_preconditioner%check`.
+   !! Option for the `ierr` of `ilu_preconditioner%check`.
       integer, intent(in) :: ierr
       character(len=40) :: name
 
       select case (ierr)
       case (1)
-         name = 'precond_ml'
+         name = 'ml'
       case (2)
-         name = 'precond_mu'
+         name = 'mu'
       case (3)
-         name = 'ilu_lenpfac'
+         name = 'lenpfac'
       case (4)
-         name = 'ilu_lenplufac'
+         name = 'lenplufac'
       case (5)
-         name = 'ilu_method'
+         name = 'method'
       case (6)
-         name = 'ilu_lfil'
+         name = 'lfil'
       case (9)
-         name = 'ilu_norm_type'
+         name = 'norm_type'
       case (21)
-         name = 'ilu_tolilut'
+         name = 'tolilut'
       case (22)
-         name = 'ilu_permtol'
+         name = 'permtol'
       case default
-         name = 'built-in preconditioner option'
+         name = 'option'
       end select
    end function ilu_option_name
 
