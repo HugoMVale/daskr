@@ -97,6 +97,19 @@
     X(solve) \
     X(destroy)
 
+#define MATRIX_MEMBERS(X) \
+    X(neq) \
+    X(nnz) \
+    X(colptr) \
+    X(rowind) \
+    X(values)
+
+#define SPARSE_MEMBERS(X) \
+    X(initialize) \
+    X(factorize) \
+    X(solve) \
+    X(destroy)
+
 /* From test/capi_layout.f90: the offsets of the members, then the size; the count */
 extern int daskr_test_layout_config(int *offsets, int cap);
 extern int daskr_test_layout_statistics(int *offsets, int cap);
@@ -105,6 +118,8 @@ extern int daskr_test_layout_ilu_options(int *offsets, int cap);
 extern int daskr_test_layout_newton_system(int *offsets, int cap);
 extern int daskr_test_layout_solver_functions(int *offsets, int cap);
 extern int daskr_test_layout_preconditioner_functions(int *offsets, int cap);
+extern int daskr_test_layout_sparse_matrix(int *offsets, int cap);
+extern int daskr_test_layout_sparse_functions(int *offsets, int cap);
 
 #define NAME(m) #m,
 #define OFFSET_CONFIG(m) (int)offsetof(daskr_config, m),
@@ -113,6 +128,8 @@ extern int daskr_test_layout_preconditioner_functions(int *offsets, int cap);
 #define OFFSET_ILU(m) (int)offsetof(daskr_ilu_options, m),
 #define OFFSET_SYSTEM(m) (int)offsetof(daskr_newton_system, m),
 #define OFFSET_PRECOND(m) (int)offsetof(daskr_user_preconditioner_functions, m),
+#define OFFSET_MATRIX(m) (int)offsetof(daskr_sparse_matrix, m),
+#define OFFSET_SPARSE(m) (int)offsetof(daskr_sparse_solver_functions, m),
 #define OFFSET_FUNCTIONS(m) (int)offsetof(daskr_user_solver_functions, m),
 
 #define COMPARE(NAMEU, namel, type)                                                      \
@@ -141,6 +158,8 @@ int main(void)
     COMPARE(SYSTEM, newton_system, daskr_newton_system);
     COMPARE(FUNCTIONS, solver_functions, daskr_user_solver_functions);
     COMPARE(PRECOND, preconditioner_functions, daskr_user_preconditioner_functions);
+    COMPARE(MATRIX, sparse_matrix, daskr_sparse_matrix);
+    COMPARE(SPARSE, sparse_functions, daskr_sparse_solver_functions);
 
     if (nfail != 0) {
         printf("test_layout: %d FAILED\n", nfail);

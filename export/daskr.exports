@@ -6,6 +6,7 @@ _daskr_config_defaults
 _daskr_dense_solver
 _daskr_banded_solver
 _daskr_krylov_solver
+_daskr_sparse_solver
 _daskr_user_solver
 _daskr_eval_residual
 _daskr_linear_solver_destroy

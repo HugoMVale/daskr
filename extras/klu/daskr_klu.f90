@@ -29,17 +29,20 @@ module daskr_klu
 
    interface
 
-      impure function daskr_klu_create(n, colptr, rowind) result(handle) bind(c)
+      impure function daskr_klu_create(n, colptr, rowind, base, ierr) &
+         result(handle) bind(c)
          import :: c_int, c_ptr
          integer(c_int), value :: n
          integer(c_int), intent(in) :: colptr(*), rowind(*)
+         integer(c_int), value :: base
+         integer(c_int), intent(out) :: ierr
          type(c_ptr) :: handle
       end function daskr_klu_create
 
       impure function daskr_klu_factorize(handle, values) result(ierr) bind(c)
          import :: c_double, c_int, c_ptr
          type(c_ptr), value :: handle
-         real(c_double), intent(inout) :: values(*)
+         real(c_double), intent(in) :: values(*)
          integer(c_int) :: ierr
       end function daskr_klu_factorize
 
@@ -75,10 +78,12 @@ contains
       class(klu_solver), intent(inout) :: self
       integer, intent(out) :: ierr
 
-      ierr = 0
+      integer(c_int) :: ierr_c
+
       if (c_associated(self%handle)) call daskr_klu_free(self%handle)
-      self%handle = daskr_klu_create(size(self%colptr) - 1, self%colptr, self%rowind)
-      if (.not. c_associated(self%handle)) ierr = -1
+      self%handle = daskr_klu_create(size(self%colptr) - 1, self%colptr, self%rowind, 1, &
+                                     ierr_c)
+      ierr = ierr_c
    end subroutine klu_solver_analyze
 
    impure subroutine klu_solver_factorize(self, ierr)

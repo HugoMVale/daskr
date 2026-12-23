@@ -197,6 +197,8 @@ creates and `daskr_initialize` receives:
 | `daskr_dense_solver(jac)` | direct, dense matrix |
 | `daskr_banded_solver(ml, mu, jac)` | direct, banded matrix with half-bandwidths `ml` and `mu` |
 | `daskr_krylov_solver(preconditioner, &options)` | preconditioned GMRES |
+| `daskr_sparse_solver(neq, colptr, rowind, jac, &functions, data)` | direct, sparse matrix, with the factorization of another library: see [below](#sparse-solvers-experimental) |
+| `daskr_klu_solver(neq, colptr, rowind, jac)` | the same with KLU, in the separate library `daskr_klu` |
 | `daskr_user_solver(&functions, data)` | your own, see [below](#writing-a-linear-solver-experimental) |
 
 `jac` evaluates the matrix; if it is `NULL`, the matrix is approximated by finite differences.
@@ -235,6 +237,42 @@ daskr_preconditioner_destroy(p);
   preconditioner is reported as `DASKR_ILLEGAL_PRECONDITIONER`, and the message names it.
 - The calls of `res` made by a preconditioner are counted separately, in `nre_precond` of
   `daskr_statistics`; the total is `nre + nre_precond`.
+
+## Sparse solvers (experimental)
+
+If the matrix has few nonzero elements in each row, but not in a narrow band, as for a
+partial differential equation in two or three dimensions, a sparse solver is the fastest
+direct method. The program gives the pattern, by columns, and daskr evaluates the elements,
+with `jac` or by finite differences (a few residuals for each matrix, whatever the size).
+
+The library itself has no sparse factorization. `daskr_klu`, a separate library, uses KLU of
+SuiteSparse (license LGPL). It is built with `-Dklu=enabled`, as a static library.
+
+```c
+#include <daskr/daskr_klu.h>
+
+/* | x x . |
+   | x x x |
+   | . x x |   the elements by columns; indices from 0 */
+const int colptr[] = {0, 2, 5, 7};
+const int rowind[] = {0, 1, 0, 1, 2, 1, 2};
+
+daskr_linear_solver *ls = daskr_klu_solver(3, colptr, rowind, NULL);
+```
+
+- **The pattern** must have every element that can be nonzero in `dG/dy` or `dG/dydot`. The
+  rows of each column are in increasing order. `daskr_initialize` checks it, and the reason of
+  an illegal one is `DASKR_ILLEGAL_LINEAR_SOLVER`. It cannot see that an element is missing.
+- **`jac`** is a `daskr_sparse_jac_fn`: it sets `values[k]` for each element `k` of the pattern.
+- **Another library:** `daskr_sparse_solver` receives a table of functions,
+  `daskr_sparse_solver_functions`, with `initialize`, `factorize`, `solve` and `destroy`. They
+  receive the matrix as a `daskr_sparse_matrix`. The end of
+  [`daskr_klu.c`](../extras/klu/daskr_klu.c) is an example.
+- **Speed.** With KLU instead of the banded solver, the heat equation on 80 x 80 points takes a
+  third of the time, and the food web problem on 40 x 40 points less than half (gfortran,
+  x86-64).
+
+[`example_klu.c`](../extras/klu/example_klu.c) is a complete example.
 
 ## Writing a preconditioner
 

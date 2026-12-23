@@ -4,8 +4,9 @@ module daskr_capi
 !!
 !! This module declares the interoperable types of the header (`daskr_config`,
 !! `daskr_statistics`, `daskr_krylov_options`, `daskr_ilu_options`, `daskr_newton_system`,
-!! `daskr_user_solver_functions`, `daskr_user_preconditioner_functions`) and the interfaces
-!! of the C callbacks. The layouts must match the header exactly: a change of one of them
+!! `daskr_user_solver_functions`, `daskr_user_preconditioner_functions`,
+!! `daskr_sparse_matrix`, `daskr_sparse_solver_functions`) and the interfaces of the C
+!! callbacks. The layouts must match the header exactly: a change of one of them
 !! is a change of the ABI (`DASKR_ABI_VERSION`).
 !!
 !! A `daskr_linear_solver *` and a `daskr_preconditioner *` of the header are objects of
@@ -30,7 +31,7 @@ module daskr_capi
       illegal_fortran_preconditioner => illegal_preconditioner
    use daskr_api, only: daskr_solver, daskr_config
    use daskr_solver_types, only: banded_solver, base_linear_solver, base_preconditioner, &
-      dense_solver, newton_system
+      dense_solver, newton_system, sparse_solver
    use daskr_krylov, only: krylov_solver, release_linear_solver
    use daskr_banpre, only: banded_preconditioner
    use daskr_ilupre, only: ilu_options, ilu_preconditioner
@@ -39,8 +40,8 @@ module daskr_capi
 
    public :: config_c, statistics_c, krylov_options_c, ilu_options_c
    public :: newton_system_c, solver_functions_c
-   public :: preconditioner_functions_c
-   public :: res_c, jac_c, roots_c
+   public :: preconditioner_functions_c, sparse_matrix_c, sparse_functions_c
+   public :: res_c, jac_c, sparse_jac_c, roots_c
    public :: ABI_VERSION
    public :: illegal_null_handle, illegal_null_pointer, illegal_reentrant_call, &
       illegal_preconditioner
@@ -170,6 +171,27 @@ module daskr_capi
          !! [[solver_destroy_c]].
    end type preconditioner_functions_c
 
+   type, bind(C) :: sparse_matrix_c
+   !! `daskr_sparse_matrix` of the header.
+      integer(c_int) :: neq = 0
+      integer(c_int) :: nnz = 0
+      type(c_ptr) :: colptr = c_null_ptr
+      type(c_ptr) :: rowind = c_null_ptr
+      type(c_ptr) :: values = c_null_ptr
+   end type sparse_matrix_c
+
+   type, bind(C) :: sparse_functions_c
+   !! `daskr_sparse_solver_functions` of the header.
+      type(c_funptr) :: initialize = c_null_funptr
+         !! [[sparse_initialize_c]].
+      type(c_funptr) :: factorize = c_null_funptr
+         !! [[sparse_factorize_c]].
+      type(c_funptr) :: solve = c_null_funptr
+         !! [[sparse_solve_c]].
+      type(c_funptr) :: destroy = c_null_funptr
+         !! [[solver_destroy_c]].
+   end type sparse_functions_c
+
    abstract interface
 
       impure function res_c(neq, t, y, ydot, cj, delta, data) result(ierr) bind(C)
@@ -198,6 +220,21 @@ module daskr_capi
          type(c_ptr), value :: data
          integer(c_int) :: ierr
       end function jac_c
+
+      impure function sparse_jac_c(neq, t, y, ydot, cj, nnz, values, data) &
+         result(ierr) bind(C)
+      !! `daskr_sparse_jac_fn`.
+         import :: c_double, c_int, c_ptr
+         integer(c_int), value :: neq
+         real(c_double), value :: t
+         real(c_double), intent(in) :: y(*)
+         real(c_double), intent(in) :: ydot(*)
+         real(c_double), value :: cj
+         integer(c_int), value :: nnz
+         real(c_double), intent(inout) :: values(*)
+         type(c_ptr), value :: data
+         integer(c_int) :: ierr
+      end function sparse_jac_c
 
       impure subroutine roots_c(neq, t, y, ydot, nroots, rval, data) bind(C)
       !! `daskr_roots_fn`.
@@ -239,6 +276,32 @@ module daskr_capi
          type(c_ptr), value :: memory
          integer(c_int) :: ierr
       end function solver_solve_c
+
+      impure function sparse_initialize_c(matrix, data, memory) result(ierr) bind(C)
+      !! `initialize` of `daskr_sparse_solver_functions`.
+         import :: c_int, c_ptr, sparse_matrix_c
+         type(sparse_matrix_c), intent(in) :: matrix
+         type(c_ptr), value :: data
+         type(c_ptr), intent(inout) :: memory
+         integer(c_int) :: ierr
+      end function sparse_initialize_c
+
+      impure function sparse_factorize_c(matrix, memory) result(ierr) bind(C)
+      !! `factorize` of `daskr_sparse_solver_functions`.
+         import :: c_int, c_ptr, sparse_matrix_c
+         type(sparse_matrix_c), intent(in) :: matrix
+         type(c_ptr), value :: memory
+         integer(c_int) :: ierr
+      end function sparse_factorize_c
+
+      impure function sparse_solve_c(matrix, b, memory) result(ierr) bind(C)
+      !! `solve` of `daskr_sparse_solver_functions`.
+         import :: c_double, c_int, c_ptr, sparse_matrix_c
+         type(sparse_matrix_c), intent(in) :: matrix
+         real(c_double), intent(inout) :: b(*)
+         type(c_ptr), value :: memory
+         integer(c_int) :: ierr
+      end function sparse_solve_c
 
       impure subroutine solver_destroy_c(memory) bind(C)
       !! `destroy` of `daskr_user_solver_functions` and
@@ -291,12 +354,28 @@ module daskr_capi
       final :: c_linear_solver_final
    end type c_linear_solver
 
+   type, extends(sparse_solver) :: c_sparse_solver
+   !! Sparse solver with the factorization of the user, in C.
+      type(sparse_functions_c) :: functions
+      type(c_memory) :: memory
+      integer(c_int), allocatable :: colptr0(:)
+         !! `colptr`, from 0.
+      integer(c_int), allocatable :: rowind0(:)
+         !! `rowind`, from 0.
+   contains
+      procedure :: analyze => c_sparse_solver_analyze
+      procedure :: factorize => c_sparse_solver_factorize
+      procedure :: backsolve => c_sparse_solver_backsolve
+      final :: c_sparse_solver_final
+   end type c_sparse_solver
+
    type :: linear_solver_handle
    !! What a `daskr_linear_solver *` points to.
       class(base_linear_solver), allocatable :: solver
-         !! If it has a routine `jac`, that is [[ctx_jac]], which calls `jac`.
+         !! If it has a routine `jac`, that is [[ctx_jac]] or [[ctx_sparse_jac]], which
+         !! calls `jac`.
       type(c_funptr) :: jac = c_null_funptr
-         !! [[jac_c]], or `c_null_funptr`.
+         !! [[jac_c]] or [[sparse_jac_c]]; else `c_null_funptr`.
    end type linear_solver_handle
 
    type :: preconditioner_handle
@@ -314,7 +393,7 @@ module daskr_capi
       type(c_funptr) :: roots = c_null_funptr
          !! [[roots_c]] of the user.
       type(c_funptr) :: jac = c_null_funptr
-         !! [[jac_c]] of the user.
+         !! [[jac_c]] or [[sparse_jac_c]] of the user.
       type(c_ptr) :: data = c_null_ptr
          !! Data of the user, given to the callbacks of the user.
       integer :: neq = 0
@@ -411,26 +490,55 @@ contains
       ierr = f(int(neq, c_int), t, y, ydot, cj, int(ldpd, c_int), pd, ctx%data)
    end subroutine ctx_jac
 
-   impure subroutine c_memory_create(self, initialize, destroy, neq, ierr)
+   impure subroutine ctx_sparse_jac(neq, t, y, ydot, cj, nnz, values, ierr, data)
+   !! `sparse_jac_t` that calls the `jac` of the user.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
+      real(dp), intent(in) :: cj
+      integer, intent(in) :: nnz
+      real(dp), intent(out) :: values(nnz)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+
+      type(capi_context), pointer :: ctx
+      procedure(sparse_jac_c), pointer :: f
+
+      call c_f_pointer(data, ctx)
+      call c_f_procpointer(ctx%jac, f)
+      values = 0
+      ierr = f(int(neq, c_int), t, y, ydot, cj, int(nnz, c_int), values, ctx%data)
+   end subroutine ctx_sparse_jac
+
+   impure subroutine c_memory_create(self, initialize, destroy, neq, ierr, matrix)
    !! Calls the `initialize` of the user. Without it, the memory is `data`.
       class(c_memory), intent(inout) :: self
       type(c_funptr), intent(in) :: initialize
-         !! [[solver_initialize_c]], or `c_null_funptr`.
+         !! [[solver_initialize_c]], or [[sparse_initialize_c]] if `matrix` is present; or
+         !! `c_null_funptr`.
       type(c_funptr), intent(in) :: destroy
          !! [[solver_destroy_c]], or `c_null_funptr`.
       integer, intent(in) :: neq
       integer, intent(out) :: ierr
          !! `0`: success; `1`: out of memory; `-1`: illegal.
+      type(sparse_matrix_c), intent(in), optional :: matrix
 
       procedure(solver_initialize_c), pointer :: f
+      procedure(sparse_initialize_c), pointer :: f_sparse
 
       ierr = 0
       call self%release()
       self%pointer = self%data
       if (.not. c_associated(initialize)) return
       self%pointer = c_null_ptr
-      call c_f_procpointer(initialize, f)
-      ierr = f(int(neq, c_int), self%data, self%pointer)
+      if (present(matrix)) then
+         call c_f_procpointer(initialize, f_sparse)
+         ierr = f_sparse(matrix, self%data, self%pointer)
+      else
+         call c_f_procpointer(initialize, f)
+         ierr = f(int(neq, c_int), self%data, self%pointer)
+      end if
       ierr = sign(min(abs(ierr), 1), ierr)
       self%owned = ierr == 0
       self%destroy = destroy
@@ -536,6 +644,75 @@ contains
       if (.not. c_associated(f)) f = self%functions%solve
       call call_solve(f, self%memory%pointer, system, b, ierr)
    end subroutine c_linear_solver_precondition
+
+   impure subroutine c_sparse_solver_analyze(self, ierr)
+   !! Makes the pattern of C, and calls the `initialize` of the user.
+      class(c_sparse_solver), intent(inout) :: self
+      integer, intent(out) :: ierr
+
+      type(sparse_matrix_c) :: matrix
+
+      if (allocated(self%colptr0)) deallocate (self%colptr0)
+      if (allocated(self%rowind0)) deallocate (self%rowind0)
+      allocate (self%colptr0(size(self%colptr)), self%rowind0(size(self%rowind)), stat=ierr)
+      if (ierr /= 0) then
+         ierr = 1
+         return
+      end if
+      self%colptr0 = self%colptr - 1
+      self%rowind0 = self%rowind - 1
+      call make_matrix(self, matrix)
+      call self%memory%create(self%functions%initialize, self%functions%destroy, &
+                              int(matrix%neq), ierr, matrix)
+   end subroutine c_sparse_solver_analyze
+
+   impure subroutine c_sparse_solver_factorize(self, ierr)
+   !! Calls the `factorize` of the user.
+      class(c_sparse_solver), intent(inout) :: self
+      integer, intent(out) :: ierr
+
+      type(sparse_matrix_c) :: matrix
+      procedure(sparse_factorize_c), pointer :: f
+
+      call make_matrix(self, matrix)
+      call c_f_procpointer(self%functions%factorize, f)
+      ierr = f(matrix, self%memory%pointer)
+   end subroutine c_sparse_solver_factorize
+
+   impure subroutine c_sparse_solver_backsolve(self, b, ierr)
+   !! Calls the `solve` of the user.
+      class(c_sparse_solver), intent(inout) :: self
+      real(dp), intent(inout) :: b(:)
+      integer, intent(out) :: ierr
+
+      type(sparse_matrix_c) :: matrix
+      procedure(sparse_solve_c), pointer :: f
+
+      call make_matrix(self, matrix)
+      call c_f_procpointer(self%functions%solve, f)
+      ierr = f(matrix, b, self%memory%pointer)
+   end subroutine c_sparse_solver_backsolve
+
+   impure subroutine make_matrix(solver, matrix)
+   !! The structure of C for the matrix of `solver`. The object is allocated on the heap and
+   !! does not move, so that the pointers are valid as long as it exists.
+      class(c_sparse_solver), intent(in), target :: solver
+      type(sparse_matrix_c), intent(out) :: matrix
+
+      matrix%neq = size(solver%colptr0) - 1
+      matrix%nnz = size(solver%rowind0)
+      matrix%colptr = c_loc(solver%colptr0)
+      if (matrix%nnz == 0) return
+      matrix%rowind = c_loc(solver%rowind0)
+      matrix%values = c_loc(solver%values)
+   end subroutine make_matrix
+
+   impure subroutine c_sparse_solver_final(self)
+   !! Release the memory of the user.
+      type(c_sparse_solver), intent(inout) :: self
+
+      call self%memory%release()
+   end subroutine c_sparse_solver_final
 
    impure subroutine call_setup(fn, memory, system, ierr)
    !! Calls the [[solver_setup_c]] `fn`, if there is one.
@@ -813,6 +990,42 @@ contains
       ! (See `release_linear_solver`)
       if (allocated(solver%preconditioner)) deallocate (solver%preconditioner)
    end function daskr_krylov_solver
+
+   impure function daskr_sparse_solver(neq, colptr, rowind, jac, functions, data) &
+      result(h) bind(C, name='daskr_sparse_solver')
+   !! `daskr_sparse_solver`: NULL if memory runs out. With an illegal pattern, or without
+   !! functions, an object that `daskr_initialize` rejects.
+      integer(c_int), value :: neq
+      type(c_ptr), value :: colptr
+      type(c_ptr), value :: rowind
+      type(c_funptr), value :: jac
+      type(c_ptr), value :: functions
+      type(c_ptr), value :: data
+      type(c_ptr) :: h
+
+      type(c_sparse_solver) :: solver
+      type(sparse_functions_c), pointer :: f
+      integer(c_int), pointer :: cp(:), ri(:)
+      integer :: ierr, nnz
+
+      h = c_null_ptr
+      if (c_associated(functions)) then
+         call c_f_pointer(functions, f)
+         solver%functions = f
+      end if
+      solver%memory%data = data
+      if (c_associated(jac)) solver%jac => ctx_sparse_jac
+      if (neq > 0 .and. c_associated(colptr) .and. c_associated(rowind)) then
+         call c_f_pointer(colptr, cp, [neq + 1])
+         nnz = max(cp(neq + 1), 0)
+         call c_f_pointer(rowind, ri, [nnz])
+         allocate (solver%colptr(neq + 1), solver%rowind(nnz), stat=ierr)
+         if (ierr /= 0) return
+         solver%colptr = cp + 1
+         solver%rowind = ri + 1
+      end if
+      h = new_linear_solver(solver, jac)
+   end function daskr_sparse_solver
 
    impure function daskr_user_solver(functions, data) result(h) &
       bind(C, name='daskr_user_solver')
@@ -1126,6 +1339,10 @@ contains
       type is (c_linear_solver)
          yes = incomplete(solver%functions%initialize, solver%functions%solve, &
                           solver%functions%destroy)
+      type is (c_sparse_solver)
+         yes = .not. c_associated(solver%functions%factorize) &
+               .or. incomplete(solver%functions%initialize, solver%functions%solve, &
+                               solver%functions%destroy)
       end select
    end function lacks_function
 
