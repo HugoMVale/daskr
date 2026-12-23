@@ -180,6 +180,7 @@ contains
    end subroutine same_as_builtin
 
    impure subroutine user_written()
+      class(base_linear_solver), allocatable :: used
       real(dp) :: y1(neq), y2(neq)
       type(daskr_statistics) :: s
       type(daskr_status) :: status
@@ -187,6 +188,19 @@ contains
       call integrate(DASKR_DENSE, .true., .false., y2, s, status, gauss_seidel())
       call check(status%ok(), 'user-written: status')
       call check(maxval(abs(y1 - y2)) < 10*tol, 'user-written: solution')
+      ! The object after the integration, with the counts that it keeps
+      call integrate(DASKR_DENSE, .true., .false., y2, s, status, failing_solver(), used)
+      call check(allocated(used), 'object in use')
+      if (allocated(used)) then
+         select type (used)
+         type is (failing_solver)
+            call check(used%nsetup == s%nje .and. used%nsolve == s%nni, 'its counts')
+         class default
+            call check(.false., 'its type')
+         end select
+      end if
+      call integrate(DASKR_DENSE, .true., .false., y2, s, status, used=used)
+      call check(.not. allocated(used), 'no object')
    end subroutine user_written
 
    impure subroutine sparse()

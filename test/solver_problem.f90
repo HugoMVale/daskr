@@ -128,19 +128,23 @@ contains
       end do
    end subroutine sparse_jac
 
-   impure subroutine integrate(builtin, user_jac, ic, y, stats, status, linear_solver)
+   impure subroutine integrate(builtin, user_jac, ic, y, stats, status, linear_solver, &
+                                  used)
    !! Integrates from 0 to 1 with the linear solver `builtin` (`daskr_config`), or with the
-   !! object `linear_solver`. `ic`: compute the initial values.
+   !! object `linear_solver`. `ic`: compute the initial values. `used`: copy of the object after the
+   !! integration; not allocated without `linear_solver`.
       integer, intent(in) :: builtin
       logical, intent(in) :: user_jac, ic
       real(dp), intent(out) :: y(neq)
       type(daskr_statistics), intent(out) :: stats
       type(daskr_status), intent(out) :: status
       class(base_linear_solver), intent(in), optional :: linear_solver
+      class(base_linear_solver), allocatable, intent(out), optional :: used
 
+      class(base_linear_solver), pointer :: current
       type(daskr_callbacks) :: callbacks
       type(daskr_config) :: config
-      type(daskr_solver) :: solver
+      type(daskr_solver), target :: solver
       real(dp) :: ydot(neq), y0(neq), ydot0(neq), t, x, z
       integer :: k, ierr, pass
 
@@ -183,6 +187,10 @@ contains
          if (.not. status%ok()) return
       end do
       stats = solver%statistics()
+      if (present(used)) then
+         current => solver%get_linear_solver()
+         if (associated(current)) allocate (used, source=current)
+      end if
    end subroutine integrate
 
 end module solver_problem

@@ -168,9 +168,23 @@ module daskr_api
       procedure :: set_max_order => daskr_solver_set_max_order
       procedure :: statistics => daskr_solver_statistics
       procedure :: tolerances => daskr_solver_tolerances
+      procedure :: get_linear_solver => daskr_solver_get_linear_solver
    end type daskr_solver
 
 contains
+
+   impure function daskr_solver_get_linear_solver(self) result(linear_solver)
+   !! The linear solver object in use: the copy of the one that `initialize` received, for
+   !! instance to read the counts that it keeps. Not associated if `initialize` received
+   !! none. The actual argument needs the attribute `target`. The pointer is valid until the
+   !! next `initialize` or `start`: each of them makes a new copy of the original object.
+      class(daskr_solver), intent(in), target :: self
+      class(base_linear_solver), pointer :: linear_solver
+
+      linear_solver => null()
+      if (.not. self%initialized .or. .not. self%options%external) return
+      if (allocated(self%external%solver)) linear_solver => self%external%solver
+   end function daskr_solver_get_linear_solver
 
    pure function illegal(reason) result(status)
    !! Status of an illegal input.
@@ -198,7 +212,8 @@ contains
          !! Number of root functions.
       class(base_linear_solver), intent(in), optional :: linear_solver
          !! Linear solver, instead of that of `config%linear_solver`, which must then have
-         !! its default value. The solver keeps a copy.
+         !! its default value. The solver keeps a copy; `get_linear_solver` gives access to
+         !! it.
       type(daskr_status) :: status
 
       integer :: ierr, nrt

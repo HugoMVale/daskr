@@ -111,6 +111,22 @@ subroutine solve(self, system, b, ierr)    ! b becomes the solution
 end subroutine
 ```
 
+`initialize` keeps a copy of the object. To read data from it after an integration, such as
+counts that the solver keeps:
+
+```fortran
+type(daskr_solver), target :: solver
+class(base_linear_solver), pointer :: current
+
+current => solver%get_linear_solver()
+select type (current)
+type is (diagonal_solver)
+   print *, current%d
+end select
+```
+
+The pointer is valid until the next `initialize` or `start`, which make a new copy.
+
 To use another library for a dense, banded or sparse matrix, extend `dense_solver`,
 `banded_solver` or `sparse_solver`, and override only the factorization and the solution. The
 solvers of `extras/lapack` and `extras/klu` are examples.
