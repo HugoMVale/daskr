@@ -522,6 +522,8 @@ contains
       logical :: ok
       type(callbacks_c), pointer :: cbf
       type(config_c), pointer :: cfg
+      type(banded_preconditioner) :: banded
+      type(ilu_preconditioner) :: ilu
       class(base_linear_solver), allocatable :: linear_solver
       type(daskr_config) :: fc
       type(daskr_status) :: status
@@ -598,13 +600,11 @@ contains
           status%detail == illegal_fortran_preconditioner) then
          select case (cfg%preconditioner)
          case (DASKR_PRECOND_BANDED)
-            associate (p => banded_preconditioner(int(cfg%precond_ml), int(cfg%precond_mu)))
-               name = banded_option_name(p%check(n))
-            end associate
+            banded = banded_preconditioner(int(cfg%precond_ml), int(cfg%precond_mu))
+            name = banded_option_name(banded%check(n))
          case default
-            associate (p => ilu_preconditioner(to_ilu_options(cfg)))
-               name = ilu_option_name(p%check(n))
-            end associate
+            ilu = ilu_preconditioner(to_ilu_options(cfg))
+            name = ilu_option_name(ilu%check(n))
          end select
          call reject(ctx, illegal_preconditioner, 'illegal '//trim(name), code)
          return
