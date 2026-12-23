@@ -23,8 +23,7 @@ if get_option('klu').enabled()
   klu_dep = dependency('KLU', required: false)
   if not klu_dep.found()
     klu_dep = cc.find_library('klu', has_headers: ['suitesparse/klu.h'])
-    klu_dep = declare_dependency(dependencies: klu_dep, include_directories: include_directories(
-      '/usr/include/suitesparse', is_system: true))
+    klu_dep = declare_dependency(dependencies: klu_dep, compile_args: '-DDASKR_SUITESPARSE_DIR')
   endif
   extras += {'klu': [files('klu/daskr_klu.f90', 'klu/daskr_klu.c'), klu_dep]}
 endif
