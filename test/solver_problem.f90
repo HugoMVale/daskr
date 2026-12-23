@@ -169,7 +169,10 @@ contains
       call res(neq, 0.0_dp, y0, ydot0, 0.0_dp, ydot, ierr, callbacks%data)
       ydot0 = -ydot
       if (ic) then
-         where ([(.not. interior(k), k=1, neq)]) y0 = 0.01_dp
+         ! Not with `where`: flang 22 crashes on a function call in its mask
+         do k = 1, neq
+            if (.not. interior(k)) y0(k) = 0.01_dp
+         end do
          ydot0 = 0
       end if
       ! Twice, with a new start of the same solver
