@@ -110,6 +110,16 @@
     X(solve) \
     X(destroy)
 
+#define DENSE_MEMBERS(X) \
+    X(neq) \
+    X(ml) \
+    X(mu) \
+    X(ld) \
+    X(values) \
+    X(pivots)
+
+#define FACTOR_MEMBERS SPARSE_MEMBERS
+
 /* From test/capi_layout.f90: the offsets of the members, then the size; the count */
 extern int daskr_test_layout_config(int *offsets, int cap);
 extern int daskr_test_layout_statistics(int *offsets, int cap);
@@ -120,6 +130,8 @@ extern int daskr_test_layout_solver_functions(int *offsets, int cap);
 extern int daskr_test_layout_preconditioner_functions(int *offsets, int cap);
 extern int daskr_test_layout_sparse_matrix(int *offsets, int cap);
 extern int daskr_test_layout_sparse_functions(int *offsets, int cap);
+extern int daskr_test_layout_matrix(int *offsets, int cap);
+extern int daskr_test_layout_matrix_functions(int *offsets, int cap);
 
 #define NAME(m) #m,
 #define OFFSET_CONFIG(m) (int)offsetof(daskr_config, m),
@@ -130,6 +142,8 @@ extern int daskr_test_layout_sparse_functions(int *offsets, int cap);
 #define OFFSET_PRECOND(m) (int)offsetof(daskr_user_preconditioner_functions, m),
 #define OFFSET_MATRIX(m) (int)offsetof(daskr_sparse_matrix, m),
 #define OFFSET_SPARSE(m) (int)offsetof(daskr_sparse_solver_functions, m),
+#define OFFSET_DENSE(m) (int)offsetof(daskr_matrix, m),
+#define OFFSET_FACTOR(m) (int)offsetof(daskr_matrix_functions, m),
 #define OFFSET_FUNCTIONS(m) (int)offsetof(daskr_user_solver_functions, m),
 
 #define COMPARE(NAMEU, namel, type)                                                      \
@@ -160,6 +174,8 @@ int main(void)
     COMPARE(PRECOND, preconditioner_functions, daskr_user_preconditioner_functions);
     COMPARE(MATRIX, sparse_matrix, daskr_sparse_matrix);
     COMPARE(SPARSE, sparse_functions, daskr_sparse_solver_functions);
+    COMPARE(DENSE, matrix, daskr_matrix);
+    COMPARE(FACTOR, matrix_functions, daskr_matrix_functions);
 
     if (nfail != 0) {
         printf("test_layout: %d FAILED\n", nfail);

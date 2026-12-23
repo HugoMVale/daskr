@@ -5,6 +5,8 @@
      daskr_dense_solver(), which reproduces the original DASKR. With DASKR_STRICT=1 the
      results are compared bit by bit;
    - an iterative method, against the dense one;
+   - the matrix of the library with a factorization written in C
+     (daskr_custom_dense_solver(), daskr_custom_banded_solver());
    - a preconditioner written in C (daskr_user_preconditioner()), with the same functions;
    - the memory: each `initialize` has its `destroy`;
    - failures of each function, and illegal tables. */
@@ -109,25 +111,18 @@ static int dense_matrix(daskr_newton_system *s, dense *d)
     return 0;
 }
 
-static int dense_setup(daskr_newton_system *s, void *memory)
+/* LU factorization of LINPACK */
+static int lu_factorize(double *a, int n, int *pivots)
 {
-    dense *d = memory;
-    double *a = d->a;
-    const int n = d->n;
-    int i, j, k, l, ierr;
+    int i, j, k, l;
 
-    CHECK(s->neq == n && s->residual != NULL && s->tolerance == 0.0 && s->h != 0.0);
-    d->c->nsetup++;
-    if (d->c->nsetup == d->c->fail_setup) return d->c->fail_code;
-    ierr = dense_matrix(s, d);
-    if (ierr != 0) return ierr;
     for (k = 0; k < n; k++) {
         double t;
 
         l = k;
         for (i = k + 1; i < n; i++)
             if (fabs(a[i + k * n]) > fabs(a[l + k * n])) l = i;
-        d->pivots[k] = l;
+        pivots[k] = l;
         if (a[l + k * n] == 0.0) return 1;
         t = a[l + k * n];
         a[l + k * n] = a[k + k * n];
@@ -144,22 +139,39 @@ static int dense_setup(daskr_newton_system *s, void *memory)
     return 0;
 }
 
-static void dense_backsolve(const dense *d, double *b)
+static void lu_backsolve(const double *a, int n, const int *pivots, double *b)
 {
-    const int n = d->n;
     int i, k;
 
     for (k = 0; k < n; k++) {
-        const int l = d->pivots[k];
+        const int l = pivots[k];
         const double t = b[l];
         b[l] = b[k];
         b[k] = t;
-        for (i = k + 1; i < n; i++) b[i] += t * d->a[i + k * n];
+        for (i = k + 1; i < n; i++) b[i] += t * a[i + k * n];
     }
     for (k = n - 1; k >= 0; k--) {
-        b[k] /= d->a[k + k * n];
-        for (i = 0; i < k; i++) b[i] += -b[k] * d->a[i + k * n];
+        b[k] /= a[k + k * n];
+        for (i = 0; i < k; i++) b[i] += -b[k] * a[i + k * n];
     }
+}
+
+static int dense_setup(daskr_newton_system *s, void *memory)
+{
+    dense *d = memory;
+    int ierr;
+
+    CHECK(s->neq == d->n && s->residual != NULL && s->tolerance == 0.0 && s->h != 0.0);
+    d->c->nsetup++;
+    if (d->c->nsetup == d->c->fail_setup) return d->c->fail_code;
+    ierr = dense_matrix(s, d);
+    if (ierr != 0) return ierr;
+    return lu_factorize(d->a, d->n, d->pivots);
+}
+
+static void dense_backsolve(const dense *d, double *b)
+{
+    lu_backsolve(d->a, d->n, d->pivots, b);
 }
 
 static int dense_solve(daskr_newton_system *s, double *b, void *memory)
@@ -305,6 +317,135 @@ static void test_dense(void)
             CHECK(mine.st.nli == 0 && mine.st.nps == 0);
         }
         daskr_linear_solver_destroy(ls);
+    }
+}
+
+/* ---- The matrix of the library, with the LU above ---------------------------------------- */
+
+/* In `values` and `pivots`, without memory. The banded matrix of Robertson's problem has
+   ml = mu = 2: it is copied to a dense one, which needs memory. */
+static int custom_factorize(const daskr_matrix *m, void *memory)
+{
+    control *c = memory;
+
+    CHECK(m->neq == 3 && m->ml == 2 && m->mu == 2 && m->ld == 3);
+    c->nsetup++;
+    if (c->nsetup == c->fail_setup) return c->fail_code;
+    return lu_factorize(m->values, m->neq, m->pivots);
+}
+
+static int custom_solve(const daskr_matrix *m, double *b, void *memory)
+{
+    ((control *)memory)->nsolve++;
+    lu_backsolve(m->values, m->neq, m->pivots, b);
+    return 0;
+}
+
+static int band_initialize(const daskr_matrix *m, void *data, void **memory)
+{
+    CHECK(m->ml == 2 && m->mu == 2 && m->ld == 7 && m->values != NULL && m->pivots != NULL);
+    return dense_initialize(m->neq, data, memory);
+}
+
+static int band_factorize(const daskr_matrix *m, void *memory)
+{
+    dense *d = memory;
+    int i, j;
+
+    d->c->nsetup++;
+    for (j = 0; j < 3; j++)
+        for (i = 0; i < 3; i++) d->a[i + 3 * j] = m->values[(i - j + m->ml + m->mu) + j * m->ld];
+    return lu_factorize(d->a, 3, d->pivots);
+}
+
+static int band_solve(const daskr_matrix *m, double *b, void *memory)
+{
+    dense *d = memory;
+
+    CHECK(m->neq == 3);
+    d->c->nsolve++;
+    dense_backsolve(d, b);
+    return 0;
+}
+
+static int band_jac(int neq, double t, const double *y, const double *ydot, double cj,
+                    int ldpd, double *pd, void *data)
+{
+    double a[9] = {0.0};
+    int i, j;
+
+    robertson_jac(neq, t, y, ydot, cj, 3, a, data);
+    for (j = 0; j < 3; j++)
+        for (i = 0; i < 3; i++) pd[(i - j + 4) + j * ldpd] = a[i + 3 * j];
+    return 0;
+}
+
+static void test_custom(void)
+{
+    daskr_matrix_functions f = {0}, g = {0};
+    int fd, k;
+
+    f.factorize = custom_factorize;
+    f.solve = custom_solve;
+    g.initialize = band_initialize;
+    g.factorize = band_factorize;
+    g.solve = band_solve;
+    g.destroy = dense_destroy;
+    for (fd = 0; fd < 2; fd++) {
+        daskr_linear_solver *ls = daskr_dense_solver(fd ? NULL : robertson_jac);
+        outcome library = robertson(ls, 0), mine;
+        control c = {0}, b = {0};
+
+        daskr_linear_solver_destroy(ls);
+        ls = daskr_custom_dense_solver(fd ? NULL : robertson_jac, &f, &c);
+        mine = robertson(ls, 0);
+        check_same(&mine, &library);
+        CHECK(c.nsetup == mine.st.nje && c.nsolve == mine.st.nni);
+        daskr_linear_solver_destroy(ls);
+
+        ls = daskr_custom_banded_solver(2, 2, fd ? NULL : band_jac, &g, &b);
+        mine = robertson(ls, 0);
+        check_same(&mine, &library);
+        CHECK(b.nsetup == mine.st.nje && b.nsolve == mine.st.nni);
+        CHECK(b.ninitialize == 2 && b.ndestroy == 2);
+        daskr_linear_solver_destroy(ls);
+    }
+    { /* Failures */
+        control c = {0};
+        outcome o;
+        daskr_linear_solver *ls = daskr_custom_dense_solver(NULL, &f, &c);
+
+        c.fail_setup = 5;
+        c.fail_code = 3;
+        o = robertson(ls, 0);
+        CHECK(o.code == DASKR_TOUT_REACHED && o.st.ncfn > 0);
+        c.nsetup = 0;
+        c.fail_code = -3;
+        CHECK(robertson(ls, 0).code == DASKR_CALLBACK_STOP);
+        daskr_linear_solver_destroy(ls);
+
+        ls = daskr_custom_banded_solver(2, 3, NULL, &g, &c);
+        CHECK(robertson(ls, 0).detail == DASKR_ILLEGAL_MU);
+        daskr_linear_solver_destroy(ls);
+        ls = daskr_custom_banded_solver(2, 2, NULL, &g, &c);
+        c.fail_initialize = 1;
+        CHECK(robertson(ls, 0).code == DASKR_OUT_OF_MEMORY);
+        c.fail_initialize = -1;
+        CHECK(robertson(ls, 0).detail == DASKR_ILLEGAL_LINEAR_SOLVER);
+        daskr_linear_solver_destroy(ls);
+
+        for (k = 0; k < 4; k++) { /* incomplete tables */
+            daskr_matrix_functions h = g;
+            if (k == 1) h.factorize = NULL;
+            if (k == 2) h.solve = NULL;
+            if (k == 3) h.initialize = NULL;
+            ls = daskr_custom_dense_solver(NULL, k == 0 ? NULL : &h, &c);
+            CHECK(robertson(ls, 0).detail == DASKR_ILLEGAL_CALLBACK);
+            daskr_linear_solver_destroy(ls);
+            ls = daskr_custom_banded_solver(2, 2, NULL, k == 0 ? NULL : &h, &c);
+            CHECK(robertson(ls, 0).detail == DASKR_ILLEGAL_CALLBACK);
+            daskr_linear_solver_destroy(ls);
+        }
     }
 }
 
@@ -617,6 +758,7 @@ static void test_copies(void)
 int main(void)
 {
     test_dense();
+    test_custom();
     test_iterative();
     test_failures();
     test_preconditioner();

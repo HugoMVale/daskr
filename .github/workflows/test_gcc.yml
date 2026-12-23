@@ -49,11 +49,12 @@ jobs:
           compiler: ${{ matrix.compiler }}
           compiler-version: ${{ matrix.compiler-version }}
           platform: ${{ matrix.os }}
-          extra-packages: "pkg-config"
+          extra-packages: "pkg-config openblas suitesparse"
 
+      # With the optional libraries: LAPACK (OpenBLAS; Accelerate on macOS) and KLU
       - name: Test Debug
         run: |
-          meson setup build_debug --buildtype=debug -Dbuild_tests=true
+          meson setup build_debug --buildtype=debug -Dbuild_tests=true -Dlapack=enabled -Dklu=enabled
           meson compile -C build_debug
           meson test -C build_debug --print-errorlogs
 
