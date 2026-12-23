@@ -19,7 +19,7 @@ The options (`meson configure builddir` lists them all):
 | Option             | Values                                | Default | Meaning |
 |--------------------|---------------------------------------|---------|---------|
 | `lapack`           | `enabled`, `disabled`                 | `disabled` | Build the library `daskr_lapack`: linear solvers with LAPACK. |
-| `klu`              | `enabled`, `disabled`                 | `disabled` | Build the library `daskr_klu`: sparse linear solver with KLU, of SuiteSparse (LGPL). |
+| `klu`              | `enabled`, `disabled`                 | `disabled` | Build the library `daskr_klu`: sparse linear solver with KLU, of SuiteSparse (LGPL), for Fortran and C. |
 | `build_shared`     | `true`, `false`                       | `false` | Build a shared library instead of a static one (see below). |
 | `build_tests`      | `true`, `false`                       | `false` | Build the tests (Fortran and C), and the reference tests. |
 | `build_examples`   | `true`, `false`                       | `false` | Build the examples (Fortran, and C as tests of the suite `example`). |

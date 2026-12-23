@@ -168,9 +168,10 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_NOT_INITIALIZED = 40,
     /** No integration was started (daskr_start()). */
     DASKR_ILLEGAL_NOT_STARTED = 41,
-    /** A required callback is NULL (`res`, `roots` if `nroots > 0`, `solve` of
-     *  daskr_user_solver() or daskr_user_preconditioner()), or one of these two received
-     *  `destroy` without `initialize`. */
+    /** A required callback is NULL (`res`, `roots` if `nroots > 0`, or of the
+     *  functions of daskr_user_solver(), daskr_sparse_solver() or
+     *  daskr_user_preconditioner()), or one of these three received `destroy` without
+     *  `initialize`. */
     DASKR_ILLEGAL_CALLBACK = 42,
     /** An array has a wrong size (`ntol` is not 1 or `neq`). */
     DASKR_ILLEGAL_SIZE = 43,
@@ -178,7 +179,8 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_OPTION = 44,
     /** The initial conditions can only be corrected before the first step. */
     DASKR_ILLEGAL_IC_AFTER_STEP = 45,
-    /** `initialize` of daskr_user_solver() returned a negative value. */
+    /** The pattern of daskr_sparse_solver() is illegal, or `initialize` of the linear solver
+     *  returned a negative value. */
     DASKR_ILLEGAL_LINEAR_SOLVER = 46,
     /** The handle is NULL. */
     DASKR_ILLEGAL_NULL_HANDLE = 50,
@@ -248,6 +250,13 @@ typedef int (*daskr_res_fn)(int neq, double t, const double *y, const double *yd
  */
 typedef int (*daskr_jac_fn)(int neq, double t, const double *y, const double *ydot,
                             double cj, int ldpd, double *pd, void *data);
+
+/**
+ * @brief Iteration matrix `dG/dy + cj*dG/dydot`, for daskr_sparse_solver(): the `nnz` elements
+ *        of the pattern, in its order. `values` is zero on entry.
+ */
+typedef int (*daskr_sparse_jac_fn)(int neq, double t, const double *y, const double *ydot,
+                                   double cj, int nnz, double *values, void *data);
 
 /**
  * @brief Root functions: `rval` (`nroots` elements) = R(t, y, ydot), whose zeros the solver
@@ -453,6 +462,44 @@ typedef struct {
 } daskr_user_solver_functions;
 
 /**
+ * @brief A sparse matrix, by columns, as the functions of daskr_sparse_solver() see it. All
+ *        indices start at 0. The arrays stay valid, at the same address, until `destroy`.
+ */
+typedef struct {
+    /** Problem size. */
+    int neq;
+    /** Number of elements. */
+    int nnz;
+    /** The elements of the column `j` are those from `colptr[j]` to `colptr[j+1] - 1`;
+     *  `neq + 1` values. */
+    const int *colptr;
+    /** Row of each element, in increasing order in each column. */
+    const int *rowind;
+    /** The elements. Not set in `initialize`. */
+    const double *values;
+} daskr_sparse_matrix;
+
+/**
+ * @brief The factorization of daskr_sparse_solver(). `factorize` and `solve` are required.
+ *
+ * The return values of `factorize` and `solve`, and the `memory`, are as in
+ * daskr_user_solver_functions.
+ */
+typedef struct {
+    /** Allocates the memory of a copy, and prepares the library for the pattern of `matrix`
+     *  (symbolic analysis). `data` is that of daskr_sparse_solver(). Returns as
+     *  `initialize` of daskr_user_solver_functions. */
+    int (*initialize)(const daskr_sparse_matrix *matrix, void *data, void **memory);
+    /** Factorizes the matrix. The pattern is always the same. */
+    int (*factorize)(const daskr_sparse_matrix *matrix, void *memory);
+    /** Solves with the factors of the last `factorize`; the solution replaces `b` (`neq`
+     *  elements). */
+    int (*solve)(const daskr_sparse_matrix *matrix, double *b, void *memory);
+    /** Releases `memory`. NULL if there is nothing to release. */
+    void (*destroy)(void *memory);
+} daskr_sparse_solver_functions;
+
+/**
  * @brief The functions of a preconditioner of the user, for daskr_user_preconditioner(). Set
  *        the unused members to NULL. Only `solve` is required.
  *
@@ -546,6 +593,26 @@ DASKR_EXTERN daskr_linear_solver *daskr_banded_solver(int ml, int mu, daskr_jac_
  */
 DASKR_EXTERN daskr_linear_solver *daskr_krylov_solver(
     const daskr_preconditioner *preconditioner, const daskr_krylov_options *options);
+
+/**
+ * @brief Direct method with a sparse iteration matrix (experimental: the interface can still
+ *        change). daskr evaluates the matrix, and `functions` factorizes it, with another
+ *        library. daskr_klu_solver(), of the separate library `daskr_klu`, is one ready to
+ *        use.
+ *
+ * @param neq        Problem size.
+ * @param colptr     The pattern, by columns, as in daskr_sparse_matrix (copied): the elements
+ *                   that can be nonzero in `dG/dy` or `dG/dydot`.
+ * @param rowind     Row of each element, from 0, in increasing order in each column (copied).
+ * @param jac        Evaluates the elements; NULL: finite differences, with one residual for
+ *                   each group of columns that have no row in common.
+ * @param functions  The factorization (copied); required (daskr_initialize() reports NULL as
+ *                   illegal).
+ * @param data       As in daskr_user_solver().
+ */
+DASKR_EXTERN daskr_linear_solver *daskr_sparse_solver(
+    int neq, const int *colptr, const int *rowind, daskr_sparse_jac_fn jac,
+    const daskr_sparse_solver_functions *functions, void *data);
 
 /**
  * @brief Linear solver of the user (experimental: the interface can still change).

@@ -66,7 +66,7 @@ endforeach
 
 # C tests of the C API (`c/test`), compiled with -Wall -Wextra -pedantic
 c_inc = include_directories('../c/include')
-c_tests = ['lifecycle', 'errors', 'memory', 'user_solver']
+c_tests = ['lifecycle', 'errors', 'memory', 'user_solver', 'sparse']
 foreach t : c_tests
   exe = executable(
     'test-c-@0@'.format(t),

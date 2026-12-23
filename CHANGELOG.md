@@ -20,8 +20,10 @@ change.
   `daskr_user_solver_functions`. They receive the system as a `daskr_newton_system`, and can
   evaluate residuals with `daskr_eval_residual`. Experimental, as in Fortran.
 - Migration notes, from 0.2.0 and from the original DASKR: `doc/migration.md`.
-- Optional libraries `daskr_lapack` (option `lapack` of meson) and `daskr_klu` (option `klu`),
-  with solvers of these types.
+- Sparse direct solvers in C: `daskr_sparse_solver`, with the factorization of another library as
+  a table of functions, and `daskr_klu_solver`, in the library `daskr_klu`. Experimental.
+- Optional libraries `daskr_lapack` (option `lapack` of meson; Fortran) and `daskr_klu` (option
+  `klu`; Fortran and C), with solvers of these types.
 
 ### Removed
 

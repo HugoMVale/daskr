@@ -7,6 +7,7 @@ EXPORTS
     daskr_dense_solver
     daskr_banded_solver
     daskr_krylov_solver
+    daskr_sparse_solver
     daskr_user_solver
     daskr_eval_residual
     daskr_linear_solver_destroy
