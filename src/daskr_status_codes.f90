@@ -173,7 +173,7 @@ module daskr_status_codes
       idid_initial_conditions_failed
       !! the calculation of the initial conditions failed
    integer, parameter, public :: DASKR_PSOLVE_FAILED = idid_psol_failed
-      !! the preconditioner (`psolve`) returned `ierr < 0`
+      !! the iterative linear solver, or its preconditioner, returned `ierr < 0`
    integer, parameter, public :: DASKR_KRYLOV_FAILED = idid_krylov_failed
       !! the Krylov iteration did not converge
    integer, parameter, public :: DASKR_ILLEGAL_INPUT = idid_illegal_input
@@ -247,7 +247,7 @@ contains
       case (DASKR_INITIAL_CONDITIONS_FAILED)
          text = 'the calculation of the initial conditions failed'
       case (DASKR_PSOLVE_FAILED)
-         text = 'psolve returned ierr < 0'
+         text = 'the linear solver or the preconditioner returned ierr < 0'
       case (DASKR_KRYLOV_FAILED)
          text = 'the Krylov iteration did not converge'
       case (DASKR_ILLEGAL_INPUT)

@@ -89,7 +89,7 @@ enum daskr_status_code {
     DASKR_CALLBACK_STOP = -11,
     /** The calculation of the initial conditions failed. */
     DASKR_INITIAL_CONDITIONS_FAILED = -12,
-    /** The preconditioner failed (`psolve` returned a negative value). */
+    /** The preconditioner failed (`solve` returned a negative value). */
     DASKR_PSOLVE_FAILED = -13,
     /** The Krylov iteration did not converge. */
     DASKR_KRYLOV_FAILED = -14,
@@ -168,9 +168,9 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_NOT_INITIALIZED = 40,
     /** No integration was started (daskr_start()). */
     DASKR_ILLEGAL_NOT_STARTED = 41,
-    /** A required callback is NULL (`res`, `roots` if `nroots > 0`, `psolve` of
-     *  daskr_user_preconditioner(), `solve` of daskr_user_solver()), or daskr_user_solver()
-     *  received `destroy` without `initialize`. */
+    /** A required callback is NULL (`res`, `roots` if `nroots > 0`, `solve` of
+     *  daskr_user_solver() or daskr_user_preconditioner()), or one of these two received
+     *  `destroy` without `initialize`. */
     DASKR_ILLEGAL_CALLBACK = 42,
     /** An array has a wrong size (`ntol` is not 1 or `neq`). */
     DASKR_ILLEGAL_SIZE = 43,
@@ -225,7 +225,7 @@ typedef struct daskr_preconditioner daskr_preconditioner;
  * given to daskr_initialize(). The callbacks that return an int return 0 on success, a
  * positive value if the input is illegal or the evaluation failed and a smaller step may
  * help (for example, `y` out of the domain), and a negative value to stop the integration
- * (status DASKR_CALLBACK_STOP; for `psolve`, DASKR_PSOLVE_FAILED).
+ * (status DASKR_CALLBACK_STOP).
  */
 
 /**
@@ -248,29 +248,6 @@ typedef int (*daskr_res_fn)(int neq, double t, const double *y, const double *yd
  */
 typedef int (*daskr_jac_fn)(int neq, double t, const double *y, const double *ydot,
                             double cj, int ldpd, double *pd, void *data);
-
-/**
- * @brief Setup of daskr_user_preconditioner(): evaluate and factorize an approximation of
- *        the iteration matrix.
- *
- * `savr` is the residual at (t, y, ydot), `rwt` the reciprocal error weights, `h` the step
- * size, `cj` the scalar of the iteration matrix.
- */
-typedef int (*daskr_psetup_fn)(int neq, double t, const double *y, const double *ydot,
-                               const double *savr, const double *rwt, double h, double cj,
-                               void *data);
-
-/**
- * @brief Solution of the system `P x = b` with the matrix `P` of
- *        daskr_user_preconditioner().
- *
- * `b` is the right-hand side on entry and the solution on return. `epslin` is a tolerance,
- * if the system is solved by an iteration. A positive return value means that a new setup
- * could help.
- */
-typedef int (*daskr_psolve_fn)(int neq, double t, const double *y, const double *ydot,
-                               const double *savr, const double *rwt, double cj,
-                               double epslin, double *b, void *data);
 
 /**
  * @brief Root functions: `rval` (`nroots` elements) = R(t, y, ydot), whose zeros the solver
@@ -399,7 +376,7 @@ typedef struct {
 
 /**
  * @brief The linear system of a Newton iteration, as the functions of daskr_user_solver()
- *        see it. The matrix is `J = dG/dy + cj*dG/dydot`. The arrays have `neq` elements,
+ *        and daskr_user_preconditioner() see it. The matrix is `J = dG/dy + cj*dG/dydot`. The arrays have `neq` elements,
  *        and are valid only during the call.
  */
 typedef struct {
@@ -420,14 +397,16 @@ typedef struct {
     const double *ydot;
     /** Residual at (t, y, ydot); NULL in `solve` of a method that is not iterative. */
     const double *residual;
-    /** Reciprocal error weights: `1/(rtol*|y| + atol)`. */
+    /** Reciprocal error weights: `1/(rtol*|y| + atol)`. In `solve` of a preconditioner, they
+     *  are divided by `sqrt(neq)`: the norm is `sqrt(sum((weights*error)^2))`. */
     const double *weights;
     /** User data of daskr_initialize(). */
     void *data;
-    /** For an iterative method: `solve` adds its iterations (`nli` of the statistics). */
+    /** For an iterative linear solver: `solve` adds its iterations (`nli` of the
+     *  statistics). */
     int iterations;
-    /** For an iterative method: `solve` adds the solutions with its preconditioner (`nps` of
-     *  the statistics). */
+    /** For an iterative linear solver: `solve` adds the solutions with its preconditioner
+     *  (`nps` of the statistics). */
     int preconditioner_solves;
     /** For the library. */
     void *internal;
@@ -472,6 +451,30 @@ typedef struct {
     /** Releases `memory`. NULL if there is nothing to release. */
     void (*destroy)(void *memory);
 } daskr_user_solver_functions;
+
+/**
+ * @brief The functions of a preconditioner of the user, for daskr_user_preconditioner(). Set
+ *        the unused members to NULL. Only `solve` is required.
+ *
+ * A preconditioner is a matrix `P`, an approximation of the iteration matrix, with which
+ * linear systems are cheap to solve. The return values of `setup` and `solve`, and the
+ * `memory`, are as in daskr_user_solver_functions. A negative value from `solve` ends in the
+ * status DASKR_PSOLVE_FAILED. After a positive one, the solver tries again with a new `setup`
+ * or a smaller step.
+ */
+typedef struct {
+    /** Allocates the memory of a copy, as in daskr_user_solver_functions. After a negative
+     *  value, the reason is DASKR_ILLEGAL_PRECONDITIONER. */
+    int (*initialize)(int neq, void *data, void **memory);
+    /** Updates `P` for the point of `system`: usually, evaluates and factorizes it. NULL if
+     *  `P` does not depend on the point. */
+    int (*setup)(daskr_newton_system *system, void *memory);
+    /** Solves `P x = b`; `x` replaces `b` (`neq` elements). `system->tolerance` is a tolerance
+     *  for an iteration. */
+    int (*solve)(daskr_newton_system *system, double *b, void *memory);
+    /** Releases `memory`. NULL if there is nothing to release. */
+    void (*destroy)(void *memory);
+} daskr_user_preconditioner_functions;
 
 /** @brief Counters, step sizes and orders of the integration since daskr_start(). The
  *         counters begin again after the calculation of the initial values. */
@@ -558,8 +561,9 @@ DASKR_EXTERN daskr_linear_solver *daskr_user_solver(
 
 /**
  * @brief Residual `r = G(t, y, ydot)` at the `t` of `system`, for finite differences or
- *        products with the matrix. Only for `setup`, `solve` and `precondition` of
- *        daskr_user_solver(), during the call. The solver counts it (`nre`).
+ *        products with the matrix. Only for the functions of
+ *        daskr_user_solver() and daskr_user_preconditioner(), during the call. The solver
+ *        counts it, in `nre`, or for a preconditioner in `nre_precond`.
  *
  * @param system  The argument of the function.
  * @param y       Solution (`neq` elements).
@@ -579,11 +583,12 @@ DASKR_EXTERN void daskr_krylov_options_defaults(daskr_krylov_options *options);
 /**
  * @brief Preconditioner of the user.
  *
- * @param psetup  Setup; NULL if the preconditioner does not depend on the solution.
- * @param psolve  Solution; required.
+ * @param functions  Its functions (copied); required (daskr_initialize() reports NULL as
+ *                   illegal).
+ * @param data       As in daskr_user_solver().
  */
-DASKR_EXTERN daskr_preconditioner *daskr_user_preconditioner(daskr_psetup_fn psetup,
-                                                             daskr_psolve_fn psolve);
+DASKR_EXTERN daskr_preconditioner *daskr_user_preconditioner(
+    const daskr_user_preconditioner_functions *functions, void *data);
 
 /**
  * @brief Banded approximation of the iteration matrix, by finite differences.

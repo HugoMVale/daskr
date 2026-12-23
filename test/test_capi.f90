@@ -12,7 +12,8 @@ module capi_support
    use iso_fortran_env, only: real64
    use daskr, only: base_preconditioner, newton_system
    use api_options, only: BANDED, DENSE, KRYLOV
-   use daskr_capi, only: config_c, ilu_options_c, krylov_options_c
+   use daskr_capi, only: config_c, ilu_options_c, krylov_options_c, newton_system_c, &
+      preconditioner_functions_c
    use test_utils, only: neq_of, core_res, core_jac, core_roots
    implicit none
    integer, parameter :: dp = real64
@@ -141,10 +142,10 @@ module capi_support
          import :: c_ptr
          type(c_ptr), value :: linear_solver
       end subroutine api_linear_solver_destroy
-      impure function api_user_preconditioner(psetup, psolve) &
+      impure function api_user_preconditioner(functions, data) &
          bind(C, name='daskr_user_preconditioner')
-         import :: c_funptr, c_ptr
-         type(c_funptr), value :: psetup, psolve
+         import :: c_ptr
+         type(c_ptr), value :: functions, data
          type(c_ptr) :: api_user_preconditioner
       end function api_user_preconditioner
       impure function api_banded_preconditioner(ml, mu) &
@@ -261,6 +262,7 @@ contains
       type(choices_t), target, intent(in) :: config
       integer(c_int) :: code
 
+      type(preconditioner_functions_c), target :: functions
       type(c_ptr) :: preconditioner, linear_solver
 
       preconditioner = c_null_ptr
@@ -278,7 +280,9 @@ contains
             preconditioner = api_ilu_preconditioner(c_loc(config%ilu))
          case default
             if (c_associated(cb%psetup) .or. c_associated(cb%psolve)) then
-               preconditioner = api_user_preconditioner(cb%psetup, cb%psolve)
+               functions%setup = cb%psetup
+               functions%solve = cb%psolve
+               preconditioner = api_user_preconditioner(c_loc(functions), data)
             end if
          end select
          linear_solver = api_krylov_solver(preconditioner, c_loc(config%krylov))
@@ -510,37 +514,46 @@ contains
       ierr = 0
    end function c_jac
 
-   impure function c_psetup(neq, t, y, ydot, savr, rwt, h, cj, data) result(ierr) bind(C)
-      integer(c_int), value :: neq
-      real(c_double), value :: t
-      real(c_double), intent(in) :: y(*), ydot(*), savr(*), rwt(*)
-      real(c_double), value :: h, cj
-      type(c_ptr), value :: data
+   impure function c_psetup(system, memory) result(ierr) bind(C)
+      type(newton_system_c), intent(inout) :: system
+      type(c_ptr), value :: memory
       integer(c_int) :: ierr
       type(prob_t), pointer :: p
+      real(c_double), pointer :: y(:), ydot(:), savr(:), rwt(:)
       integer :: ie
-      call c_f_pointer(data, p)
+      call c_f_pointer(memory, p)
+      call system_arrays(system, y, ydot, savr, rwt)
       ie = 0
-      call p_psetup(p, int(neq), t, y, ydot, savr, rwt, h, cj, ie)
+      call p_psetup(p, int(system%neq), system%t, y, ydot, savr, rwt, system%h, system%cj, ie)
       ierr = ie
    end function c_psetup
 
-   impure function c_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, data) &
-      result(ierr) bind(C)
-      integer(c_int), value :: neq
-      real(c_double), value :: t
-      real(c_double), intent(in) :: y(*), ydot(*), savr(*), rwt(*)
-      real(c_double), value :: cj, epslin
+   impure function c_psolve(system, b, memory) result(ierr) bind(C)
+      type(newton_system_c), intent(inout) :: system
       real(c_double), intent(inout) :: b(*)
-      type(c_ptr), value :: data
+      type(c_ptr), value :: memory
       integer(c_int) :: ierr
       type(prob_t), pointer :: p
+      real(c_double), pointer :: y(:), ydot(:), savr(:), rwt(:)
       integer :: ie
-      call c_f_pointer(data, p)
+      ! (The data of the constructor and those of the problem are the same here)
+      call c_f_pointer(system%data, p)
+      call system_arrays(system, y, ydot, savr, rwt)
       ie = 0
-      call p_psolve(p, int(neq), t, y, ydot, savr, rwt, cj, epslin, b, ie)
+      if (.not. c_associated(system%data, memory)) ie = -1
+      call p_psolve(p, int(system%neq), system%t, y, ydot, savr, rwt, system%cj, &
+                    system%tolerance, b, ie)
       ierr = ie
    end function c_psolve
+
+   impure subroutine system_arrays(system, y, ydot, savr, rwt)
+      type(newton_system_c), intent(in) :: system
+      real(c_double), pointer, intent(out) :: y(:), ydot(:), savr(:), rwt(:)
+      call c_f_pointer(system%y, y, [system%neq])
+      call c_f_pointer(system%ydot, ydot, [system%neq])
+      call c_f_pointer(system%residual, savr, [system%neq])
+      call c_f_pointer(system%weights, rwt, [system%neq])
+   end subroutine system_arrays
 
    impure subroutine c_roots(neq, t, y, ydot, nroots, rval, data) bind(C)
       integer(c_int), value :: neq

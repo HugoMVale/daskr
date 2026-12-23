@@ -19,6 +19,7 @@ change.
 - Linear solvers written in C: `daskr_user_solver`, with the functions of a
   `daskr_user_solver_functions`. They receive the system as a `daskr_newton_system`, and can
   evaluate residuals with `daskr_eval_residual`. Experimental, as in Fortran.
+- Migration notes, from 0.2.0 and from the original DASKR: `doc/migration.md`.
 - Optional libraries `daskr_lapack` (option `lapack` of meson) and `daskr_klu` (option `klu`),
   with solvers of these types.
 
@@ -31,39 +32,17 @@ change.
 
 ### Changed
 
-- **Breaking, Fortran API**: `initialize` receives the procedures of the problem and the linear
-  solver as arguments. The types and options that did it before are removed.
-
-  | Before | Now |
-  | ------ | --- |
-  | `callbacks%res => f`, `initialize(callbacks, neq, config)` | `initialize(f, neq, config)` |
-  | `callbacks%roots => g` | `initialize(..., roots=g, nroots=n)` |
-  | `callbacks%data = p` | `initialize(..., data=p)` |
-  | `callbacks%jac => j` | `initialize(..., linear_solver=dense_solver(j))` |
-  | `config%linear_solver = DASKR_BANDED`, `config%ml`, `config%mu` | `linear_solver=banded_solver(ml, mu)`, or `banded_solver(ml, mu, j)` |
-  | `config%linear_solver = DASKR_KRYLOV`, `config%krylov_*` | `linear_solver=krylov_solver(...)`, with `max_dimension`, `orthogonalization`, `max_restarts`, `tolerance` |
-  | `callbacks%psetup`, `callbacks%psolve` | a type that extends `base_preconditioner`, in `krylov_solver(preconditioner)` |
-
-- **Breaking, Fortran API**: the preconditioners of the library are such types:
-  `krylov_solver(banded_preconditioner(ml, mu))`. The program does not call their procedures
-  any more, unless they are a part of its own preconditioner. `init` became `initialize`, and
-  the reaction-based ones have `factorize` for a reaction vector that is already known.
-  Their routine `rblock` receives the user `data` as its last argument.
-- **Breaking, C API** (`DASKR_ABI_VERSION` is 2): the same design. `daskr_initialize` receives
-  the functions of the problem and the linear solver as arguments, in the order of the Fortran
-  API. `daskr_callbacks`, the enumerations of the linear solvers and preconditioners, and
-  their options in `daskr_config` are removed.
-
-  | Before | Now |
-  | ------ | --- |
-  | `daskr_initialize(s, neq, nroots, &cb, data, &config)` | `daskr_initialize(s, res, neq, &config, roots, nroots, linear_solver, data)` |
-  | `config.linear_solver = DASKR_DENSE`, `cb.jac` | `daskr_dense_solver(jac)`, or `NULL` without `jac` |
-  | `config.linear_solver = DASKR_BANDED`, `config.ml`, `config.mu`, `cb.jac` | `daskr_banded_solver(ml, mu, jac)` |
-  | `config.linear_solver = DASKR_KRYLOV`, `config.krylov_*` | `daskr_krylov_solver(preconditioner, &options)`, with a `daskr_krylov_options` |
-  | `cb.psetup`, `cb.psolve` | `daskr_user_preconditioner(psetup, psolve)` |
-  | `config.preconditioner = DASKR_PRECOND_BANDED`, `config.precond_*` | `daskr_banded_preconditioner(ml, mu)` |
-  | `config.preconditioner = DASKR_PRECOND_ILU`, `config.precond_*`, `config.ilu_*` | `daskr_ilu_preconditioner(&options)`, with a `daskr_ilu_options` |
-
+- **Breaking**: `initialize` receives the procedures of the problem and the linear solver as
+  arguments, in Fortran and in C. The types and options that did it before (`daskr_callbacks`,
+  and the options of the linear solvers and preconditioners in `daskr_config`) are removed.
+  `doc/migration.md` lists the replacement of each.
+- **Breaking**: the preconditioners are objects too, an argument of `krylov_solver`. The program
+  does not call their procedures any more, unless they are a part of its own preconditioner. In
+  Fortran, `init` became `initialize`, the reaction-based ones have `factorize` for a reaction
+  vector that is already known, and their routine `rblock` receives the user `data` as its last
+  argument.
+- **Breaking, C API**: `DASKR_ABI_VERSION` is 2. The functions of a preconditioner receive a
+  `daskr_newton_system`, and can have their own memory and evaluate residuals.
 - The Krylov method adds its dot products in eight partial sums, which compilers can
   vectorize: a GMRES iteration takes 3-18 % less time (gfortran, x86-64). The results
   change by rounding errors, and the counts of steps and iterations can change slightly. They

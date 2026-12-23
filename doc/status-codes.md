@@ -26,7 +26,7 @@ The Fortran methods return a `daskr_status` (`status%code`, `status%detail`,
 | `DASKR_CALLBACK_RECOVERABLE`         |  -10  | a callback returned a positive error flag repeatedly |
 | `DASKR_CALLBACK_STOP`                |  -11  | a callback returned a negative error flag |
 | `DASKR_INITIAL_CONDITIONS_FAILED`    |  -12  | the calculation of the initial values failed |
-| `DASKR_PSOLVE_FAILED`                |  -13  | the iterative linear solver, or its preconditioner (`psolve` in C), returned a negative error flag |
+| `DASKR_PSOLVE_FAILED`                |  -13  | the iterative linear solver, or its preconditioner (`solve`), returned a negative error flag |
 | `DASKR_KRYLOV_FAILED`                |  -14  | the Krylov iteration did not converge |
 | `DASKR_OUT_OF_MEMORY`                |  -20  | an allocation failed (see below) |
 | `DASKR_ILLEGAL_INPUT`                |  -33  | an argument or option is wrong; `detail` says which |

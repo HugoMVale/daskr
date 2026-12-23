@@ -1836,7 +1836,7 @@ contains
       call text_is(daskr_status(DASKR_TOUT_REACHED, 0), 'tout was reached', &
                    'message: tout')
       call text_is(daskr_status(DASKR_ROOT_FOUND, 0), 'a root was found', 'message: root')
-      call text_is(daskr_status(DASKR_PSOLVE_FAILED, 0), 'psolve returned ierr < 0', &
+      call text_is(daskr_status(DASKR_PSOLVE_FAILED, 0), 'the linear solver or the preconditioner returned ierr < 0', &
                    'message: psolve')
       call text_is(daskr_status(DASKR_ILLEGAL_INPUT, illegal_hmax), &
                    'illegal input: hmax < 0', 'message: hmax')
