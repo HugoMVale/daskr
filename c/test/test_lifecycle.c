@@ -25,18 +25,23 @@ static long heap_in_use(void)
 #endif
 }
 
+#define INITIALIZE(s, ls, config) \
+    daskr_initialize(s, robertson_res, 3, config, NULL, 0, ls, NULL)
+
 static void solve_robertson(daskr_solver *s, const daskr_config *config, int use_jac,
                             int nroots)
 {
-    daskr_callbacks cb = {robertson_res, use_jac ? robertson_jac : NULL, NULL, NULL,
-                          nroots > 0 ? robertson_roots : NULL};
+    daskr_linear_solver *ls = use_jac ? daskr_dense_solver(robertson_jac) : NULL;
     double y[3] = {1.0, 0.0, 0.0}, ydot[3] = {-0.04, 0.04, 0.0};
     double t = -1.0, tol[3], atol[3];
     int roots[2] = {-9, -9}, nres = 0, code, nfound = 0;
     daskr_statistics st;
     double tout;
 
-    CHECK(daskr_initialize(s, 3, nroots, &cb, &nres, config) == DASKR_SUCCESS);
+    code = daskr_initialize(s, robertson_res, 3, config,
+                            nroots > 0 ? robertson_roots : NULL, nroots, ls, &nres);
+    CHECK(code == DASKR_SUCCESS);
+    daskr_linear_solver_destroy(ls); /* copied */
     CHECK(daskr_status_detail(s) == 0);
     CHECK(strcmp(daskr_message(s), "success") == 0);
     CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_SUCCESS);
@@ -95,10 +100,19 @@ int main(void)
     /* Defaults, then the required tolerances */
     daskr_config_defaults(&config);
     CHECK(config.ntol == 0 && config.rtol == NULL && config.atol == NULL);
-    CHECK(config.linear_solver == DASKR_DENSE && config.max_order == 5);
-    CHECK(config.max_steps == 500 && config.krylov_max_restarts == 5);
-    CHECK(config.krylov_tolerance == 0.05 && config.initial_line_search == 1);
-    CHECK(config.preconditioner == DASKR_PRECOND_USER && config.ilu_method == DASKR_ILU_ILUT);
+    CHECK(config.h0 == 0.0 && config.max_order == 5);
+    CHECK(config.max_steps == 500 && config.initial_line_search == 1);
+    {
+        daskr_krylov_options krylov;
+        daskr_ilu_options ilu;
+
+        daskr_krylov_options_defaults(&krylov);
+        CHECK(krylov.max_restarts == 5 && krylov.tolerance == 0.05);
+        daskr_ilu_options_defaults(&ilu);
+        CHECK(ilu.method == DASKR_ILU_ILUT && ilu.lenpfac == 0);
+        daskr_krylov_options_defaults(NULL);
+        daskr_ilu_options_defaults(NULL);
+    }
 
     /* Scalar tolerances, without and with the Jacobian, and with roots */
     config.ntol = 1;
@@ -112,7 +126,6 @@ int main(void)
     {
         daskr_solver *s2 = daskr_create();
         daskr_config config2;
-        daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
         double rt[3], at[3], y2[3] = {1.0, 0.0, 0.0}, yd2[3] = {-0.04, 0.04, 0.0};
 
         CHECK(s2 != NULL && s2 != s);
@@ -120,7 +133,7 @@ int main(void)
         config2.ntol = 3;
         config2.rtol = rtol3;
         config2.atol = atol3;
-        CHECK(daskr_initialize(s2, 3, 0, &cb, NULL, &config2) == DASKR_SUCCESS);
+        CHECK(INITIALIZE(s2, NULL, &config2) == DASKR_SUCCESS);
         CHECK(daskr_start(s2, 0.0, y2, yd2) == DASKR_SUCCESS);
         CHECK(daskr_solve(s2, 0.4, NULL, &t, y2, yd2, NULL) == DASKR_TOUT_REACHED);
         /* The configuration was copied */
@@ -156,6 +169,36 @@ int main(void)
         daskr_destroy(s2);
     }
 
+    /* One linear solver for two handles, released before they are used */
+    {
+        daskr_linear_solver *ls = daskr_dense_solver(robertson_jac);
+        daskr_solver *two[2];
+        double yt[2][3], ydt[2][3];
+        int k;
+
+        CHECK(ls != NULL);
+        for (k = 0; k < 2; k++) {
+            two[k] = daskr_create();
+            CHECK(two[k] != NULL && INITIALIZE(two[k], ls, &config) == DASKR_SUCCESS);
+        }
+        daskr_linear_solver_destroy(ls);
+        for (k = 0; k < 2; k++) {
+            yt[k][0] = 1.0;
+            yt[k][1] = yt[k][2] = 0.0;
+            ydt[k][0] = -0.04;
+            ydt[k][1] = 0.04;
+            ydt[k][2] = 0.0;
+            CHECK(daskr_start(two[k], 0.0, yt[k], ydt[k]) == DASKR_SUCCESS);
+        }
+        for (k = 0; k < 2; k++) {
+            code = daskr_solve(two[k], 4.0, NULL, &t, yt[k], ydt[k], NULL);
+            CHECK(code == DASKR_TOUT_REACHED);
+        }
+        CHECK(memcmp(yt[0], yt[1], sizeof yt[0]) == 0);
+        daskr_destroy(two[0]);
+        daskr_destroy(two[1]);
+    }
+
     /* A handle is released after use, and NULL is ignored */
     daskr_destroy(s);
     daskr_destroy(NULL);
@@ -165,11 +208,8 @@ int main(void)
         s = daskr_create();
         CHECK(s != NULL);
         config.ntol = 1;
-        {
-            daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
-            CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
-            CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
-        }
+        CHECK(INITIALIZE(s, NULL, &config) == DASKR_SUCCESS);
+        CHECK(INITIALIZE(s, NULL, &config) == DASKR_SUCCESS);
         daskr_destroy(s);
     }
 
@@ -178,14 +218,20 @@ int main(void)
     {
         long before, after;
         int cycle;
-        daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
+        daskr_preconditioner *p;
+        daskr_linear_solver *ls;
 
         config.ntol = 1;
         for (cycle = 0; cycle < 220; cycle++) {
             if (cycle == 20) before = heap_in_use(); /* after the first allocations */
             s = daskr_create();
             CHECK(s != NULL);
-            CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
+            p = daskr_banded_preconditioner(1, 1);
+            ls = daskr_krylov_solver(p, NULL);
+            CHECK(p != NULL && ls != NULL);
+            CHECK(INITIALIZE(s, ls, &config) == DASKR_SUCCESS);
+            daskr_preconditioner_destroy(p);
+            daskr_linear_solver_destroy(ls);
             CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_SUCCESS);
             daskr_destroy(s);
         }

@@ -64,7 +64,7 @@ int main(void)
 
     daskr_solver *solver = daskr_create();
     daskr_config config;
-    daskr_callbacks cb = {res, jac, NULL, NULL, roots};
+    daskr_linear_solver *linear_solver = daskr_dense_solver(jac);
     daskr_statistics stats;
     double y[NEQ] = {1.0, 0.0, 0.0};
     double ydot[NEQ] = {0.0, 0.0, 0.0}; /* wrong on purpose: they are computed below */
@@ -72,7 +72,7 @@ int main(void)
     int jroot[NROOTS];
     int code, k, nroots_found = 0, ok = 0;
 
-    if (solver == NULL) {
+    if (solver == NULL || linear_solver == NULL) {
         fprintf(stderr, "out of memory\n");
         return 1;
     }
@@ -82,11 +82,11 @@ int main(void)
     config.ntol = NEQ; /* vector tolerances */
     config.rtol = rtol;
     config.atol = atol;
-    config.linear_solver = DASKR_DENSE;
     config.initial_conditions = DASKR_IC_ALGEBRAIC;
     config.algebraic = algebraic; /* 1 for algebraic components, 0 for differential ones */
 
-    code = daskr_initialize(solver, NEQ, NROOTS, &cb, NULL, &config);
+    code = daskr_initialize(solver, res, NEQ, &config, roots, NROOTS, linear_solver, NULL);
+    daskr_linear_solver_destroy(linear_solver); /* the solver has its own copy */
     if (code < 0) goto fail;
     code = daskr_start(solver, 0.0, y, ydot);
     if (code < 0) goto fail;

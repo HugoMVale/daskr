@@ -8,12 +8,42 @@ module capi_support
 !! (`nres`) and can fail on request, to test the return values of the callbacks.
 
    use iso_c_binding, only: c_double, c_f_pointer, c_funptr, c_int, c_loc, &
-      c_null_ptr, c_ptr, c_char, c_associated
+      c_null_funptr, c_null_ptr, c_ptr, c_char, c_associated
    use iso_fortran_env, only: real64
    use daskr, only: base_preconditioner, newton_system
+   use api_options, only: BANDED, DENSE, KRYLOV
+   use daskr_capi, only: config_c, ilu_options_c, krylov_options_c
    use test_utils, only: neq_of, core_res, core_jac, core_roots
    implicit none
    integer, parameter :: dp = real64
+
+   integer, parameter :: PRECOND_USER = 0
+      !! `preconditioner` in [[choices_t]]: `psetup` and `psolve`, or none.
+   integer, parameter :: PRECOND_BANDED = 1
+   integer, parameter :: PRECOND_ILU = 2
+
+   type :: choices_t
+   !! The options of the three structures of the C API, and the choice of the objects that
+   !! [[c_initialize]] creates.
+      type(config_c) :: config
+      type(krylov_options_c) :: krylov
+      type(ilu_options_c) :: ilu
+         !! `ml` and `mu` are also those of the banded preconditioner.
+      integer :: linear_solver = DENSE
+      integer :: ml = 0
+      integer :: mu = 0
+         !! Half-bandwidths of the banded solver.
+      integer :: preconditioner = PRECOND_USER
+   end type choices_t
+
+   type :: functions_t
+   !! The C functions of a problem.
+      type(c_funptr) :: res = c_null_funptr
+      type(c_funptr) :: jac = c_null_funptr
+      type(c_funptr) :: psetup = c_null_funptr
+      type(c_funptr) :: psolve = c_null_funptr
+      type(c_funptr) :: roots = c_null_funptr
+   end type functions_t
 
    type :: rec_t
    !! What a callback received: the number of calls, the sums of its scalar arguments
@@ -75,18 +105,74 @@ module capi_support
          import :: c_ptr
          type(c_ptr), value :: s
       end subroutine c_destroy
-      impure subroutine c_config_defaults(config) bind(C, name='daskr_config_defaults')
+      impure subroutine api_config_defaults(config) bind(C, name='daskr_config_defaults')
          import :: c_ptr
          type(c_ptr), value :: config
-      end subroutine c_config_defaults
-      impure function c_initialize(s, neq, nroots, cb, data, config) &
-         bind(C, name='daskr_initialize')
+      end subroutine api_config_defaults
+      impure subroutine api_krylov_options_defaults(options) &
+         bind(C, name='daskr_krylov_options_defaults')
+         import :: c_ptr
+         type(c_ptr), value :: options
+      end subroutine api_krylov_options_defaults
+      impure subroutine api_ilu_options_defaults(options) &
+         bind(C, name='daskr_ilu_options_defaults')
+         import :: c_ptr
+         type(c_ptr), value :: options
+      end subroutine api_ilu_options_defaults
+      impure function api_dense_solver(jac) bind(C, name='daskr_dense_solver')
+         import :: c_funptr, c_ptr
+         type(c_funptr), value :: jac
+         type(c_ptr) :: api_dense_solver
+      end function api_dense_solver
+      impure function api_banded_solver(ml, mu, jac) bind(C, name='daskr_banded_solver')
+         import :: c_funptr, c_int, c_ptr
+         integer(c_int), value :: ml, mu
+         type(c_funptr), value :: jac
+         type(c_ptr) :: api_banded_solver
+      end function api_banded_solver
+      impure function api_krylov_solver(preconditioner, options) &
+         bind(C, name='daskr_krylov_solver')
+         import :: c_ptr
+         type(c_ptr), value :: preconditioner, options
+         type(c_ptr) :: api_krylov_solver
+      end function api_krylov_solver
+      impure subroutine api_linear_solver_destroy(linear_solver) &
+         bind(C, name='daskr_linear_solver_destroy')
+         import :: c_ptr
+         type(c_ptr), value :: linear_solver
+      end subroutine api_linear_solver_destroy
+      impure function api_user_preconditioner(psetup, psolve) &
+         bind(C, name='daskr_user_preconditioner')
+         import :: c_funptr, c_ptr
+         type(c_funptr), value :: psetup, psolve
+         type(c_ptr) :: api_user_preconditioner
+      end function api_user_preconditioner
+      impure function api_banded_preconditioner(ml, mu) &
+         bind(C, name='daskr_banded_preconditioner')
          import :: c_int, c_ptr
+         integer(c_int), value :: ml, mu
+         type(c_ptr) :: api_banded_preconditioner
+      end function api_banded_preconditioner
+      impure function api_ilu_preconditioner(options) &
+         bind(C, name='daskr_ilu_preconditioner')
+         import :: c_ptr
+         type(c_ptr), value :: options
+         type(c_ptr) :: api_ilu_preconditioner
+      end function api_ilu_preconditioner
+      impure subroutine api_preconditioner_destroy(preconditioner) &
+         bind(C, name='daskr_preconditioner_destroy')
+         import :: c_ptr
+         type(c_ptr), value :: preconditioner
+      end subroutine api_preconditioner_destroy
+      impure function api_initialize(s, res, neq, config, roots, nroots, linear_solver, &
+                                     data) bind(C, name='daskr_initialize')
+         import :: c_funptr, c_int, c_ptr
          type(c_ptr), value :: s
          integer(c_int), value :: neq, nroots
-         type(c_ptr), value :: cb, data, config
-         integer(c_int) :: c_initialize
-      end function c_initialize
+         type(c_funptr), value :: res, roots
+         type(c_ptr), value :: linear_solver, data, config
+         integer(c_int) :: api_initialize
+      end function api_initialize
       impure function c_start(s, t0, y0, ydot0) bind(C, name='daskr_start')
          import :: c_double, c_int, c_ptr
          type(c_ptr), value :: s
@@ -157,6 +243,51 @@ module capi_support
    end interface
 
 contains
+
+   impure subroutine c_config_defaults(config)
+   !! The default values of all the options.
+      type(choices_t), target, intent(out) :: config
+      call api_config_defaults(c_loc(config%config))
+      call api_krylov_options_defaults(c_loc(config%krylov))
+      call api_ilu_options_defaults(c_loc(config%ilu))
+   end subroutine c_config_defaults
+
+   impure function c_initialize(s, neq, nroots, cb, data, config) result(code)
+   !! Creates the linear solver that `config` chooses, with the functions of `cb`,
+   !! initializes the handle `s`, and releases the linear solver.
+      type(c_ptr), intent(in) :: s, data
+      integer, intent(in) :: neq, nroots
+      type(functions_t), intent(in) :: cb
+      type(choices_t), target, intent(in) :: config
+      integer(c_int) :: code
+
+      type(c_ptr) :: preconditioner, linear_solver
+
+      preconditioner = c_null_ptr
+      select case (config%linear_solver)
+      case (DENSE)
+         linear_solver = c_null_ptr
+         if (c_associated(cb%jac)) linear_solver = api_dense_solver(cb%jac)
+      case (BANDED)
+         linear_solver = api_banded_solver(config%ml, config%mu, cb%jac)
+      case default
+         select case (config%preconditioner)
+         case (PRECOND_BANDED)
+            preconditioner = api_banded_preconditioner(config%ilu%ml, config%ilu%mu)
+         case (PRECOND_ILU)
+            preconditioner = api_ilu_preconditioner(c_loc(config%ilu))
+         case default
+            if (c_associated(cb%psetup) .or. c_associated(cb%psolve)) then
+               preconditioner = api_user_preconditioner(cb%psetup, cb%psolve)
+            end if
+         end select
+         linear_solver = api_krylov_solver(preconditioner, c_loc(config%krylov))
+         call api_preconditioner_destroy(preconditioner)
+      end select
+      code = api_initialize(s, cb%res, neq, c_loc(config%config), cb%roots, nroots, &
+                            linear_solver, data)
+      call api_linear_solver_destroy(linear_solver)
+   end function c_initialize
 
    impure function cstr(p) result(str)
    !! The text of a null-terminated C string.
@@ -426,12 +557,12 @@ contains
    impure subroutine reenter_calls(p)
    !! Calls every function of the C API on the handle that is running; all must be
    !! refused.
-      use daskr_capi, only: config_c, callbacks_c, statistics_c
+      use daskr_capi, only: statistics_c
       type(prob_t), intent(inout) :: p
       real(dp), target :: t, y(10), ydot(10), tol(10), tstop
       type(statistics_c), target :: st
-      type(config_c), target :: cfg
-      type(callbacks_c), target :: cb
+      type(choices_t), target :: cfg
+      type(functions_t), target :: cb
       integer :: k
 
       p%re_done = .true.
@@ -445,7 +576,7 @@ contains
       call next(c_step(p%handle, 1.0_dp, c_loc(tstop), c_loc(t), c_loc(y), c_loc(ydot), &
                        c_null_ptr))
       call next(c_start(p%handle, 0.0_dp, c_loc(y), c_loc(ydot)))
-      call next(c_initialize(p%handle, 3, 0, c_loc(cb), c_null_ptr, c_loc(cfg)))
+      call next(c_initialize(p%handle, 3, 0, cb, c_null_ptr, cfg))
       call next(c_correct_initial(p%handle, 1.0_dp, c_null_ptr, c_null_ptr, c_null_ptr))
       call next(c_set_max_step(p%handle, 1.0_dp))
       call next(c_set_max_order(p%handle, 3))
@@ -488,8 +619,7 @@ program test_capi
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
       DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
       DASKR_KRYLOV_FAILED, DASKR_ILLEGAL_INPUT
-   use daskr_capi, only: config_c, statistics_c, callbacks_c, ABI_VERSION, &
-      DASKR_PRECOND_USER, DASKR_PRECOND_BANDED, DASKR_PRECOND_ILU
+   use daskr_capi, only: statistics_c, ABI_VERSION
    use capi_support
    use test_utils, only: check, finish, same_bits, same_array
    implicit none
@@ -551,8 +681,8 @@ program test_capi
       type(c_ptr) :: h = c_null_ptr
       real(dp) :: rtol(10) = 0, atol(10) = 0
       integer(c_int) :: icons(10) = 0, ialg(10) = 0
-      type(config_c) :: cc
-      type(callbacks_c) :: cbc
+      type(choices_t) :: cc
+      type(functions_t) :: cbc
       real(dp) :: yc(10) = -7, ydc(10) = -7, yf(10) = -7, ydf(10) = -7
       real(dp) :: tc = -7, tf = -7
       integer(c_int) :: rc(3) = -9
@@ -589,54 +719,50 @@ contains
    ! ---------------------------------------------------------------------------------
 
    impure subroutine test_defaults()
-      type(config_c), target :: c
+      type(choices_t), target :: c
       type(options_t) :: f
       type(ilu_options) :: o
 
-      c = config_c(ntol=99, ml=99, hmax=99.0_dp, ilu_lfil=99)
-      call c_config_defaults(c_loc(c))
-      call check(c%ntol == 0, 'defaults: ntol')
-      call check(.not. c_associated(c%rtol) .and. .not. c_associated(c%atol), &
+      call c_config_defaults(c)
+      call check(c%config%ntol == 0, 'defaults: ntol')
+      call check(.not. c_associated(c%config%rtol) .and. .not. c_associated(c%config%atol), &
                  'defaults: rtol, atol are NULL')
-      call check(c%linear_solver == f%linear_solver, 'defaults: linear_solver')
-      call check(c%ml == f%ml .and. c%mu == f%mu, 'defaults: ml, mu')
-      call check(same_bits(c%hmax, f%hmax) .and. same_bits(c%h0, f%h0), &
+      call check(same_bits(c%config%hmax, f%hmax) .and. same_bits(c%config%h0, f%h0), &
                  'defaults: hmax, h0')
-      call check(c%max_order == f%max_order, 'defaults: max_order')
-      call check(c%max_steps == f%max_steps, 'defaults: max_steps')
-      call check((c%nonnegative /= 0) .eqv. f%nonnegative, 'defaults: nonnegative')
-      call check(.not. c_associated(c%constraints), 'defaults: constraints')
-      call check(c%initial_conditions == f%initial_conditions, 'defaults: ic')
-      call check(.not. c_associated(c%algebraic), 'defaults: algebraic')
-      call check((c%exclude_algebraic /= 0) .eqv. f%exclude_algebraic, 'defaults: excl')
-      call check(c%initial_max_iterations == f%initial_max_iterations, 'defaults: mxnit')
-      call check(c%initial_max_jacobians == f%initial_max_jacobians, 'defaults: mxnj')
-      call check(c%initial_max_h == f%initial_max_h, 'defaults: mxnh')
-      call check((c%initial_line_search /= 0) .eqv. f%initial_line_search, &
+      call check(c%config%max_order == f%max_order, 'defaults: max_order')
+      call check(c%config%max_steps == f%max_steps, 'defaults: max_steps')
+      call check((c%config%nonnegative /= 0) .eqv. f%nonnegative, 'defaults: nonnegative')
+      call check(.not. c_associated(c%config%constraints), 'defaults: constraints')
+      call check(c%config%initial_conditions == f%initial_conditions, 'defaults: ic')
+      call check(.not. c_associated(c%config%algebraic), 'defaults: algebraic')
+      call check((c%config%exclude_algebraic /= 0) .eqv. f%exclude_algebraic, 'defaults: excl')
+      call check(c%config%initial_max_iterations == f%initial_max_iterations, 'defaults: mxnit')
+      call check(c%config%initial_max_jacobians == f%initial_max_jacobians, 'defaults: mxnj')
+      call check(c%config%initial_max_h == f%initial_max_h, 'defaults: mxnh')
+      call check((c%config%initial_line_search /= 0) .eqv. f%initial_line_search, &
                  'defaults: line search')
-      call check(same_bits(c%initial_newton_factor, f%initial_newton_factor), &
+      call check(same_bits(c%config%initial_newton_factor, f%initial_newton_factor), &
                  'defaults: epin')
-      call check(same_bits(c%initial_step_tolerance, f%initial_step_tolerance), &
+      call check(same_bits(c%config%initial_step_tolerance, f%initial_step_tolerance), &
                  'defaults: stptol')
-      call check(c%krylov_max_dimension == f%max_dimension, 'defaults: maxl')
-      call check(c%krylov_orthogonalization == f%orthogonalization, &
+      call check(c%krylov%max_dimension == f%max_dimension, 'defaults: maxl')
+      call check(c%krylov%orthogonalization == f%orthogonalization, &
                  'defaults: kmp')
-      call check(c%krylov_max_restarts == f%max_restarts, 'defaults: nrmax')
-      call check(same_bits(c%krylov_tolerance, f%tolerance), 'defaults: epli')
-      call check(c%preconditioner == DASKR_PRECOND_USER, 'defaults: preconditioner')
-      call check(c%precond_ml == o%ml .and. c%precond_mu == o%mu, 'defaults: precond_m*')
-      call check(c%ilu_method == o%method, 'defaults: ilu_method')
-      call check(c%ilu_lenpfac == o%lenpfac .and. c%ilu_lenplufac == o%lenplufac, &
+      call check(c%krylov%max_restarts == f%max_restarts, 'defaults: nrmax')
+      call check(same_bits(c%krylov%tolerance, f%tolerance), 'defaults: epli')
+      call check(c%ilu%ml == o%ml .and. c%ilu%mu == o%mu, 'defaults: precond_m*')
+      call check(c%ilu%method == o%method, 'defaults: ilu_method')
+      call check(c%ilu%lenpfac == o%lenpfac .and. c%ilu%lenplufac == o%lenplufac, &
                  'defaults: ilu_len*')
-      call check(c%ilu_lfil == o%lfil, 'defaults: ilu_lfil')
-      call check((c%ilu_reorder /= 0) .eqv. o%reorder, 'defaults: ilu_reorder')
-      call check((c%ilu_row_norm /= 0) .eqv. o%row_norm, 'defaults: ilu_row_norm')
-      call check(c%ilu_norm_type == o%norm_type, 'defaults: ilu_norm_type')
-      call check((c%ilu_scale_columns /= 0) .eqv. o%scale_columns, 'defaults: ilu_scale')
-      call check(same_bits(c%ilu_tolilut, o%tolilut) &
-                 .and. same_bits(c%ilu_permtol, o%permtol), &
+      call check(c%ilu%lfil == o%lfil, 'defaults: ilu_lfil')
+      call check((c%ilu%reorder /= 0) .eqv. o%reorder, 'defaults: ilu_reorder')
+      call check((c%ilu%row_norm /= 0) .eqv. o%row_norm, 'defaults: ilu_row_norm')
+      call check(c%ilu%norm_type == o%norm_type, 'defaults: ilu_norm_type')
+      call check((c%ilu%scale_columns /= 0) .eqv. o%scale_columns, 'defaults: ilu_scale')
+      call check(same_bits(c%ilu%tolilut, o%tolilut) &
+                 .and. same_bits(c%ilu%permtol, o%permtol), &
                  'defaults: ilu tolerances')
-      call c_config_defaults(c_null_ptr)
+      call api_config_defaults(c_null_ptr)
    end subroutine test_defaults
 
    ! ---------------------------------------------------------------------------------
@@ -835,38 +961,38 @@ contains
          fcb%data = c_loc(p%pf)
 
          ! C side
-         call c_config_defaults(c_loc(p%cc))
-         p%cc%ntol = ntol
-         p%cc%rtol = c_loc(p%rtol)
-         p%cc%atol = c_loc(p%atol)
+         call c_config_defaults(p%cc)
+         p%cc%config%ntol = ntol
+         p%cc%config%rtol = c_loc(p%rtol)
+         p%cc%config%atol = c_loc(p%atol)
          p%cc%linear_solver = c%linear
          p%cc%ml = c%ml
          p%cc%mu = c%mu
-         p%cc%hmax = c%hmax
-         p%cc%h0 = c%h0
-         p%cc%max_order = c%max_order
-         p%cc%max_steps = c%max_steps
-         p%cc%nonnegative = merge(bval(c, 7), 0, c%nonneg)
+         p%cc%config%hmax = c%hmax
+         p%cc%config%h0 = c%h0
+         p%cc%config%max_order = c%max_order
+         p%cc%config%max_steps = c%max_steps
+         p%cc%config%nonnegative = merge(bval(c, 7), 0, c%nonneg)
          if (allocated(c%constraints)) then
             p%icons(1:n) = c%constraints
-            p%cc%constraints = c_loc(p%icons)
+            p%cc%config%constraints = c_loc(p%icons)
          end if
-         p%cc%initial_conditions = c%ic
+         p%cc%config%initial_conditions = c%ic
          if (allocated(c%algebraic)) then
             p%ialg(1:n) = merge(bval(c, 5), 0, c%algebraic)
-            p%cc%algebraic = c_loc(p%ialg)
+            p%cc%config%algebraic = c_loc(p%ialg)
          end if
-         p%cc%exclude_algebraic = merge(bval(c, 3), 0, c%excl)
-         p%cc%initial_max_iterations = c%mxnit
-         p%cc%initial_max_jacobians = c%mxnj
-         p%cc%initial_max_h = c%mxnh
-         p%cc%initial_line_search = merge(bval(c, 9), 0, c%line_search)
-         p%cc%initial_newton_factor = c%epin
-         p%cc%initial_step_tolerance = c%stptol
-         p%cc%krylov_max_dimension = c%maxl
-         p%cc%krylov_orthogonalization = c%kmp
-         p%cc%krylov_max_restarts = c%nrmax
-         p%cc%krylov_tolerance = c%epli
+         p%cc%config%exclude_algebraic = merge(bval(c, 3), 0, c%excl)
+         p%cc%config%initial_max_iterations = c%mxnit
+         p%cc%config%initial_max_jacobians = c%mxnj
+         p%cc%config%initial_max_h = c%mxnh
+         p%cc%config%initial_line_search = merge(bval(c, 9), 0, c%line_search)
+         p%cc%config%initial_newton_factor = c%epin
+         p%cc%config%initial_step_tolerance = c%stptol
+         p%cc%krylov%max_dimension = c%maxl
+         p%cc%krylov%orthogonalization = c%kmp
+         p%cc%krylov%max_restarts = c%nrmax
+         p%cc%krylov%tolerance = c%epli
          p%cbc%res = c_funloc(c_res)
          if (c%use_jac) p%cbc%jac = c_funloc(c_jac)
          if (c%precond == 1) then
@@ -883,31 +1009,31 @@ contains
          io%method = c%ilu_method
          io%lfil = 3
          io%tolilut = 1.0e-3_dp
-         p%cc%precond_ml = c%pml
-         p%cc%precond_mu = c%pmu
-         p%cc%ilu_method = c%ilu_method
-         p%cc%ilu_lenpfac = 4
-         p%cc%ilu_lenplufac = 4
-         p%cc%ilu_lfil = 3
-         p%cc%ilu_tolilut = 1.0e-3_dp
+         p%cc%ilu%ml = c%pml
+         p%cc%ilu%mu = c%pmu
+         p%cc%ilu%method = c%ilu_method
+         p%cc%ilu%lenpfac = 4
+         p%cc%ilu%lenplufac = 4
+         p%cc%ilu%lfil = 3
+         p%cc%ilu%tolilut = 1.0e-3_dp
          if (c%ilu_method == ILU_METHOD_ILUTP) then
             io%permtol = 0.05_dp
-            p%cc%ilu_permtol = 0.05_dp
+            p%cc%ilu%permtol = 0.05_dp
          end if
          if (c%ilu_flags) then
             io%reorder = .true.
             io%row_norm = .true.
             io%norm_type = 2
             io%scale_columns = .true.
-            p%cc%ilu_reorder = bval(c, 6)
-            p%cc%ilu_row_norm = bval(c, 2)
-            p%cc%ilu_norm_type = 2
-            p%cc%ilu_scale_columns = bval(c, 4)
+            p%cc%ilu%reorder = bval(c, 6)
+            p%cc%ilu%row_norm = bval(c, 2)
+            p%cc%ilu%norm_type = 2
+            p%cc%ilu%scale_columns = bval(c, 4)
          end if
          if (c%precond == 2) then
-            p%cc%preconditioner = DASKR_PRECOND_BANDED
+            p%cc%preconditioner = PRECOND_BANDED
          else if (c%precond == 3) then
-            p%cc%preconditioner = DASKR_PRECOND_ILU
+            p%cc%preconditioner = PRECOND_ILU
          end if
          select case (c%precond)
          case (1)
@@ -923,7 +1049,7 @@ contains
          p%h = c_create()
          call check(c_associated(p%h), tag//': create')
          p%pc%handle = p%h
-         cst = c_initialize(p%h, n, c%nrt, c_loc(p%cbc), c_loc(p%pc), c_loc(p%cc))
+         cst = c_initialize(p%h, n, c%nrt, p%cbc, c_loc(p%pc), p%cc)
          call same_status(p, tag, cst, fst)
          if (fst%code /= 0) return
 
@@ -1467,17 +1593,17 @@ contains
    impure subroutine init_c(h, cc, cbc, pc, rtol, atol, neq, nroots, code)
    !! A C-API handle for the heat problem, with the configuration `cc`.
       type(c_ptr), intent(in) :: h
-      type(config_c), target, intent(inout) :: cc
-      type(callbacks_c), target, intent(in) :: cbc
+      type(choices_t), target, intent(inout) :: cc
+      type(functions_t), target, intent(in) :: cbc
       type(prob_t), target, intent(inout) :: pc
       real(dp), target, intent(in) :: rtol(:), atol(:)
       integer, intent(in) :: neq, nroots
       integer, intent(out) :: code
 
-      cc%ntol = 1
-      cc%rtol = c_loc(rtol)
-      cc%atol = c_loc(atol)
-      code = c_initialize(h, neq, nroots, c_loc(cbc), c_loc(pc), c_loc(cc))
+      cc%config%ntol = 1
+      cc%config%rtol = c_loc(rtol)
+      cc%config%atol = c_loc(atol)
+      code = c_initialize(h, neq, nroots, cbc, c_loc(pc), cc)
    end subroutine init_c
 
    impure subroutine expect(h, code, want_code, want_detail, text, msg)
@@ -1496,8 +1622,8 @@ contains
 
    impure subroutine test_options_errors()
       type(c_ptr) :: h
-      type(config_c), target :: cc
-      type(callbacks_c), target :: cb
+      type(choices_t), target :: cc
+      type(functions_t), target :: cb
       type(prob_t), target :: pc
       real(dp), target :: rtol(3), atol(3)
       integer(c_int), target :: algebraic(3)
@@ -1508,65 +1634,64 @@ contains
       pc%id = 3
       h = c_create()
       cb%res = c_funloc(c_res)
-      call c_config_defaults(c_loc(cc))
+      call c_config_defaults(cc)
 
       ! Null pointers
-      cc%ntol = 1
-      cc%rtol = c_loc(rtol)
-      cc%atol = c_loc(atol)
-      code = c_initialize(h, 10, 0, c_null_ptr, c_loc(pc), c_loc(cc))
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 51, 'cb', 'initialize: cb is NULL')
-      code = c_initialize(h, 10, 0, c_loc(cb), c_loc(pc), c_null_ptr)
+      cc%config%ntol = 1
+      cc%config%rtol = c_loc(rtol)
+      cc%config%atol = c_loc(atol)
+      code = api_initialize(h, cb%res, 10, c_null_ptr, c_null_funptr, 0, &
+                            c_null_ptr, c_loc(pc))
       call expect(h, code, DASKR_ILLEGAL_INPUT, 51, &
          'config', 'initialize: config is NULL')
-      cc%rtol = c_null_ptr
-      code = c_initialize(h, 10, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      cc%config%rtol = c_null_ptr
+      code = c_initialize(h, 10, 0, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 51, 'rtol', 'initialize: rtol is NULL')
-      cc%rtol = c_loc(rtol)
-      cc%atol = c_null_ptr
-      code = c_initialize(h, 10, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      cc%config%rtol = c_loc(rtol)
+      cc%config%atol = c_null_ptr
+      code = c_initialize(h, 10, 0, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 51, 'atol', 'initialize: atol is NULL')
-      cc%atol = c_loc(atol)
+      cc%config%atol = c_loc(atol)
       cb%res = c_null_funptr
-      code = c_initialize(h, 10, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      code = c_initialize(h, 10, 0, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 42, '', 'initialize: res is NULL')
       cb%res = c_funloc(c_res)
 
       ! The reasons of the Fortran API
-      code = c_initialize(h, 0, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      code = c_initialize(h, 0, 0, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 2, 'neq', 'initialize: neq = 0')
-      cc%rtol = c_null_ptr
-      code = c_initialize(h, -3, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      cc%config%rtol = c_null_ptr
+      code = c_initialize(h, -3, 0, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 2, &
          'neq', 'initialize: neq < 0, rtol NULL')
-      cc%rtol = c_loc(rtol)
-      code = c_initialize(h, 10, -1, c_loc(cb), c_loc(pc), c_loc(cc))
+      cc%config%rtol = c_loc(rtol)
+      code = c_initialize(h, 10, -1, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 30, '', 'initialize: nroots < 0')
-      code = c_initialize(h, 10, 2, c_loc(cb), c_loc(pc), c_loc(cc))
+      code = c_initialize(h, 10, 2, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 42, '', 'initialize: no roots callback')
-      cc%ntol = 2
-      code = c_initialize(h, 10, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      cc%config%ntol = 2
+      code = c_initialize(h, 10, 0, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 43, '', 'initialize: ntol = 2')
-      cc%ntol = 0
-      code = c_initialize(h, 10, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      cc%config%ntol = 0
+      code = c_initialize(h, 10, 0, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 43, '', 'initialize: ntol = 0')
-      cc%ntol = 1
-      cc%initial_conditions = DASKR_IC_ALGEBRAIC
-      code = c_initialize(h, 10, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      cc%config%ntol = 1
+      cc%config%initial_conditions = DASKR_IC_ALGEBRAIC
+      code = c_initialize(h, 10, 0, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 24, '', 'initialize: algebraic is NULL')
-      cc%algebraic = c_loc(algebraic)
+      cc%config%algebraic = c_loc(algebraic)
       algebraic = [0, 0, 1]
-      cc%ntol = 1
-      cc%initial_conditions = 5
-      code = c_initialize(h, 3, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      cc%config%ntol = 1
+      cc%config%initial_conditions = 5
+      code = c_initialize(h, 3, 0, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 44, '', 'initialize: illegal ic option')
-      cc%initial_conditions = DASKR_IC_ALGEBRAIC
+      cc%config%initial_conditions = DASKR_IC_ALGEBRAIC
       pc%id = 1
-      code = c_initialize(h, 3, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      code = c_initialize(h, 3, 0, cb, c_loc(pc), cc)
       call expect(h, code, 0, 0, 'success', 'initialize: algebraic')
       ! After a failure, the handle is not initialized
-      cc%ntol = 7
-      code = c_initialize(h, 3, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      cc%config%ntol = 7
+      code = c_initialize(h, 3, 0, cb, c_loc(pc), cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 43, '', 'initialize: ntol = 7')
       code = c_solve(h, 1.0_dp, c_null_ptr, c_loc(rtol), c_loc(rtol), c_loc(rtol), &
                      c_null_ptr)
@@ -1578,8 +1703,8 @@ contains
 
    impure subroutine test_preconditioner_options()
       type(c_ptr) :: h
-      type(config_c), target :: cc
-      type(callbacks_c), target :: cb
+      type(choices_t), target :: cc
+      type(functions_t), target :: cb
       type(prob_t), target :: pc
       real(dp), target :: rtol(1), atol(1)
       integer :: code
@@ -1589,100 +1714,86 @@ contains
       pc%id = 3
       h = c_create()
       cb%res = c_funloc(c_res)
-      call c_config_defaults(c_loc(cc))
+      call c_config_defaults(cc)
       cc%linear_solver = DASKR_KRYLOV
 
-      cc%preconditioner = 3
-      call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 44, '', 'preconditioner = 3')
-      cc%preconditioner = -1
-      call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 44, '', 'preconditioner = -1')
-      cc%preconditioner = DASKR_PRECOND_BANDED
-      cc%linear_solver = DASKR_BANDED
-      call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 44, '', 'built-in preconditioner, banded')
-      cc%linear_solver = DASKR_DENSE
-      call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 44, '', 'built-in preconditioner, dense')
-      cc%linear_solver = DASKR_KRYLOV
+      ! `psolve` is required
       cb%psetup = c_funloc(c_psetup)
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 42, &
-         '', 'built-in preconditioner and psetup')
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 42, '', 'user preconditioner, no psolve')
       cb%psetup = c_null_funptr
-      cb%psolve = c_funloc(c_psolve)
-      call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 42, &
-         '', 'built-in preconditioner and psolve')
-      cb%psolve = c_null_funptr
 
       ! Banded
-      cc%precond_ml = -1
+      cc%preconditioner = PRECOND_BANDED
+      cc%ilu%ml = -1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
-         'illegal precond_ml', 'banded: ml < 0')
-      cc%precond_ml = 1
-      cc%precond_mu = 10
+         'illegal ml of the preconditioner', 'banded: ml < 0')
+      cc%ilu%ml = 1
+      cc%ilu%mu = 10
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
-         'illegal precond_mu', 'banded: mu = neq')
-      cc%precond_mu = 1
+         'illegal mu of the preconditioner', 'banded: mu = neq')
+      cc%ilu%mu = 1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
       call expect(h, code, 0, 0, '', 'banded: legal')
 
       ! ILU
-      cc%preconditioner = DASKR_PRECOND_ILU
-      cc%precond_ml = 1
-      cc%precond_mu = 1
+      cc%preconditioner = PRECOND_ILU
+      cc%ilu%ml = 1
+      cc%ilu%mu = 1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal ilu_lenpfac', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal lenpfac of the preconditioner', &
                   'ilu: lenpfac = 0 (default)')
-      cc%ilu_lenpfac = 4
+      cc%ilu%lenpfac = 4
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal ilu_lenplufac', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal lenplufac of the preconditioner', &
                   'ilu: lenplufac = 0 (default)')
-      cc%ilu_lenplufac = 4
+      cc%ilu%lenplufac = 4
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
       call expect(h, code, 0, 0, '', 'ilu: legal')
-      cc%precond_ml = 0
+      cc%ilu%ml = 0
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal precond_ml', 'ilu: ml = 0')
-      cc%precond_ml = 1
-      cc%precond_mu = 0
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal ml of the preconditioner', &
+         'ilu: ml = 0')
+      cc%ilu%ml = 1
+      cc%ilu%mu = 0
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal precond_mu', 'ilu: mu = 0')
-      cc%precond_mu = 1
-      cc%ilu_method = 3
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal mu of the preconditioner', &
+         'ilu: mu = 0')
+      cc%ilu%mu = 1
+      cc%ilu%method = 3
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal ilu_method', 'ilu: method 3')
-      cc%ilu_method = 1
-      cc%ilu_lfil = -1
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal method of the preconditioner', &
+         'ilu: method 3')
+      cc%ilu%method = 1
+      cc%ilu%lfil = -1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal ilu_lfil', 'ilu: lfil < 0')
-      cc%ilu_lfil = 2
-      cc%ilu_norm_type = 3
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal lfil of the preconditioner', &
+         'ilu: lfil < 0')
+      cc%ilu%lfil = 2
+      cc%ilu%norm_type = 3
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal ilu_norm_type', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal norm_type of the preconditioner', &
                   'ilu: norm_type 3')
-      cc%ilu_norm_type = 0
-      cc%ilu_tolilut = -1.0_dp
+      cc%ilu%norm_type = 0
+      cc%ilu%tolilut = -1.0_dp
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
-         'illegal ilu_tolilut', 'ilu: tolilut < 0')
-      cc%ilu_tolilut = 0.001_dp
-      cc%ilu_method = 2
-      cc%ilu_permtol = -1.0_dp
+         'illegal tolilut of the preconditioner', 'ilu: tolilut < 0')
+      cc%ilu%tolilut = 0.001_dp
+      cc%ilu%method = 2
+      cc%ilu%permtol = -1.0_dp
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal ilu_permtol', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal permtol of the preconditioner', &
                   'ilu: permtol < 0')
       ! The option of the other methods is not checked
-      cc%ilu_method = 1
+      cc%ilu%method = 1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
       call expect(h, code, 0, 0, '', 'ilut ignores permtol')
 
       ! A failed re-initialization leaves the handle unusable, a good one restores it
-      cc%ilu_lfil = -1
+      cc%ilu%lfil = -1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
       code = c_set_max_step(h, 1.0_dp)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 40, '', 'set_max_step after failed ilu')
@@ -1691,8 +1802,8 @@ contains
 
    impure subroutine test_c_errors()
       type(c_ptr) :: h
-      type(config_c), target :: cc
-      type(callbacks_c), target :: cb
+      type(choices_t), target :: cc
+      type(functions_t), target :: cb
       type(prob_t), target :: pc
       type(statistics_c), target :: st
       real(dp), target :: rtol(1), atol(1), y(3), ydot(3), t, tol(3), rt(3), tst
@@ -1704,7 +1815,7 @@ contains
       call check(index(cstr(c_message(c_null_ptr)), 'NULL') > 0, 'null handle: message')
       code = c_start(c_null_ptr, 0.0_dp, c_loc(y), c_loc(ydot))
       call check(code == DASKR_ILLEGAL_INPUT, 'null handle: start')
-      code = c_initialize(c_null_ptr, 3, 0, c_loc(cb), c_null_ptr, c_loc(cc))
+      code = c_initialize(c_null_ptr, 3, 0, cb, c_null_ptr, cc)
       call check(code == DASKR_ILLEGAL_INPUT, 'null handle: initialize')
       code = c_correct_initial(c_null_ptr, 1.0_dp, c_null_ptr, c_null_ptr, c_null_ptr)
       call check(code == DASKR_ILLEGAL_INPUT, 'null handle: correct_initial')
@@ -1749,7 +1860,7 @@ contains
       atol = 1.0e-8_dp
       pc%id = 1
       cb%res = c_funloc(c_res)
-      call c_config_defaults(c_loc(cc))
+      call c_config_defaults(cc)
       call init_c(h, cc, cb, pc, rtol, atol, 3, 0, code)
       call expect(h, code, 0, 0, 'success', 'initialize')
       code = c_solve(h, 1.0_dp, c_null_ptr, c_loc(t), c_loc(y), c_loc(ydot), c_null_ptr)
@@ -1881,7 +1992,7 @@ contains
       call check(cstr(c_status_string(7)) == 'unknown', 'status_string(7)')
       call check(cstr(c_status_string(-4)) == 'unknown', 'status_string(-4)')
       call check(cstr(c_status_string(-100)) == 'unknown', 'status_string(-100)')
-      call check(c_abi_version() == ABI_VERSION .and. ABI_VERSION == 1, 'abi version')
+      call check(c_abi_version() == ABI_VERSION .and. ABI_VERSION == 2, 'abi version')
       call check(cstr(c_message(c_null_ptr)) == 'illegal input: the handle is NULL', &
                  'message(NULL)')
    end subroutine test_strings
@@ -1927,8 +2038,8 @@ contains
    impure subroutine test_ntol()
    !! `ntol` is 1 or `neq`; any other value is illegal (reason 43), whatever the arrays.
       type(c_ptr) :: h
-      type(config_c), target :: cc
-      type(callbacks_c), target :: cb
+      type(choices_t), target :: cc
+      type(functions_t), target :: cb
       type(prob_t), target :: pc
       real(dp), target :: rtol(30), atol(30)
       integer :: code, ntol
@@ -1938,12 +2049,12 @@ contains
       pc%id = 3
       h = c_create()
       cb%res = c_funloc(c_res)
-      call c_config_defaults(c_loc(cc))
-      cc%rtol = c_loc(rtol)
-      cc%atol = c_loc(atol)
+      call c_config_defaults(cc)
+      cc%config%rtol = c_loc(rtol)
+      cc%config%atol = c_loc(atol)
       do ntol = -1, 12
-         cc%ntol = ntol
-         code = c_initialize(h, 10, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+         cc%config%ntol = ntol
+         code = c_initialize(h, 10, 0, cb, c_loc(pc), cc)
          if (ntol == 1 .or. ntol == 10) then
             call expect(h, code, 0, 0, 'success', 'ntol legal')
          else
@@ -1953,8 +2064,8 @@ contains
       ! The same for the other sizes of the problem
       pc%id = 1
       do ntol = 0, 5
-         cc%ntol = ntol
-         code = c_initialize(h, 3, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+         cc%config%ntol = ntol
+         code = c_initialize(h, 3, 0, cb, c_loc(pc), cc)
          if (ntol == 1 .or. ntol == 3) then
             call expect(h, code, 0, 0, 'success', 'ntol legal, neq = 3')
          else
@@ -1976,8 +2087,8 @@ contains
    !! The reasons 50 to 53 and the whole text of their messages, which begins with
    !! `illegal input: `.
       type(c_ptr) :: h
-      type(config_c), target :: cc
-      type(callbacks_c), target :: cb
+      type(choices_t), target :: cc
+      type(functions_t), target :: cb
       type(prob_t), target :: pc
       type(statistics_c), target :: st
       real(dp), target :: rtol(1), atol(1), y(3), ydot(3), t, tol(3)
@@ -1989,41 +2100,39 @@ contains
       pc%id = 1
       h = c_create()
       cb%res = c_funloc(c_res)
-      call c_config_defaults(c_loc(cc))
-      cc%ntol = 1
-      cc%rtol = c_loc(rtol)
-      cc%atol = c_loc(atol)
+      call c_config_defaults(cc)
+      cc%config%ntol = 1
+      cc%config%rtol = c_loc(rtol)
+      cc%config%atol = c_loc(atol)
 
       ! initialize
-      code = c_initialize(h, 3, 0, c_null_ptr, c_null_ptr, c_loc(cc))
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 51, '', 'initialize: cb')
-      call expect_message(h, pre//'the argument cb is NULL', 'initialize: cb')
-      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_null_ptr)
+      code = api_initialize(h, cb%res, 3, c_null_ptr, c_null_funptr, 0, &
+                            c_null_ptr, c_null_ptr)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 51, '', 'initialize: config')
       call expect_message(h, pre//'the argument config is NULL', 'initialize: config')
-      cc%rtol = c_null_ptr
-      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_loc(cc))
+      cc%config%rtol = c_null_ptr
+      code = c_initialize(h, 3, 0, cb, c_null_ptr, cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 51, '', 'initialize: rtol')
       call expect_message(h, pre//'config->rtol is NULL', 'initialize: rtol')
-      cc%rtol = c_loc(rtol)
-      cc%atol = c_null_ptr
-      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_loc(cc))
+      cc%config%rtol = c_loc(rtol)
+      cc%config%atol = c_null_ptr
+      code = c_initialize(h, 3, 0, cb, c_null_ptr, cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 51, '', 'initialize: atol')
       call expect_message(h, pre//'config->atol is NULL', 'initialize: atol')
-      cc%atol = c_loc(atol)
+      cc%config%atol = c_loc(atol)
       cc%linear_solver = DASKR_KRYLOV
-      cc%preconditioner = DASKR_PRECOND_BANDED
-      cc%precond_ml = -1
-      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_loc(cc))
+      cc%preconditioner = PRECOND_BANDED
+      cc%ilu%ml = -1
+      code = c_initialize(h, 3, 0, cb, c_null_ptr, cc)
       call expect(h, code, DASKR_ILLEGAL_INPUT, 53, '', 'initialize: precond_ml')
-      call expect_message(h, pre//'illegal precond_ml', 'initialize: precond_ml')
-      cc%precond_ml = 1
-      cc%precond_mu = 7
-      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_loc(cc))
-      call expect_message(h, pre//'illegal precond_mu', 'initialize: precond_mu')
-      cc%preconditioner = DASKR_PRECOND_USER
+      call expect_message(h, pre//'illegal ml of the preconditioner', 'initialize: precond_ml')
+      cc%ilu%ml = 1
+      cc%ilu%mu = 7
+      code = c_initialize(h, 3, 0, cb, c_null_ptr, cc)
+      call expect_message(h, pre//'illegal mu of the preconditioner', 'initialize: precond_mu')
+      cc%preconditioner = PRECOND_USER
       cc%linear_solver = DASKR_DENSE
-      code = c_initialize(h, 3, 0, c_loc(cb), c_null_ptr, c_loc(cc))
+      code = c_initialize(h, 3, 0, cb, c_null_ptr, cc)
       call expect(h, code, 0, 0, 'success', 'initialize')
 
       ! start, solve, step, getters
@@ -2067,7 +2176,7 @@ contains
       pc%handle = c_create()
       h = pc%handle
       cb%jac = c_funloc(c_jac)
-      code = c_initialize(h, 3, 0, c_loc(cb), c_loc(pc), c_loc(cc))
+      code = c_initialize(h, 3, 0, cb, c_loc(pc), cc)
       y = [1.0_dp, 0.0_dp, 0.0_dp]
       ydot = [-0.04_dp, 0.04_dp, 0.0_dp]
       code = c_start(h, 0.0_dp, c_loc(y), c_loc(ydot))
@@ -2082,8 +2191,8 @@ contains
    !! After DASKR_ILLEGAL_INPUT of `solve` or `step`, `t`, `y`, `ydot` and `roots` are
    !! left untouched.
       type(c_ptr) :: h
-      type(config_c), target :: cc
-      type(callbacks_c), target :: cb
+      type(choices_t), target :: cc
+      type(functions_t), target :: cb
       type(prob_t), target :: pc
       real(dp), target :: rtol(1), atol(1), y(3), ydot(3), t, tst
       integer(c_int), target :: roots(2)
@@ -2097,11 +2206,11 @@ contains
       h = c_create()
       cb%res = c_funloc(c_res)
       cb%roots = c_funloc(c_roots)
-      call c_config_defaults(c_loc(cc))
-      cc%ntol = 1
-      cc%rtol = c_loc(rtol)
-      cc%atol = c_loc(atol)
-      code = c_initialize(h, 3, 2, c_loc(cb), c_loc(pc), c_loc(cc))
+      call c_config_defaults(cc)
+      cc%config%ntol = 1
+      cc%config%rtol = c_loc(rtol)
+      cc%config%atol = c_loc(atol)
+      code = c_initialize(h, 3, 2, cb, c_loc(pc), cc)
       call expect(h, code, 0, 0, 'success', 'untouched: initialize')
       do k = 1, 4
          step = k > 2
@@ -2174,8 +2283,8 @@ contains
    !! preconditioners: after a second start, `nre_precond` counts only since the second
    !! start, as in a new handle.
       type(c_ptr) :: ha, hb
-      type(config_c), target :: cc
-      type(callbacks_c), target :: cb
+      type(choices_t), target :: cc
+      type(functions_t), target :: cb
       type(prob_t), target :: pa, pb
       type(statistics_c), target :: s1, s2, sb
       real(dp), target :: rtol(1), atol(1)
@@ -2187,25 +2296,25 @@ contains
       pa%id = 3
       pb%id = 3
       cb%res = c_funloc(c_res)
-      do kind = DASKR_PRECOND_BANDED, DASKR_PRECOND_ILU
-         tag = merge('banded', 'ilu   ', kind == DASKR_PRECOND_BANDED)
-         call c_config_defaults(c_loc(cc))
-         cc%ntol = 1
-         cc%rtol = c_loc(rtol)
-         cc%atol = c_loc(atol)
+      do kind = PRECOND_BANDED, PRECOND_ILU
+         tag = merge('banded', 'ilu   ', kind == PRECOND_BANDED)
+         call c_config_defaults(cc)
+         cc%config%ntol = 1
+         cc%config%rtol = c_loc(rtol)
+         cc%config%atol = c_loc(atol)
          cc%linear_solver = DASKR_KRYLOV
          cc%preconditioner = kind
-         cc%precond_ml = 1
-         cc%precond_mu = 1
-         cc%ilu_lenpfac = 4
-         cc%ilu_lenplufac = 4
-         cc%ilu_lfil = 3
-         cc%ilu_tolilut = 1.0e-3_dp
+         cc%ilu%ml = 1
+         cc%ilu%mu = 1
+         cc%ilu%lenpfac = 4
+         cc%ilu%lenplufac = 4
+         cc%ilu%lfil = 3
+         cc%ilu%tolilut = 1.0e-3_dp
          ha = c_create()
          hb = c_create()
-         code = c_initialize(ha, 10, 0, c_loc(cb), c_loc(pa), c_loc(cc))
+         code = c_initialize(ha, 10, 0, cb, c_loc(pa), cc)
          call check(code == 0, trim(tag)//': initialize a')
-         code = c_initialize(hb, 10, 0, c_loc(cb), c_loc(pb), c_loc(cc))
+         code = c_initialize(hb, 10, 0, cb, c_loc(pb), cc)
          call check(code == 0, trim(tag)//': initialize b')
          call heat_integrate(ha, s1)
          call heat_integrate(ha, s2)
@@ -2228,8 +2337,8 @@ contains
    !! A new initialization with another number of root functions (2, 1, 0, 2): the
    !! `roots` array has exactly `nroots` elements written, the others are untouched.
       type(c_ptr) :: h
-      type(config_c), target :: cc
-      type(callbacks_c), target :: cb
+      type(choices_t), target :: cc
+      type(functions_t), target :: cb
       type(prob_t), target :: pc
       real(dp), target :: rtol(1), atol(1), y(3), ydot(3), t
       integer(c_int), target :: roots(3)
@@ -2241,14 +2350,14 @@ contains
       pc%id = 1
       h = c_create()
       cb%res = c_funloc(c_res)
-      call c_config_defaults(c_loc(cc))
-      cc%ntol = 1
-      cc%rtol = c_loc(rtol)
-      cc%atol = c_loc(atol)
+      call c_config_defaults(cc)
+      cc%config%ntol = 1
+      cc%config%rtol = c_loc(rtol)
+      cc%config%atol = c_loc(atol)
       do k = 1, size(seq)
          nrt = seq(k)
          cb%roots = merge(c_funloc(c_roots), c_null_funptr, nrt > 0)
-         code = c_initialize(h, 3, nrt, c_loc(cb), c_loc(pc), c_loc(cc))
+         code = c_initialize(h, 3, nrt, cb, c_loc(pc), cc)
          call expect(h, code, 0, 0, 'success', 'reinitialize roots: initialize')
          y = [1.0_dp, 0.0_dp, 0.0_dp]
          ydot = [-0.04_dp, 0.04_dp, 0.0_dp]

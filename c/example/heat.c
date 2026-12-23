@@ -3,9 +3,9 @@
  * NEQ = (M+2)^2: an ODE at each interior point, and the equation u = 0 at each boundary
  * point. It is the problem of example/example_heat.f90, solved on 0 <= t <= 10.24.
  *
- * It shows the Krylov method with the built-in banded preconditioner
- * (DASKR_PRECOND_BANDED), pure absolute tolerances, two root functions (max(u) = 0.1 and
- * max(u) = 0.01) and the output at t = 0.01 * 2^n, n = 0..10.
+ * It shows the Krylov method with the banded preconditioner of the library, pure absolute
+ * tolerances, two root functions (max(u) = 0.1 and max(u) = 0.01) and the output at
+ * t = 0.01 * 2^n, n = 0..10.
  *
  * The preconditioner is a tridiagonal matrix (half-bandwidths 1): it ignores the coupling
  * in the y direction. The program returns 0 if the integration was successful, and 1
@@ -19,6 +19,8 @@
 #define M 10
 #define NEQ ((M + 2) * (M + 2))
 #define NROOTS 2
+#define ML 1 /* half-bandwidths of the preconditioner */
+#define MU 1
 
 /* The problem constants, given to the callbacks through the user data pointer. */
 typedef struct {
@@ -68,7 +70,8 @@ int main(void)
     problem p;
     daskr_solver *solver = daskr_create();
     daskr_config config;
-    daskr_callbacks cb = {res, NULL, NULL, NULL, roots};
+    daskr_preconditioner *preconditioner;
+    daskr_linear_solver *linear_solver;
     daskr_statistics stats;
     double u[NEQ], udot[NEQ], dx, t, tout, umax = 1.0, avdim;
     int jroot[NROOTS];
@@ -92,25 +95,32 @@ int main(void)
     }
     for (i = 0; i < NEQ; i++) udot[i] = 0.0;
 
-    /* Options: Krylov method, preconditioned by the built-in banded approximation of the
-       iteration matrix, with half-bandwidths 1. psetup and psolve must then be NULL. */
+    /* Options of the solver */
     daskr_config_defaults(&config);
     config.ntol = 1; /* scalar tolerances */
     config.rtol = &rtol;
     config.atol = &atol;
-    config.linear_solver = DASKR_KRYLOV;
-    config.preconditioner = DASKR_PRECOND_BANDED;
-    config.precond_ml = 1;
-    config.precond_mu = 1;
+
+    /* Krylov method, preconditioned by the banded approximation of the iteration matrix, with
+       half-bandwidths 1. daskr_krylov_solver() copies the preconditioner. */
+    preconditioner = daskr_banded_preconditioner(ML, MU);
+    linear_solver = daskr_krylov_solver(preconditioner, NULL);
+    if (preconditioner == NULL || linear_solver == NULL) {
+        fprintf(stderr, "out of memory\n");
+        daskr_destroy(solver);
+        return 1;
+    }
+    daskr_preconditioner_destroy(preconditioner);
 
     printf("HEAT: Heat Equation Example Program for DASKR (C API)\n\n");
     printf("M+2 by M+2 mesh, M = %3d,  System size NEQ = %4d\n", M, NEQ);
     printf("Root functions are: R1 = max(u) - 0.1 and R2 = max(u) - 0.01\n");
     printf("Linear solver method: Krylov, with banded preconditioner, ML = %d  MU = %d\n",
-           config.precond_ml, config.precond_mu);
+           ML, MU);
     printf("Tolerances are RTOL = %9.1e  ATOL = %9.1e\n\n", rtol, atol);
 
-    code = daskr_initialize(solver, NEQ, NROOTS, &cb, &p, &config);
+    code = daskr_initialize(solver, res, NEQ, &config, roots, NROOTS, linear_solver, &p);
+    daskr_linear_solver_destroy(linear_solver); /* the solver has its own copy */
     if (code < 0) goto fail;
     code = daskr_start(solver, 0.0, u, udot);
     if (code < 0) goto fail;

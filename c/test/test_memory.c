@@ -35,7 +35,7 @@ typedef struct {
 /* Initialize (3 equations, dense), start, solve up to t = 4, on the handle `s`. */
 static run_t robertson(daskr_solver *s)
 {
-    daskr_callbacks cb = {robertson_res, robertson_jac, NULL, NULL, NULL};
+    daskr_linear_solver *ls = daskr_dense_solver(robertson_jac);
     daskr_config config;
     double rtol = 1.0e-6, atol = 1.0e-9;
     double y0[3] = {1.0, 0.0, 0.0}, yd0[3] = {-0.04, 0.04, 0.0};
@@ -45,7 +45,10 @@ static run_t robertson(daskr_solver *s)
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;
-    r.code = daskr_initialize(s, 3, 0, &cb, NULL, &config);
+    r.code = DASKR_OUT_OF_MEMORY;
+    if (ls == NULL) return r;
+    r.code = daskr_initialize(s, robertson_res, 3, &config, NULL, 0, ls, NULL);
+    daskr_linear_solver_destroy(ls);
     if (r.code != DASKR_SUCCESS) return r;
     r.code = daskr_start(s, 0.0, y0, yd0);
     if (r.code != DASKR_SUCCESS) return r;
@@ -94,13 +97,26 @@ static void check_not_initialized(daskr_solver *s, int neq)
                  DASKR_ILLEGAL_NOT_INITIALIZED, "not initialized");
 }
 
+/* Initializes, and releases the objects. `ls` may be NULL (dense), and `p` too. */
+static int initialize(daskr_solver *s, int neq, daskr_linear_solver *ls,
+                      daskr_preconditioner *p, const daskr_config *config)
+{
+    int code = daskr_initialize(s, robertson_res, neq, config, NULL, 0, ls, NULL);
+
+    daskr_linear_solver_destroy(ls);
+    daskr_preconditioner_destroy(p);
+    return code;
+}
+
 /* Sizes beyond INT_MAX elements: reproducible, with small arrays allocated before. */
 static void check_overflows(const run_t *ref)
 {
     daskr_solver *s = daskr_create();
-    daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
     daskr_config config;
     double rtol = 1.0e-6, atol = 1.0e-9;
+    daskr_krylov_options krylov;
+    daskr_ilu_options ilu;
+    daskr_preconditioner *p;
     int code;
 
     CHECK(s != NULL);
@@ -111,58 +127,52 @@ static void check_overflows(const run_t *ref)
     config.atol = &atol;
 
     /* Dense matrix: neq*neq > INT_MAX */
-    code = daskr_initialize(s, 46341, 0, &cb, NULL, &config);
+    code = initialize(s, 46341, NULL, NULL, &config);
     check_oom(s, code, "dense");
     check_not_initialized(s, 46341);
     check_recovers(s, ref);
 
     /* Banded matrix: (2*ml + mu + 1)*neq > INT_MAX */
-    config.linear_solver = DASKR_BANDED;
-    config.ml = config.mu = 39999;
-    code = daskr_initialize(s, 40000, 0, &cb, NULL, &config);
+    code = initialize(s, 40000, daskr_banded_solver(39999, 39999, NULL), NULL, &config);
     check_oom(s, code, "banded");
     check_not_initialized(s, 40000);
     check_recovers(s, ref);
 
     /* Krylov subspace: neq*(maxl + 1) > INT_MAX */
-    daskr_config_defaults(&config);
-    config.ntol = 1;
-    config.rtol = &rtol;
-    config.atol = &atol;
-    config.linear_solver = DASKR_KRYLOV;
-    config.krylov_max_dimension = 50000;
-    code = daskr_initialize(s, 50000, 0, &cb, NULL, &config);
+    daskr_krylov_options_defaults(&krylov);
+    krylov.max_dimension = 50000;
+    code = initialize(s, 50000, daskr_krylov_solver(NULL, &krylov), NULL, &config);
     check_oom(s, code, "krylov");
     check_not_initialized(s, 50000);
     check_recovers(s, ref);
 
-    /* Built-in banded preconditioner: its own `init` reports it */
-    config.krylov_max_dimension = 0;
-    config.preconditioner = DASKR_PRECOND_BANDED;
-    config.precond_ml = config.precond_mu = 39999;
-    code = daskr_initialize(s, 40000, 0, &cb, NULL, &config);
+    /* Banded preconditioner */
+    p = daskr_banded_preconditioner(39999, 39999);
+    code = initialize(s, 40000, daskr_krylov_solver(p, NULL), p, &config);
     check_oom(s, code, "banded preconditioner");
     check_not_initialized(s, 40000);
     check_recovers(s, ref);
 
-    /* Built-in ILU preconditioner */
-    config.preconditioner = DASKR_PRECOND_ILU;
-    config.precond_ml = config.precond_mu = 1;
-    config.ilu_lenpfac = 715827883; /* 3 equations: 3*lenpfac > INT_MAX */
-    config.ilu_lenplufac = 2;
-    code = daskr_initialize(s, 3, 0, &cb, NULL, &config);
+    /* ILU preconditioner */
+    daskr_ilu_options_defaults(&ilu);
+    ilu.ml = ilu.mu = 1;
+    ilu.lenpfac = 715827883; /* 3 equations: 3*lenpfac > INT_MAX */
+    ilu.lenplufac = 2;
+    p = daskr_ilu_preconditioner(&ilu);
+    code = initialize(s, 3, daskr_krylov_solver(p, NULL), p, &config);
     check_oom(s, code, "ilu preconditioner");
     check_not_initialized(s, 3);
     check_recovers(s, ref);
 
     /* An illegal option of the ILU preconditioner is still an illegal input */
-    config.ilu_lenpfac = 1;
-    code = daskr_initialize(s, 3, 0, &cb, NULL, &config);
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, code, DASKR_ILLEGAL_PRECONDITIONER, "ilu_lenpfac");
+    ilu.lenpfac = 1;
+    p = daskr_ilu_preconditioner(&ilu);
+    code = initialize(s, 3, daskr_krylov_solver(p, NULL), p, &config);
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, code, DASKR_ILLEGAL_PRECONDITIONER, "lenpfac");
 
     /* The names and values of the code */
     CHECK(DASKR_OUT_OF_MEMORY == -20);
-    CHECK(DASKR_ABI_VERSION == 1 && daskr_abi_version() == 1);
+    CHECK(DASKR_ABI_VERSION == 2 && daskr_abi_version() == 2);
 
     daskr_destroy(s);
 }
@@ -216,8 +226,6 @@ static void big_config(daskr_config *config, double *rtol, double *atol)
     config->ntol = 1;
     config->rtol = rtol;
     config->atol = atol;
-    config->linear_solver = DASKR_BANDED;
-    config->ml = config->mu = 1;
 }
 
 /* daskr_initialize() with a limit of the address space that grows: the failure falls on
@@ -225,7 +233,7 @@ static void big_config(daskr_config *config, double *rtol, double *atol)
 static void check_limited_initialize(const run_t *ref)
 {
     daskr_solver *s = daskr_create();
-    daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
+    daskr_linear_solver *ls = daskr_banded_solver(1, 1, NULL);
     daskr_config config;
     double rtol = 1.0e-6, atol = 1.0e-9;
     double *y = calloc(BIG, sizeof(double)), *yd = calloc(BIG, sizeof(double));
@@ -238,7 +246,7 @@ static void check_limited_initialize(const run_t *ref)
     for (k = 1; k <= 60 && !done; k++) {
         base = vm_size();
         set_limit(base + k * STEP);
-        code = daskr_initialize(s, BIG, 0, &cb, NULL, &config);
+        code = daskr_initialize(s, robertson_res, BIG, &config, NULL, 0, ls, NULL);
         restore_limit();
         if (code == DASKR_SUCCESS) {
             done = 1;
@@ -260,6 +268,7 @@ static void check_limited_initialize(const run_t *ref)
     daskr_destroy(s);
     free(y);
     free(yd);
+    daskr_linear_solver_destroy(ls);
 }
 
 /* daskr_start() with a limit below the memory of the handle: the state is allocated again,
@@ -267,7 +276,7 @@ static void check_limited_initialize(const run_t *ref)
 static void check_limited_start(const run_t *ref)
 {
     daskr_solver *s = daskr_create();
-    daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
+    daskr_linear_solver *ls = daskr_banded_solver(1, 1, NULL);
     daskr_config config;
     double rtol = 1.0e-6, atol = 1.0e-9, t;
     double *y = calloc(BIG, sizeof(double)), *yd = calloc(BIG, sizeof(double));
@@ -277,7 +286,8 @@ static void check_limited_start(const run_t *ref)
     CHECK(s != NULL && y != NULL && yd != NULL);
     if (s == NULL || y == NULL || yd == NULL) return;
     big_config(&config, &rtol, &atol);
-    CHECK(daskr_initialize(s, BIG, 0, &cb, NULL, &config) == DASKR_SUCCESS);
+    code = daskr_initialize(s, robertson_res, BIG, &config, NULL, 0, ls, NULL);
+    CHECK(code == DASKR_SUCCESS);
     CHECK(daskr_start(s, 0.0, y, yd) == DASKR_SUCCESS);
     vm = vm_size();
     for (k = 1; k <= 20; k++) {
@@ -304,12 +314,13 @@ static void check_limited_start(const run_t *ref)
     daskr_destroy(s);
     free(y);
     free(yd);
+    daskr_linear_solver_destroy(ls);
 }
 
 /* A handle destroyed after failures leaves nothing behind. */
 static void check_no_leak(void)
 {
-    daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
+    daskr_linear_solver *ls = daskr_banded_solver(1, 1, NULL);
     daskr_config config;
     double rtol = 1.0e-6, atol = 1.0e-9;
     double *y = calloc(BIG, sizeof(double)), *yd = calloc(BIG, sizeof(double));
@@ -326,11 +337,11 @@ static void check_no_leak(void)
         if (cycle == 10) before = heap_in_use();
         /* a failed initialize, in different allocations */
         set_limit(vm_size() + (4 + cycle % 12) * STEP);
-        code = daskr_initialize(s, BIG, 0, &cb, NULL, &config);
+        code = daskr_initialize(s, robertson_res, BIG, &config, NULL, 0, ls, NULL);
         restore_limit();
         if (code == DASKR_OUT_OF_MEMORY) nfailed++;
         /* a failed start */
-        code = daskr_initialize(s, BIG, 0, &cb, NULL, &config);
+        code = daskr_initialize(s, robertson_res, BIG, &config, NULL, 0, ls, NULL);
         if (code == DASKR_SUCCESS) {
             vm = vm_size();
             set_limit(vm - (1 + cycle % 12) * STEP);
@@ -346,6 +357,7 @@ static void check_no_leak(void)
     CHECK(after - before < 4096);
     free(y);
     free(yd);
+    daskr_linear_solver_destroy(ls);
 }
 
 static int under_valgrind(void)
