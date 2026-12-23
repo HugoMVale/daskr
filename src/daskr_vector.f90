@@ -1,7 +1,8 @@
 module daskr_vector
-!! Vector operations of the solvers, in plain Fortran. They give the same bits as the
-!! reference BLAS routines that DASKR uses (`daxpy`, `ddot`, `dnrm2`, `idamax`), except
-!! `norm` for vectors with nonzero elements below `1e-154`.
+!! Vector operations of the solvers, in plain Fortran. `axpy` and `iamax` give the same
+!! bits as the reference BLAS routines that DASKR uses (`daxpy`, `idamax`). `dot` and
+!! `norm`, used only by the Krylov method, add the products in another order, which
+!! compilers can vectorize: they differ from `ddot` and `dnrm2` by rounding errors.
 
    use daskr_kinds, only: dp, zero
    implicit none
@@ -27,16 +28,27 @@ contains
    end subroutine axpy
 
    pure function dot(n, x, y) result(s)
-   !! Dot product, summed from the first element to the last.
+   !! Dot product. Adds the products in `nsum` interleaved partial sums, and these in
+   !! pairs. The order is fixed in the code, so that the result does not depend on the
+   !! vector instructions of the machine.
       integer, intent(in) :: n
       real(dp), intent(in) :: x(n)
       real(dp), intent(in) :: y(n)
       real(dp) :: s
 
-      integer :: i
+      integer, parameter :: nsum = 8
+      integer :: i, k, m
+      real(dp) :: p(nsum)
 
-      s = zero
-      do i = 1, n
+      p = zero
+      m = n - mod(n, nsum)
+      do i = 0, m - 1, nsum
+         do k = 1, nsum
+            p(k) = p(k) + x(i + k)*y(i + k)
+         end do
+      end do
+      s = ((p(1) + p(5)) + (p(3) + p(7))) + ((p(2) + p(6)) + (p(4) + p(8)))
+      do i = m + 1, n
          s = s + x(i)*y(i)
       end do
    end function dot
