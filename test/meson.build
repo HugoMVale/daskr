@@ -10,12 +10,13 @@ tests = [
   'api',
   'capi',
   'vector',
+  'solver_types',
 ]
 
 foreach t : tests
   exe = executable(
     'test-@0@'.format(t),
-    sources: files('test_@0@.f90'.format(t.underscorify()), 'test_utils.f90'),
+    sources: files('test_@0@.f90'.format(t.underscorify()), 'test_utils.f90', 'solver_problem.f90'),
     kwargs: fortran_link,
   )
   # From the root of the repository: `test_api` reads `test/api_expected.txt`

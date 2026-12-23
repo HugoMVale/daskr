@@ -19,6 +19,7 @@ export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"   # or: micromamba
 src/        — library source files
 test/       — tests (test_*.f90)
 example/    — example programs
+extras/     — linear solvers that need other libraries (LAPACK, KLU), each one a library of its own
 external/   — vendored reference BLAS subset (only for the original DASKR in `benchmark/`)
 scripts/    — installation and development scripts
 original/   — untouched DASKR distribution: the reference for the numerical behavior

@@ -1,3 +1,7 @@
+option('lapack', type: 'feature', value: 'disabled',
+       description: 'Library daskr_lapack: linear solvers with LAPACK')
+option('klu', type: 'feature', value: 'disabled',
+       description: 'Library daskr_klu: sparse linear solver with KLU (SuiteSparse)')
 option('build_examples', type : 'boolean', value : false,
        description : 'Build example programs')
 option('build_tests', type: 'boolean', value: false,

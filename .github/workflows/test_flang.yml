@@ -42,12 +42,12 @@ jobs:
           compiler: flang
           compiler-version: 22
           platform: ubuntu-latest
-          extra-packages: "clang pkg-config meson=1.12.1"
+          extra-packages: "clang pkg-config meson=1.12.1 openblas"
 
       - name: Test Debug
         run: |
           printf "[binaries]\nc = 'clang'\nfortran = 'flang'\n" > flang.ini
-          meson setup build_debug --native-file flang.ini --buildtype=debug -Dbuild_tests=true -Dbuild_examples=true
+          meson setup build_debug --native-file flang.ini --buildtype=debug -Dbuild_tests=true -Dbuild_examples=true -Dlapack=enabled
           meson compile -C build_debug
           meson test -C build_debug --print-errorlogs
 

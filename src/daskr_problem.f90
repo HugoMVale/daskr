@@ -188,9 +188,6 @@ module daskr_problem
    !! Jacobian) or `ierr > 0` (preconditioner setup); negative is `ires = -2`.
       type(daskr_callbacks) :: callbacks
          !! The callbacks.
-      integer :: ldpd = 0
-         !! Leading dimension of the matrix of `jac`: `neq` (dense) or `2*ml + mu + 1`
-         !! (banded).
    contains
       procedure :: residual => callback_problem_residual
       procedure :: jacobian => callback_problem_jacobian
@@ -306,7 +303,7 @@ contains
       integer :: ierr
 
       ierr = 0
-      call self%callbacks%jac(self%neq, t, y, ydot, cj, self%ldpd, pd, ierr, &
+      call self%callbacks%jac(self%neq, t, y, ydot, cj, npd/self%neq, pd, ierr, &
                               self%callbacks%data)
       call set_ires(ierr, ires)
    end subroutine callback_problem_jacobian

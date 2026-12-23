@@ -29,6 +29,9 @@ module daskr
       DASKR_KRYLOV_FAILED, DASKR_ILLEGAL_INPUT, DASKR_OUT_OF_MEMORY
    use daskr_api, only: daskr_solver, daskr_config, daskr_statistics, DASKR_DENSE, &
       DASKR_BANDED, DASKR_KRYLOV, DASKR_IC_NONE, DASKR_IC_ALGEBRAIC, DASKR_IC_Y
+   use daskr_solver_types, only: banded_solver, base_linear_solver, dense_solver, &
+      newton_system, sparse_jac_t, sparse_solver, SOLVER_RECOVERABLE, SOLVER_STOP, &
+      SOLVER_SUCCESS
    use daskr_banpre, only: banded_preconditioner
    use daskr_ilupre, only: ilu_options, ilu_preconditioner, ILU_METHOD_ILUT, &
       ILU_METHOD_ILUTP
@@ -40,6 +43,9 @@ module daskr
    public :: daskr_solver, daskr_config, daskr_statistics
    public :: DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV
    public :: DASKR_IC_NONE, DASKR_IC_ALGEBRAIC, DASKR_IC_Y
+   public :: base_linear_solver, newton_system, dense_solver, banded_solver, &
+      sparse_solver, sparse_jac_t
+   public :: SOLVER_SUCCESS, SOLVER_RECOVERABLE, SOLVER_STOP
    public :: res_t, jac_t, psetup_t, psolve_t, roots_t, daskr_callbacks
    public :: daskr_status, DASKR_MESSAGE_LEN, DASKR_SUCCESS, DASKR_STEP_TAKEN, &
       DASKR_TSTOP_REACHED, &
