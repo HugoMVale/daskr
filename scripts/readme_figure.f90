@@ -1,9 +1,8 @@
 module figure_problems
 !! Problems of [[readme_figure]]: Robertson's DAE and the discretized 2D heat equation.
 
-   use iso_c_binding, only: c_f_pointer, c_ptr
+   use iso_c_binding, only: c_ptr
    use iso_fortran_env, only: real64
-   use daskr, only: banded_preconditioner
    implicit none
    private
    integer, parameter :: dp = real64
@@ -13,12 +12,8 @@ module figure_problems
    integer, parameter, public :: neq_heat = (m + 2)**2
    real(dp), parameter :: dx = 1.0_dp/(m + 1)
 
-   type, public :: heat_data
-      type(banded_preconditioner) :: pre
-   end type heat_data
-
    public :: res_rober, jac_rober, roots_rober
-   public :: res_heat, roots_heat, psetup_heat, psolve_heat, heat_initial
+   public :: res_heat, roots_heat, heat_initial
 
 contains
 
@@ -110,27 +105,6 @@ contains
       rval(1) = maxval(u) - 0.5_dp
    end subroutine roots_heat
 
-   impure subroutine psetup_heat(neq, t, u, udot, savr, rwt, h, cj, ierr, data)
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, u(neq), udot(neq), savr(neq), rwt(neq), h, cj
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-      type(heat_data), pointer :: d
-      call c_f_pointer(data, d)
-      call d%pre%setup(res_heat, data, neq, t, u, udot, savr, rwt, h, cj, ierr)
-   end subroutine psetup_heat
-
-   impure subroutine psolve_heat(neq, t, u, udot, savr, rwt, cj, epslin, b, ierr, data)
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, u(neq), udot(neq), savr(neq), rwt(neq), cj, epslin
-      real(dp), intent(inout) :: b(neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-      type(heat_data), pointer :: d
-      call c_f_pointer(data, d)
-      call d%pre%solve(b, ierr)
-   end subroutine psolve_heat
-
 end module figure_problems
 
 program readme_figure
@@ -144,10 +118,9 @@ program readme_figure
 !!
 !! Usage: `readme_figure <directory>`
 
-   use iso_c_binding, only: c_loc
    use iso_fortran_env, only: real64
-   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_status, &
-                    daskr_statistics, DASKR_KRYLOV, DASKR_ROOT_FOUND
+   use daskr, only: banded_preconditioner, daskr_config, daskr_solver, daskr_status, &
+                    daskr_statistics, dense_solver, krylov_solver, DASKR_ROOT_FOUND
    use figure_problems
    implicit none
    integer, parameter :: dp = real64
@@ -163,7 +136,6 @@ contains
 
    subroutine robertson(file)
       character(len=*), intent(in) :: file
-      type(daskr_callbacks) :: cb
       type(daskr_config) :: config
       type(daskr_solver) :: solver
       type(daskr_status) :: status
@@ -171,14 +143,12 @@ contains
       real(dp) :: y(3), ydot(3), t
       integer :: jroot(2), unit, ev
 
-      cb%res => res_rober
-      cb%jac => jac_rober
-      cb%roots => roots_rober
       config%rtol = [1.0e-6_dp]
       config%atol = [1.0e-8_dp, 1.0e-10_dp, 1.0e-8_dp]
       config%max_steps = 5000
 
-      status = solver%initialize(cb, 3, config, nroots=2)
+      status = solver%initialize(res_rober, 3, config, roots=roots_rober, nroots=2, &
+                                 linear_solver=dense_solver(jac_rober))
       if (.not. status%ok()) error stop trim(status%message())
       y = [1.0_dp, 0.0_dp, 0.0_dp]
       ydot = [-0.04_dp, 0.04_dp, 0.0_dp]   ! consistent
@@ -204,30 +174,21 @@ contains
    subroutine heat(file)
       character(len=*), intent(in) :: file
       real(dp), parameter :: tout(*) = [0.0_dp, 0.0005_dp, 0.002_dp, 0.006_dp]
-      type(daskr_callbacks) :: cb
       type(daskr_config) :: config
       type(daskr_solver) :: solver
       type(daskr_status) :: status
       type(daskr_statistics) :: stats
-      type(heat_data), target :: d
       real(dp) :: u(neq_heat), udot(neq_heat), t
-      integer :: unit, i, ierr, jroot(1)
+      integer :: unit, i, jroot(1)
 
-      call d%pre%init(neq_heat, 1, 1, ierr)
-      if (ierr /= 0) error stop 'preconditioner'
       call heat_initial(u, udot)
 
-      cb%res => res_heat
-      cb%psetup => psetup_heat
-      cb%psolve => psolve_heat
-      cb%roots => roots_heat
-      cb%data = c_loc(d)
-      config%linear_solver = DASKR_KRYLOV
       config%rtol = [1.0e-4_dp]
       config%atol = [1.0e-6_dp]
       config%max_steps = 5000
 
-      status = solver%initialize(cb, neq_heat, config, nroots=1)
+      status = solver%initialize(res_heat, neq_heat, config, roots=roots_heat, nroots=1, &
+                                 linear_solver=krylov_solver(banded_preconditioner(1, 1)))
       if (.not. status%ok()) error stop trim(status%message())
       status = solver%start(0.0_dp, u, udot)
       if (.not. status%ok()) error stop trim(status%message())

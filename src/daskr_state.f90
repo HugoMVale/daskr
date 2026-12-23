@@ -17,9 +17,7 @@ module daskr_state
    use daskr_norms, only: error_weights, weighted_rms_norm, invert_weights
    use daskr_bdf, only: bdf_init, bdf_state, bdf_interpolate, bdf_step
    use daskr_nonlinear, only: newton_init, newton_state
-   use daskr_linear_solver, only: linear_solver, direct_solver
-   use daskr_krylov, only: krylov_solver
-   use daskr_external_solver, only: external_solver
+   use daskr_linear_solver, only: linear_solver
    use daskr_initial, only: ic_solve
    use daskr_roots, only: root_check, root_init, root_state
    implicit none
@@ -27,7 +25,7 @@ module daskr_state
 
    public :: solver_options, solver_state, solver_state_init, release_state, &
       copy_options
-   public :: phi_columns, krylov_defaults, ic_defaults, default_stptol
+   public :: phi_columns, ic_defaults, default_stptol
 
    type :: solver_options
    !! Options of an integration; [[daskr_solver]] makes them from [[daskr_config]] and
@@ -43,14 +41,6 @@ module daskr_state
       real(dp) :: tstop = zero
          !! Value of the independent variable that the integration must not pass
          !! (`rwork(1)`).
-      logical :: banded = .false.
-         !! The iteration matrix of the direct method is banded (`iwork(4)`).
-      logical :: analytic_jacobian = .false.
-         !! The Jacobian is supplied by the problem (`iwork(4)`).
-      integer :: ml = 0
-         !! Lower half-bandwidth of the banded matrix (`iwork(1)`).
-      integer :: mu = 0
-         !! Upper half-bandwidth of the banded matrix (`iwork(2)`).
       logical :: use_hmax = .false.
          !! The step size is bounded by `hmax` (`info(7)`).
       real(dp) :: hmax = zero
@@ -98,20 +88,10 @@ module daskr_state
          !! calculation (`rwork(15)`).
       real(dp) :: stptol = zero
          !! Tolerance of the step in the initial condition calculation (`rwork(14)`).
-      logical :: external = .false.
-         !! The linear solver is an object of the user, which is not in the state.
-      logical :: krylov = .false.
-         !! Krylov linear solver (`info(12)`).
-      logical :: has_psetup = .false.
-         !! The preconditioner has a setup (`info(15)`).
-      integer :: maxl = 0
-         !! Maximum dimension of the Krylov subspace (`iwork(24)`).
-      integer :: kmp = 0
-         !! Number of vectors of the orthogonalization (`iwork(25)`).
-      integer :: nrmax = 0
-         !! Maximum number of restarts of the Krylov iteration (`iwork(26)`).
-      real(dp) :: epli = 0.05_dp
-         !! Convergence test constant of the Krylov iteration (`rwork(10)`).
+      logical :: iterative = .false.
+         !! The linear solver is an iterative method (`info(12)`).
+      real(dp) :: epli = zero
+         !! Convergence test constant of the iterative linear solver (`rwork(10)`).
       integer :: max_steps = 500
          !! Maximum number of steps in one call (500 in DASKR).
    end type solver_options
@@ -132,10 +112,6 @@ module daskr_state
          !! State of the Newton iteration.
       type(root_state) :: roots
          !! State of the root search.
-      type(direct_solver) :: direct
-         !! Linear solver of the direct method, used if `config%krylov` is `.false.`.
-      type(krylov_solver) :: krylov
-         !! Linear solver of the Krylov method, used if `config%krylov` is `.true.`.
       real(dp), allocatable :: wt(:)
          !! Error weights (inverted).
       real(dp), allocatable :: vt(:)
@@ -146,8 +122,6 @@ module daskr_state
          !! Work array of the initial condition calculation.
       real(dp), allocatable :: ypic(:)
          !! Work array of the initial condition calculation.
-      real(dp), allocatable :: pwk(:)
-         !! Work array of the initial condition calculation (Krylov).
       real(dp) :: tn = zero
          !! Current value of the independent variable.
       real(dp) :: h = zero
@@ -166,74 +140,39 @@ module daskr_state
          !! `0` before the first step, `1` after it, `-1` after a failure.
    contains
       procedure :: run => solver_state_run
-      procedure :: configure => solver_state_configure
    end type solver_state
 
 contains
 
-   pure subroutine solver_state_configure(self, ierr)
-   !! Sets up the linear solver (`direct` or `krylov`, as `config%krylov` says) and the
-   !! maximum order of the BDF method from `config`. Call it after `init` and after
-   !! `config` is set; the arrays of the solvers are zero.
-      class(solver_state), intent(inout) :: self
-      integer, intent(out) :: ierr
-         !! `0` success; `1` out of memory (the arrays of the linear solver are not
-         !! allocated).
-
-      associate (c => self%config)
-         self%bdf%maxord = c%max_order
-         if (c%external) then
-            ierr = 0
-         else if (c%krylov) then
-            call self%krylov%init(self%neq, c%maxl, c%kmp, c%nrmax, c%has_psetup, ierr)
-         else
-            call self%direct%init(self%neq, c%banded, c%analytic_jacobian, c%ml, c%mu, &
-                                  ierr)
-         end if
-      end associate
-   end subroutine solver_state_configure
-
-   pure function phi_columns(max_order, krylov) result(ncphi)
+   pure function phi_columns(max_order, iterative) result(ncphi)
    !! Number of columns of `phi`, which the first call fixes: the maximum order + 1, and
    !! at least 4 for the direct methods, whose initial condition calculation uses the
    !! columns 3 and 4 as work arrays.
       integer, intent(in) :: max_order
          !! Maximum order of the method.
-      logical, intent(in) :: krylov
-         !! Krylov linear solver.
+      logical, intent(in) :: iterative
+         !! The linear solver is an iterative method.
       integer :: ncphi
 
-      if (krylov) then
+      if (iterative) then
          ncphi = max_order + 1
       else
          ncphi = max(max_order + 1, 4)
       end if
    end function phi_columns
 
-   pure subroutine krylov_defaults(neq, maxl, kmp, nrmax, epli)
-   !! Default values of the parameters of the Krylov method (`info(13) = 0`).
-      integer, intent(in) :: neq
-      integer, intent(out) :: maxl, kmp, nrmax
-      real(dp), intent(out) :: epli
-
-      maxl = min(5, neq)
-      kmp = maxl
-      nrmax = 5
-      epli = 0.05_dp
-   end subroutine krylov_defaults
-
-   pure subroutine ic_defaults(krylov, mxnit, mxnj, mxnh, lsoff, epin)
+   pure subroutine ic_defaults(iterative, mxnit, mxnj, mxnh, lsoff, epin)
    !! Default values of the controls of the initial condition calculation
    !! (`info(17) = 0`), except `stptol` (see [[default_stptol]]).
-      logical, intent(in) :: krylov
+      logical, intent(in) :: iterative
       integer, intent(out) :: mxnit, mxnj, mxnh
       logical, intent(out) :: lsoff
       real(dp), intent(out) :: epin
 
       mxnit = 5
-      if (krylov) mxnit = 15
+      if (iterative) mxnit = 15
       mxnj = 6
-      if (krylov) mxnj = 2
+      if (iterative) mxnj = 2
       mxnh = 5
       lsoff = .false.
       epin = 0.01_dp
@@ -251,7 +190,7 @@ contains
    pure subroutine solver_state_init(self, neq, nrt, ncphi, with_vt, ierr)
    !! Allocates the arrays of the state for a problem of size `neq` with `nrt` root
    !! functions and `ncphi` columns of `phi`, and sets all values to zero, except `id`,
-   !! which is `1` (all variables differential). The linear solver is not initialized.
+   !! which is `1` (all variables differential).
    !! Not type-bound: a pure procedure cannot have a polymorphic `intent(out)` argument.
       type(solver_state), intent(out) :: self
          !! The state.
@@ -280,7 +219,7 @@ contains
       if (ierr == 0) call newton_init(self%newton, neq, ierr)
       if (ierr == 0) call root_init(self%roots, nrt, ierr)
       if (ierr == 0) then
-         allocate (self%wt(neq), self%yic(neq), self%ypic(neq), self%pwk(neq), stat=ierr)
+         allocate (self%wt(neq), self%yic(neq), self%ypic(neq), stat=ierr)
       end if
       if (ierr == 0 .and. with_vt) allocate (self%vt(neq), stat=ierr)
       if (ierr /= 0) then
@@ -291,7 +230,6 @@ contains
       self%wt = zero
       self%yic = zero
       self%ypic = zero
-      self%pwk = zero
       if (with_vt) self%vt = zero
    end subroutine solver_state_init
 
@@ -319,13 +257,12 @@ contains
    end subroutine copy_options
 
    pure subroutine release_state(self)
-   !! Deallocates all the arrays of the state, those of the linear solvers included, and
-   !! resets it.
+   !! Deallocates all the arrays of the state, and resets it.
       type(solver_state), intent(out) :: self
    end subroutine release_state
 
    impure subroutine solver_state_run(self, problem, t, tout, y, ydot, rtol, atol, &
-                                      jroot, idid, ierr, external)
+                                      jroot, idid, ierr, solver)
    !! Integrates from `t` towards `tout`: the first call (`jstart = 0`) or a
    !! continuation. On return, `idid` tells why it stopped, and `jstart` is `-1` after a
    !! failure. `ierr /= 0` if the input is illegal, with a code of
@@ -352,30 +289,19 @@ contains
          !! Completion code.
       integer, intent(out) :: ierr
          !! Code of the illegal input, or `0`.
-      type(external_solver), intent(inout) :: external
-         !! Linear solver of the user, used if `config%external` is `.true.`. Not in the
-         !! state: a pure procedure cannot have an `intent(out)` argument with polymorphic
-         !! components.
+      type(linear_solver), intent(inout) :: solver
+         !! Linear solver. Not in the state: a pure procedure cannot have an `intent(out)`
+         !! argument with polymorphic components.
 
-      if (self%config%external) then
-         call run_steps(self, external, problem, t, tout, y, ydot, rtol, atol, &
-                        jroot, idid, ierr)
-      else if (self%config%krylov) then
-         call run_steps(self, self%krylov, problem, t, tout, y, ydot, rtol, atol, &
-                        jroot, idid, ierr)
-      else
-         call run_steps(self, self%direct, problem, t, tout, y, ydot, rtol, atol, &
-                        jroot, idid, ierr)
-      end if
+      call run_steps(self, solver, problem, t, tout, y, ydot, rtol, atol, jroot, idid, ierr)
    end subroutine solver_state_run
 
    impure subroutine run_steps(state, solver, problem, t, tout, y, ydot, rtol, atol, &
                                jroot, idid, ierr)
    !! Prepares the integration (first call or continuation) and integrates. `ierr /= 0`
-   !! if the input is illegal. `solver` is the component `direct` or `krylov` of
-   !! `state`, which is not used otherwise.
+   !! if the input is illegal. `solver` is the linear solver.
       type(solver_state), intent(inout) :: state
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
       class(dae_problem), intent(inout) :: problem
       real(dp), intent(inout) :: t
       real(dp), intent(in) :: tout
@@ -418,7 +344,7 @@ contains
    !! to return (initial condition calculation failed, or `stop_after_ic`), it does so
    !! and sets `finished`.
       type(solver_state), intent(inout) :: state
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
       class(dae_problem), intent(inout) :: problem
       real(dp), intent(inout) :: t
       real(dp), intent(in) :: tout
@@ -655,7 +581,7 @@ contains
    !! then they are updated with the computed `y`, and `ic_solve` is called again.
    !! `idid < 0` if `ic_solve` fails; `ierr /= 0` if an error weight is not positive.
       type(solver_state), intent(inout) :: state
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
       class(dae_problem), intent(inout) :: problem
       real(dp), intent(in) :: tdist
       real(dp), intent(inout) :: tn, y(:), ydot(:)
@@ -694,7 +620,7 @@ contains
                                    idid, epconi)
    !! Calls `ic_solve`.
       type(solver_state), intent(inout) :: state
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
       class(dae_problem), intent(inout) :: problem
       real(dp), intent(inout) :: tn, y(:), ydot(:), h0
       real(dp), intent(in) :: tscale, epconi
@@ -704,14 +630,14 @@ contains
       call ic_solve(tn, y, ydot, state%neq, state%config%ic_mode, state%config%id, &
                     problem, state%stats, solver, h0, tscale, state%wt, nwt, idid, &
                     state%bdf%phi, state%newton%savr, state%newton%delta, &
-                    state%newton%e, state%yic, state%ypic, state%pwk, &
+                    state%newton%e, state%yic, state%ypic, &
                     state%config%mxnit, state%config%mxnj, state%config%mxnh, &
-                    state%config%lsoff, state%uround, state%config%epli, epconi, &
+                    state%config%lsoff, state%config%epli, epconi, &
                     state%config%stptol, state%config%icnflg, state%config%icnstr)
 
       ! DASKR keeps the results of a direct method in the columns 3 and 4 of `phi`, which
       ! are not used before the first step.
-      if (.not. state%config%krylov) then
+      if (.not. state%config%iterative) then
          state%bdf%phi(:, 3) = state%yic
          state%bdf%phi(:, 4) = state%ypic
       end if
@@ -784,7 +710,7 @@ contains
    !! calls the one-step integrator, and tests for roots and for the stop conditions.
    !! It returns when the task is completed or interrupted.
       type(solver_state), intent(inout) :: state
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
       class(dae_problem), intent(inout) :: problem
       real(dp), intent(inout) :: t
       real(dp), intent(in) :: tout
@@ -885,7 +811,7 @@ contains
    impure subroutine take_step(state, solver, problem, tn, y, ydot, h, idid, hmin)
    !! Calls the one-step integrator `bdf_step`.
       type(solver_state), intent(inout) :: state
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
       class(dae_problem), intent(inout) :: problem
       real(dp), intent(inout) :: tn, y(:), ydot(:), h
       integer, intent(inout) :: idid

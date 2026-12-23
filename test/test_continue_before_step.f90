@@ -38,7 +38,7 @@ program test_continue_before_step
 !!   test because `phi(:, 2)` still holds `h*ydot` of the first call.
 
    use iso_fortran_env, only: real64
-   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
+   use daskr, only: daskr_config, daskr_solver, daskr_statistics, &
                    daskr_status, DASKR_STEP_TAKEN, DASKR_TOO_MUCH_ACCURACY, &
                    DASKR_TOUT_REACHED
    use continue_before_step_m, only: res
@@ -48,12 +48,9 @@ program test_continue_before_step
    integer, parameter :: neq = 1
    integer :: nst_a, nst_b, netf
    real(dp) :: y_a, y_b
-   type(daskr_callbacks) :: callbacks
    type(daskr_config) :: config
    type(daskr_solver) :: fresh, reused
    type(daskr_status) :: status
-
-   callbacks%res => res
 
    ! A solver that was never used, and a solver that integrated a smooth problem to the
    ! order 5 (small `y`: the tolerances are reachable) before it is started again with
@@ -108,7 +105,7 @@ contains
       type(daskr_solver), intent(inout) :: solver
       type(daskr_config), intent(in) :: config
 
-      call need(solver%initialize(callbacks, neq, config), 'initialize')
+      call need(solver%initialize(res, neq, config), 'initialize')
    end subroutine init
 
    impure subroutine integrate_before(solver)

@@ -124,7 +124,7 @@ contains
          !! The problem: residual, Jacobian or preconditioner routines.
       type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nst`, `netf`, `ncfn` and those of the nonlinear solver are updated.
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
       real(dp), intent(inout) :: h
          !! Step size.

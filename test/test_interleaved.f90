@@ -4,8 +4,8 @@ module interleaved_m
 
    use iso_c_binding, only: c_f_pointer, c_loc, c_ptr
    use iso_fortran_env, only: real64
-   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
-                    daskr_status, DASKR_BANDED, DASKR_IC_ALGEBRAIC, DASKR_ROOT_FOUND, &
+   use daskr, only: banded_solver, daskr_config, daskr_solver, daskr_statistics, &
+                    daskr_status, DASKR_IC_ALGEBRAIC, DASKR_ROOT_FOUND, &
                     DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED
    implicit none
    integer, parameter :: dp = real64
@@ -115,7 +115,6 @@ contains
       integer, intent(in) :: id
 
       integer :: n
-      type(daskr_callbacks) :: callbacks
       type(daskr_config) :: config
 
       p%id = id
@@ -142,8 +141,7 @@ contains
          p%tend = 4.0e10_dp
          p%multiply = .true.
          p%dtout = 10.0_dp
-         callbacks%res => res1
-         callbacks%roots => rt1
+         p%status = p%solver%initialize(res1, p%neq, config, roots=rt1, nroots=p%nrt)
       case default
          ! Banded chain. Constraint checking in the initial values (`constraints`),
          ! algebraic variables excluded from the error test (all differential), maximum
@@ -163,9 +161,6 @@ contains
          p%ydot(2:n - 1) = zero
          config%rtol = [1.0e-7_dp]
          config%atol = [1.0e-9_dp]
-         config%linear_solver = DASKR_BANDED
-         config%ml = 1
-         config%mu = 1
          config%hmax = 0.2_dp
          config%max_order = 3
          allocate (config%constraints(n), config%algebraic(n))
@@ -176,11 +171,10 @@ contains
          p%tout = 0.3_dp
          p%tend = 1.2_dp
          p%dtout = 0.3_dp
-         callbacks%res => res2
-         callbacks%roots => rt2
-         callbacks%data = c_loc(p%chain)
+         p%status = p%solver%initialize(res2, p%neq, config, roots=rt2, nroots=p%nrt, &
+                                        linear_solver=banded_solver(1, 1), &
+                                        data=c_loc(p%chain))
       end select
-      p%status = p%solver%initialize(callbacks, p%neq, config, nroots=p%nrt)
       if (.not. p%status%ok()) error stop trim(p%status%message())
       p%status = p%solver%start(p%t, p%y, p%ydot)
       if (.not. p%status%ok()) error stop trim(p%status%message())

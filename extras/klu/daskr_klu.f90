@@ -59,18 +59,16 @@ module daskr_klu
 
 contains
 
-   impure function new_klu_solver(colptr, rowind, jac, data) result(solver)
+   impure function new_klu_solver(colptr, rowind, jac) result(solver)
    !! KLU solver for the pattern `colptr`, `rowind` (see [[sparse_solver]]). Without `jac`,
    !! finite differences.
       integer, intent(in) :: colptr(:)
       integer, intent(in) :: rowind(:)
       procedure(sparse_jac_t), optional :: jac
-      type(c_ptr), intent(in), optional :: data
       type(klu_solver) :: solver
 
       call solver%set_pattern(colptr, rowind)
       if (present(jac)) solver%jac => jac
-      if (present(data)) solver%data = data
    end function new_klu_solver
 
    impure subroutine klu_solver_analyze(self, ierr)

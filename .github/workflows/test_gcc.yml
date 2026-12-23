@@ -97,7 +97,7 @@ jobs:
              implicit none
              type(daskr_solver) :: solver
              type(daskr_config) :: config
-             print '(a, i0)', 'default linear solver ', config%linear_solver
+             print '(a, i0)', 'default maximum order ', config%max_order
           end program consumer
           EOF
           LIBDIR=$(dirname "$(find stage_static -name 'libdaskr.a' | head -n 1)")

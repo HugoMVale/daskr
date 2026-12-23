@@ -90,7 +90,7 @@ contains
          !! The problem: residual, Jacobian or preconditioner routines.
       type(daskr_statistics), intent(inout) :: stats
          !! Counters.
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations. Its `cj_setup` is the value of `cj`
          !! at the last setup (`cjold` in DASKR).
       real(dp), intent(in) :: h
@@ -202,8 +202,8 @@ contains
          ! indicator that this has been done.
          if (newton%jcalc == -1) then
             newton%jcalc = 0
-            call solver%setup(problem, stats, t, y, ydot, newton%delta, wt, newton%e, &
-                              cj, h, uround, ires, ierj)
+            call solver%setup(problem, stats, t, y, ydot, newton%delta, wt, cj, h, ires, &
+                              ierj)
             solver%cj_setup = cj
             newton%s = 1e2_dp
             if (ires < 0 .or. ierj /= 0) then
@@ -313,7 +313,7 @@ contains
          !! The problem: residual and preconditioner routines.
       type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nni`, `nre` and those of the linear solver are updated.
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error criterion.

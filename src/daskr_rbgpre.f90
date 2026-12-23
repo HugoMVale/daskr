@@ -4,7 +4,7 @@ module daskr_rbgpre
 !! This module is provided to assist in the generation and solution of preconditioner
 !! matrices for problems arising from reaction-transport systems. More specifically, the
 !! type [[rbg_preconditioner]] is intended as an *auxiliary* tool for the user-supplied
-!! preconditioner callbacks called by [[daskr]] when the Krylov method is selected.
+!! preconditioner of the Krylov method.
 !!
 !! These routines are meant for a DAE system obtained from a system of reaction-transport
 !! PDEs, in which some of the PDE variables obey differential equations, and the rest obey
@@ -48,19 +48,18 @@ module daskr_rbgpre
 !!
 !! ## Usage
 !!
-!! A program holds a [[rbg_preconditioner]] (for example, in the data behind the `data`
-!! pointer of the callbacks) and:
+!! Alone, \(A_R\) is a preconditioner without the spatial coupling:
 !!
-!! * calls `init(mx, my, ns, nsd, nxg, nyg, ierr)` once, to set the mesh and the grouping;
-!!   the object owns all its arrays, so that several objects (with different meshes) can
-!!   coexist, also in different threads;
-!! * calls `setup(rblock, t, u, r0, rwt, cj, ierr)` from its `psetup` callback. The
-!!   argument `r0` is the current value of the reaction vector \(R\), for example saved
-!!   by the user's `res`; alternatively, the program can compute it with `rblock` in
-!!   `psetup`;
-!! * calls `solve(b, ierr)` from its `psolve` callback, for the solution of systems
-!!   \(A_R x = b\), and does any other linear system solving required by the
-!!   preconditioner.
+!! ```fortran
+!! status = solver%initialize(res, neq, config, linear_solver=krylov_solver( &
+!!    rbg_preconditioner(mx, my, ns, nsd, nxg, nyg, rblock)))
+!! ```
+!!
+!! More often it is a factor of a preconditioner that the user writes, an extension of
+!! [[base_preconditioner]] with a component [[rbg_preconditioner]]. The procedures of the
+!! preconditioner then call those of the factor: `initialize`, `setup` and `solve`. If the
+!! program already has the current value of the reaction vector \(R\), for example saved by
+!! `res`, call `factorize` instead of `setup`, which computes it with `rblock`.
 !!
 !! The ID array of the algebraic components is not set by the type; the first `nsd`
 !! variables at each mesh point are the differential ones.
@@ -83,17 +82,16 @@ module daskr_rbgpre
 
    use daskr_kinds, only: dp, i8, one, half
    use daskr_rbdpre, only: rblock_t
+   use daskr_solver_types, only: base_preconditioner, newton_system
    implicit none
    private
 
    public :: rbg_preconditioner
 
-   type :: rbg_preconditioner
+   type, extends(base_preconditioner) :: rbg_preconditioner
    !! Block-diagonal reaction-based preconditioner with block-grouping, for a 2D
-   !! rectangular
-   !! mesh. It owns the mesh and grouping parameters and the factors of the blocks (one
-   !! per
-   !! group).
+   !! rectangular mesh. It owns the mesh and grouping parameters and the factors of the
+   !! blocks (one per group).
    !!
    !! Error flags `ierr` of `setup` and `solve`: `0` success; `k > 0` a zero pivot was
    !! found
@@ -101,12 +99,26 @@ module daskr_rbgpre
    !! is
    !! not initialized or the size of an argument is wrong.
       private
-      integer :: mx = 0
-      integer :: my = 0
-      integer :: ns = 0
-      integer :: nsd = 0
-      integer :: ngx = 0
-      integer :: ngy = 0
+      integer, public :: mx = 0
+         !! Number of mesh points in x-direction, `>= 1`.
+      integer, public :: my = 0
+         !! Number of mesh points in y-direction, `>= 1`.
+      integer, public :: ns = 0
+         !! Number of PDE variables, the size of each block, `>= 1`.
+      integer, public :: nsd = 0
+         !! Number of differential PDE variables: the first `nsd` variables at each spatial
+         !! point have time derivatives, and the remaining `ns - nsd` do not;
+         !! `0 <= nsd <= ns`.
+      integer, public :: nxg = 0
+         !! Number of groups in x-direction, `1 <= nxg <= mx`.
+      integer, public :: nyg = 0
+         !! Number of groups in y-direction, `1 <= nyg <= my`.
+      procedure(rblock_t), pointer, nopass, public :: rblock => null()
+         !! User routine that computes a single block of \(R\).
+      logical :: ready = .false.
+         !! `initialize` succeeded.
+      real(dp), allocatable :: r0(:)
+         !! Reaction vector.
       integer, allocatable :: jigx(:)
          !! Group index in x-direction of each mesh point.
       integer, allocatable :: jigy(:)
@@ -124,12 +136,18 @@ module daskr_rbgpre
       real(dp), allocatable :: uw(:)
          !! Copy of `u`, which is perturbed.
       logical, private :: factored = .false.
-         !! `setup` succeeded since `init`: `solve` can be called.
+         !! `factorize` succeeded since `initialize`: `solve` can be called.
    contains
-      procedure :: init => rbg_preconditioner_init
+      procedure :: check => rbg_preconditioner_check
+      procedure :: initialize => rbg_preconditioner_initialize
+      procedure :: factorize => rbg_preconditioner_factorize
       procedure :: setup => rbg_preconditioner_setup
       procedure :: solve => rbg_preconditioner_solve
    end type rbg_preconditioner
+
+   interface rbg_preconditioner
+      module procedure :: new_rbg_preconditioner
+   end interface rbg_preconditioner
 
 contains
 
@@ -183,7 +201,7 @@ contains
 
    impure subroutine rbg_factor(t, mx, my, mp, mpd, ngx, ngy, jxr, jyr, u, r0, rblock, &
                                 r1, rewt, cj, bd, ipbd, ierr)
-   !! Kernel of `rbg_preconditioner%setup`: generates and factorizes the diagonal blocks
+   !! Kernel of `rbg_preconditioner%factorize`: generates and factorizes the diagonal blocks
    !! of the groups, for a mesh of `mx` by `my` points with `mp` variables per point, the
    !! first `mpd` of them differential, and `ngx` by `ngy` groups with the representative
    !! points `jxr`, `jyr`. `u` is perturbed and restored.
@@ -305,97 +323,129 @@ contains
       if (allocated(self%ipbd)) deallocate (self%ipbd)
       if (allocated(self%r1)) deallocate (self%r1)
       if (allocated(self%uw)) deallocate (self%uw)
+      if (allocated(self%r0)) deallocate (self%r0)
    end subroutine rbg_preconditioner_free
 
-   pure subroutine rbg_preconditioner_init(self, mx, my, ns, nsd, nxg, nyg, ierr)
-   !! Sets the mesh and grouping parameters and allocates the arrays. It can be called
-   !! again to change them.
-      class(rbg_preconditioner), intent(inout) :: self
+   impure function new_rbg_preconditioner(mx, my, ns, nsd, nxg, nyg, rblock) &
+      result(preconditioner)
+   !! Preconditioner with these components (see [[rbg_preconditioner]]).
       integer, intent(in) :: mx
-         !! Number of mesh points in x-direction, `>= 1`.
       integer, intent(in) :: my
-         !! Number of mesh points in y-direction, `>= 1`.
       integer, intent(in) :: ns
-         !! Number of PDE variables, the size of each block, `>= 1`.
       integer, intent(in) :: nsd
-         !! Number of differential PDE variables: the first `nsd` variables at each
-         !! spatial
-         !! point have time derivatives, and the remaining `ns - nsd` do not;
-         !! `0 <= nsd <= ns`.
       integer, intent(in) :: nxg
-         !! Number of groups in x-direction, `1 <= nxg <= mx`.
       integer, intent(in) :: nyg
-         !! Number of groups in y-direction, `1 <= nyg <= my`.
+      procedure(rblock_t) :: rblock
+      type(rbg_preconditioner) :: preconditioner
+
+      preconditioner%mx = mx
+      preconditioner%my = my
+      preconditioner%ns = ns
+      preconditioner%nsd = nsd
+      preconditioner%nxg = nxg
+      preconditioner%nyg = nyg
+      preconditioner%rblock => rblock
+   end function new_rbg_preconditioner
+
+   pure function rbg_preconditioner_check(self, neq) result(ierr)
+   !! Checks the components for a problem of size `neq`: `0` legal; `1`, `2`, `3`, `4`, `5`, `6`: illegal `mx`, `my`,
+   !! `ns`, `nsd`, `nxg`, `nyg`; `7`:
+   !! `neq` is not `ns*mx*my`, or `rblock` is not associated.
+      class(rbg_preconditioner), intent(in) :: self
+      integer, intent(in) :: neq
+      integer :: ierr
+
+      if (self%mx < 1) then
+         ierr = 1
+      else if (self%my < 1) then
+         ierr = 2
+      else if (self%ns < 1) then
+         ierr = 3
+      else if (self%nsd < 0 .or. self%nsd > self%ns) then
+         ierr = 4
+      else if (self%nxg < 1 .or. self%nxg > self%mx) then
+         ierr = 5
+      else if (self%nyg < 1 .or. self%nyg > self%my) then
+         ierr = 6
+      else if (int(self%ns, i8)*self%mx*self%my /= neq &
+               .or. .not. associated(self%rblock)) then
+         ierr = 7
+      else
+         ierr = 0
+      end if
+   end function rbg_preconditioner_check
+
+   impure subroutine rbg_preconditioner_initialize(self, neq, ierr)
+   !! Checks the components and allocates the arrays. The object is unusable after an error;
+   !! after out of memory it holds no memory.
+      class(rbg_preconditioner), intent(inout) :: self
+      integer, intent(in) :: neq
+         !! Problem size, `ns*mx*my`.
       integer, intent(out) :: ierr
-         !! `0` success; `1` to `6`: illegal `mx`, `my`, `ns`, `nsd`, `nxg`, `nyg`; `7`:
-         !! out of memory (or an array with more than `huge(0)` elements). The object is
-         !! unusable after an error; after
-         !! out of memory it holds no memory.
+         !! `0` success; `-1` illegal components (see `check`); `1` out of memory (or an
+         !! array with more than `huge(0)` elements).
 
       integer :: maxm
       integer, allocatable :: jgx(:), jgy(:)
 
-      self%ns = 0
+      self%ready = .false.
       self%factored = .false.
-      if (mx < 1) then
-         ierr = 1
-      else if (my < 1) then
-         ierr = 2
-      else if (ns < 1) then
-         ierr = 3
-      else if (nsd < 0 .or. nsd > ns) then
-         ierr = 4
-      else if (nxg < 1 .or. nxg > mx) then
-         ierr = 5
-      else if (nyg < 1 .or. nyg > my) then
-         ierr = 6
-      else
-         ierr = 0
-      end if
+      ierr = 0
+      if (self%check(neq) /= 0) ierr = -1
       if (ierr /= 0) return
 
-      self%mx = mx
-      self%my = my
-      self%ns = ns
-      self%nsd = nsd
-      self%ngx = nxg
-      self%ngy = nyg
-
-      maxm = max(mx, my)
       call rbg_preconditioner_free(self)
-      if (int(ns, i8)*ns*nxg*nyg > huge(0) .or. int(ns, i8)*mx*my > huge(0) &
-          .or. int(maxm, i8) + 1 > huge(0)) then
-         ierr = 7
-         self%ns = 0
-         return
-      end if
+      ierr = 1
+      maxm = max(self%mx, self%my)
+      if (int(self%ns, i8)*self%ns*self%nxg*self%nyg > huge(0) &
+          .or. int(maxm, i8) + 1 > huge(0)) return
       allocate (jgx(maxm + 1), jgy(maxm + 1), self%jigx(maxm), self%jigy(maxm), &
                 self%jxr(maxm), self%jyr(maxm), stat=ierr)
       if (ierr == 0) then
-         allocate (self%bd(ns*ns*nxg*nyg), self%ipbd(ns*nxg*nyg), self%r1(ns), &
-                   self%uw(ns*mx*my), stat=ierr)
+         allocate (self%bd(self%ns**2*self%nxg*self%nyg), &
+                   self%ipbd(self%ns*self%nxg*self%nyg), self%r1(self%ns), &
+                   self%uw(neq), self%r0(neq), stat=ierr)
       end if
       if (ierr /= 0) then
-         ierr = 7
-         self%ns = 0
+         ierr = 1
          call rbg_preconditioner_free(self)
          return
       end if
-      call set_grouping(mx, nxg, jgx, self%jigx, self%jxr)
-      call set_grouping(my, nyg, jgy, self%jigy, self%jyr)
-
+      call set_grouping(self%mx, self%nxg, jgx, self%jigx, self%jxr)
+      call set_grouping(self%my, self%nyg, jgy, self%jigy, self%jyr)
       self%bd = 0
       self%ipbd = 0
+      self%ready = .true.
 
-   end subroutine rbg_preconditioner_init
+   end subroutine rbg_preconditioner_initialize
 
-   impure subroutine rbg_preconditioner_setup(self, rblock, t, u, r0, rwt, cj, ierr)
+   impure subroutine rbg_preconditioner_setup(self, system, ierr)
+   !! Computes the reaction vector with `rblock`, then calls `factorize`.
+      class(rbg_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      integer, intent(out) :: ierr
+
+      integer :: j, jx, jy
+
+      ierr = -99
+      if (.not. self%ready .or. system%neq /= self%ns*self%mx*self%my) return
+      self%uw = system%y
+      j = 1
+      do jy = 1, self%my
+         do jx = 1, self%mx
+            call self%rblock(system%t, jx, jy, self%uw(j), self%r0(j))
+            j = j + self%ns
+         end do
+      end do
+      call self%factorize(system%t, system%y, self%r0, system%weights, system%cj, ierr)
+
+   end subroutine rbg_preconditioner_setup
+
+   impure subroutine rbg_preconditioner_factorize(self, t, u, r0, rwt, cj, ierr)
    !! Generates the block-diagonal matrix \(c_J I_d - \partial R/ \partial u\) by
    !! difference quotients, one block per group, and factorizes each block ([[dgefa]]).
-   !! To be called from `psetup`.
+   !!
       class(rbg_preconditioner), intent(inout) :: self
-      procedure(rblock_t) :: rblock
-         !! User routine that computes a single block of \(R\).
       real(dp), intent(in) :: t
          !! Independent variable.
       real(dp), intent(in) :: u(:)
@@ -411,7 +461,7 @@ contains
 
       ierr = 0
       self%factored = .false.
-      if (self%ns < 1) then
+      if (.not. self%ready) then
          ierr = -99
          return
       end if
@@ -421,29 +471,30 @@ contains
          return
       end if
       self%uw = u
-      call rbg_factor(t, self%mx, self%my, self%ns, self%nsd, self%ngx, self%ngy, &
-                      self%jxr, self%jyr, self%uw, r0, rblock, self%r1, rwt, cj, &
+      call rbg_factor(t, self%mx, self%my, self%ns, self%nsd, self%nxg, self%nyg, &
+                      self%jxr, self%jyr, self%uw, r0, self%rblock, self%r1, rwt, cj, &
                       self%bd, self%ipbd, ierr)
       self%factored = ierr == 0
 
-   end subroutine rbg_preconditioner_setup
+   end subroutine rbg_preconditioner_factorize
 
-   pure subroutine rbg_preconditioner_solve(self, b, ierr)
-   !! Solves \(A_R x = b\) with the LU factors of the last `setup` ([[dgesl]]). To be
-   !! called from `psolve`.
-      class(rbg_preconditioner), intent(in) :: self
-      real(dp), intent(inout) :: b(:)
+   impure subroutine rbg_preconditioner_solve(self, system, b, ierr)
+   !! Solves \(A_R x = b\) with the LU factors of the last `setup` or `factorize`
+   !! ([[dgesl]]).
+      class(rbg_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
          !! Right-hand side on entry, solution on return.
       integer, intent(out) :: ierr
-         !! `0` success; `-99` no successful `setup` since `init`, or wrong size of `b`.
+         !! `0` success; `-99` no successful `setup` or `factorize` since `initialize`, or
+         !! wrong size.
 
-      if (.not. self%factored .or. self%ns < 1 &
-          .or. size(b) /= self%ns*self%mx*self%my) then
+      if (.not. self%factored .or. system%neq /= self%ns*self%mx*self%my) then
          ierr = -99
          return
       end if
       ierr = 0
-      call rbg_solve(self%mx, self%my, self%ns, self%ngx, self%jigx, self%jigy, b, &
+      call rbg_solve(self%mx, self%my, self%ns, self%nxg, self%jigx, self%jigy, b, &
                      self%bd, self%ipbd)
 
    end subroutine rbg_preconditioner_solve

@@ -11,11 +11,10 @@ module daskr_banpre
 !! \(J\) as the preconditioner and to solve the resulting banded linear system, in
 !! conjunction with the Krylov method option.
 !!
-!! Other than the user-supplied residual routine `res` defining \(G(t,y,\dot{y})\), the only
-!! other inputs required by these routines are the half-bandwidth parameters \(\mathrm{ml}\)
-!! and \(\mathrm{mu}\) of the approximate banded Jacobian. If the system size is \(\mathrm{neq}\),
-!! the half-bandwidths are defined as integers between 0 and \(\mathrm{neq} -1\) such that
-!! only elements with indices \((i,j)\) satisfying \( -\mathrm{ml} \le j, i \le \mathrm{mu} \)
+!! The only inputs are the half-bandwidth parameters \(\mathrm{ml}\) and
+!! \(\mathrm{mu}\) of the approximate banded Jacobian. If the system size is
+!! \(\mathrm{neq}\), the half-bandwidths are integers between 0 and \(\mathrm{neq} -1\) such that
+!! only elements with indices \((i,j)\) satisfying \( -\mathrm{ml} \le j - i \le \mathrm{mu} \)
 !! are to be retained in the preconditioner. For example, if \(\mathrm{ml} = \mathrm{mu} = 0\),
 !! a diagonal matrix will be generated as the preconditioner. The banded preconditioner is
 !! obtained by difference quotient approximations. If the true problem Jacobian is not banded
@@ -24,42 +23,39 @@ module daskr_banpre
 !!
 !! ## Usage
 !!
-!! A program holds a [[banded_preconditioner]] (for example, in the data behind the
-!! `data` pointer of the callbacks) and:
+!! ```fortran
+!! status = solver%initialize(res, neq, config, &
+!!                            linear_solver=krylov_solver(banded_preconditioner(ml, mu)))
+!! ```
 !!
-!! * calls `init(neq, ml, mu, ierr)` once, before the integration;
-!! * calls `setup(res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)` from its `psetup`
-!!   callback, passing the `res` and `data` of the problem and the arguments of `psetup`;
-!! * calls `solve(b, ierr)` from its `psolve` callback.
-!!
-!! The object owns its work arrays, so that several objects can be used at the same time,
-!! also in different threads.
+!! It can also be a part of a preconditioner that the user writes, whose procedures then call
+!! `initialize`, `setup` and `solve` of the part.
 !!
 !! ## Example
 !!
 !! The program [[example_heat]] demonstrates the use of this preconditioner.
 
-   use iso_c_binding, only: c_ptr
    use daskr_kinds, only: dp, i8, one
-   use daskr_problem, only: res_t
+   use daskr_linpack, only: dgbfa, dgbsl
+   use daskr_solver_types, only: base_preconditioner, newton_system
    implicit none
    private
 
    public :: banded_preconditioner
 
-   type :: banded_preconditioner
+   type, extends(base_preconditioner) :: banded_preconditioner
    !! Banded approximation of the iteration matrix, by finite differences, and its LU
    !! factors. It owns all its data.
    !!
    !! Error flags `ierr` of `setup` and `solve`: `0` success; `> 0` the matrix is singular
-   !! (recoverable: DASKR tries a smaller step); the nonzero `ierr` set by `res` (positive
-   !! recoverable, negative stop), as it is, without further calls of `res`; `-99` the
-   !! object is not initialized or `neq` differs from the size given to `init`.
-      integer, public :: nre = 0
-         !! Number of calls of `res` made by `setup`, since `init`.
+   !! (recoverable: DASKR tries a smaller step), or a recoverable failure of the residual;
+   !! `< 0` the residual stops the integration, or (`-99`) the object is not initialized or
+   !! `neq` differs from the size given to `initialize`.
+      integer :: ml = 0
+         !! Lower half-bandwidth, `0 <= ml <= neq - 1`.
+      integer :: mu = 0
+         !! Upper half-bandwidth, `0 <= mu <= neq - 1`.
       integer, private :: neq = 0
-      integer, private :: ml = 0
-      integer, private :: mu = 0
       real(dp), allocatable, private :: p(:)
          !! Band storage of LINPACK of the matrix, then of its LU factors.
       real(dp), allocatable, private :: ysave(:)
@@ -71,12 +67,17 @@ module daskr_banpre
       real(dp), allocatable, private :: wk(:)
       integer, allocatable, private :: ipvt(:)
       logical, private :: factored = .false.
-         !! `setup` succeeded since `init`: `solve` can be called.
+         !! `setup` succeeded since `initialize`: `solve` can be called.
    contains
-      procedure :: init => banded_preconditioner_init
+      procedure :: check => banded_preconditioner_check
+      procedure :: initialize => banded_preconditioner_initialize
       procedure :: setup => banded_preconditioner_setup
       procedure :: solve => banded_preconditioner_solve
    end type banded_preconditioner
+
+   interface banded_preconditioner
+      module procedure :: new_banded_preconditioner
+   end interface banded_preconditioner
 
 contains
 
@@ -165,115 +166,99 @@ contains
       if (allocated(self%ipvt)) deallocate (self%ipvt)
    end subroutine banded_preconditioner_free
 
-   pure subroutine banded_preconditioner_init(self, neq, ml, mu, ierr)
-   !! Sets the dimensions and allocates the arrays of the preconditioner. It can be called
-   !! again to change them.
-      class(banded_preconditioner), intent(inout) :: self
-      integer, intent(in) :: neq
-         !! Problem size.
+   pure function new_banded_preconditioner(ml, mu) result(preconditioner)
+   !! Banded preconditioner with the half-bandwidths `ml` and `mu`.
       integer, intent(in) :: ml
-         !! Lower half-bandwidth, `0 <= ml <= neq - 1`.
       integer, intent(in) :: mu
-         !! Upper half-bandwidth, `0 <= mu <= neq - 1`.
-      integer, intent(out) :: ierr
-         !! `0` success; `1` illegal `neq` (`< 1`); `2` illegal `ml`; `3` illegal `mu`;
-         !! `4` out of memory (or an array with more than `huge(0)` elements). The object
-         !! is unusable after an error; after
-         !! out of memory it holds no memory.
+      type(banded_preconditioner) :: preconditioner
 
-      integer :: nsave
-      self%neq = 0
-      self%factored = .false.
+      preconditioner%ml = ml
+      preconditioner%mu = mu
+   end function new_banded_preconditioner
+
+   pure function banded_preconditioner_check(self, neq) result(ierr)
+   !! Checks the options for a problem of size `neq`: `0` legal; `1` illegal `neq` (`< 1`);
+   !! `2` illegal `ml`; `3` illegal `mu`.
+      class(banded_preconditioner), intent(in) :: self
+      integer, intent(in) :: neq
+      integer :: ierr
+
       if (neq < 1) then
          ierr = 1
-      else if (ml < 0 .or. ml > neq - 1) then
+      else if (self%ml < 0 .or. self%ml > neq - 1) then
          ierr = 2
-      else if (mu < 0 .or. mu > neq - 1) then
+      else if (self%mu < 0 .or. self%mu > neq - 1) then
          ierr = 3
       else
          ierr = 0
       end if
+   end function banded_preconditioner_check
+
+   impure subroutine banded_preconditioner_initialize(self, neq, ierr)
+   !! Checks the options and allocates the arrays. The object is unusable after an error;
+   !! after out of memory it holds no memory.
+      class(banded_preconditioner), intent(inout) :: self
+      integer, intent(in) :: neq
+         !! Problem size.
+      integer, intent(out) :: ierr
+         !! `0` success; `-1` illegal options (see `check`); `1` out of memory (or an array
+         !! with more than `huge(0)` elements).
+
+      integer :: nsave
+
+      self%neq = 0
+      self%factored = .false.
+      ierr = 0
+      if (self%check(neq) /= 0) ierr = -1
       if (ierr /= 0) return
 
-      self%neq = neq
-      self%nre = 0
-      self%ml = ml
-      self%mu = mu
       call banded_preconditioner_free(self)
-      if ((2_i8*ml + mu + 1)*neq > huge(0) .or. int(neq, i8) + 1 > huge(0)) then
-         ierr = 4
-         self%neq = 0
-         return
-      end if
-      nsave = neq/(ml + mu + 1) + 1
-      allocate (self%p((2*ml + mu + 1)*neq), self%ysave(nsave), self%ydsave(nsave), &
-                self%yw(neq), self%ydw(neq), self%wk(neq), self%ipvt(neq), stat=ierr)
+      ierr = 1
+      if ((2_i8*self%ml + self%mu + 1)*neq > huge(0) .or. int(neq, i8) + 1 > huge(0)) return
+      nsave = neq/(self%ml + self%mu + 1) + 1
+      allocate (self%p((2*self%ml + self%mu + 1)*neq), self%ysave(nsave), &
+                self%ydsave(nsave), self%yw(neq), self%ydw(neq), self%wk(neq), &
+                self%ipvt(neq), stat=ierr)
       if (ierr /= 0) then
-         ierr = 4
-         self%neq = 0
+         ierr = 1
          call banded_preconditioner_free(self)
          return
       end if
+      self%neq = neq
       self%p = 0
       self%ipvt = 0
 
-   end subroutine banded_preconditioner_init
+   end subroutine banded_preconditioner_initialize
 
-   impure subroutine banded_preconditioner_setup(self, res, data, neq, t, y, ydot, savr, &
-                                                 rwt, h, cj, ierr)
+   impure subroutine banded_preconditioner_setup(self, system, ierr)
    !! Computes the banded approximation of the iteration matrix, by
-   !! `min(ml + mu + 1, neq)` calls of `res`, and its LU factorization ([[dgbfa]]). To
-   !! be called from `psetup`.
-      use daskr_linpack, only: dgbfa
-
+   !! `min(ml + mu + 1, neq)` residuals, and its LU factorization ([[dgbfa]]).
       class(banded_preconditioner), intent(inout) :: self
-      procedure(res_t) :: res
-         !! Residual of the problem.
-      type(c_ptr), intent(in) :: data
-         !! User data, passed to `res`.
-      integer, intent(in) :: neq
-         !! Problem size.
-      real(dp), intent(in) :: t
-         !! Independent variable.
-      real(dp), intent(in) :: y(neq)
-         !! Solution.
-      real(dp), intent(in) :: ydot(neq)
-         !! Derivative of the solution.
-      real(dp), intent(in) :: savr(neq)
-         !! Residual at `(t, y, ydot)`.
-      real(dp), intent(in) :: rwt(neq)
-         !! Reciprocal error weights.
-      real(dp), intent(in) :: h
-         !! Step size.
-      real(dp), intent(in) :: cj
-         !! Scalar of the iteration matrix.
+      type(newton_system), intent(inout) :: system
       integer, intent(out) :: ierr
-         !! `0` success; `> 0` singular matrix; the `ierr` of `res`, if nonzero; `-99` not
-         !! initialized or wrong `neq`.
 
-      integer :: j, mba, ml, mu
+      integer :: j, ml, mu, neq
 
       ierr = 0
       self%factored = .false.
+      neq = system%neq
       if (self%neq < 1 .or. neq /= self%neq) then
          ierr = -99
          return
       end if
       ml = self%ml
       mu = self%mu
-      mba = min(ml + mu + 1, neq)
-      self%yw = y
-      self%ydw = ydot
+      self%yw = system%y
+      self%ydw = system%ydot
 
-      do j = 1, mba
-         call ban_perturb(j, neq, ml + mu + 1, h, cj, rwt, self%yw, self%ydw, &
-                          self%ysave, self%ydsave)
-         ierr = 0
-         call res(neq, t, self%yw, self%ydw, cj, self%wk, ierr, data)
-         self%nre = self%nre + 1
+      do j = 1, min(ml + mu + 1, neq)
+         call ban_perturb(j, neq, ml + mu + 1, system%h, system%cj, system%weights, &
+                          self%yw, self%ydw, self%ysave, self%ydsave)
+         call system%eval_residual(self%yw, self%ydw, self%wk, ierr)
          if (ierr /= 0) return
-         call ban_difference(j, neq, ml, mu, h, rwt, self%wk, savr, self%yw, self%ydw, &
-                             self%ysave, self%ydsave, self%p)
+         call ban_difference(j, neq, ml, mu, system%h, system%weights, self%wk, &
+                             system%residual, self%yw, self%ydw, self%ysave, &
+                             self%ydsave, self%p)
       end do
 
       call dgbfa(self%p, 2*ml + mu + 1, neq, ml, mu, self%ipvt, ierr)
@@ -281,18 +266,16 @@ contains
 
    end subroutine banded_preconditioner_setup
 
-   pure subroutine banded_preconditioner_solve(self, b, ierr)
-   !! Solves \(P x = b\) with the LU factors of the last `setup` ([[dgbsl]]). To be called
-   !! from `psolve`.
-      use daskr_linpack, only: dgbsl
-
-      class(banded_preconditioner), intent(in) :: self
-      real(dp), intent(inout) :: b(:)
+   impure subroutine banded_preconditioner_solve(self, system, b, ierr)
+   !! Solves \(P x = b\) with the LU factors of the last `setup` ([[dgbsl]]).
+      class(banded_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
          !! Right-hand side on entry, solution on return.
       integer, intent(out) :: ierr
-         !! `0` success; `-99` no successful `setup` since `init`, or wrong size of `b`.
+         !! `0` success; `-99` no successful `setup` since `initialize`, or wrong size.
 
-      if (.not. self%factored .or. self%neq < 1 .or. size(b) /= self%neq) then
+      if (.not. self%factored .or. system%neq /= self%neq) then
          ierr = -99
          return
       end if

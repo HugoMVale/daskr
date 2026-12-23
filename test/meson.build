@@ -17,6 +17,10 @@ foreach t : tests
   test_sources = files('test_@0@.f90'.format(t.underscorify()), 'test_utils.f90')
   if t == 'solver_types'
     test_sources += files('solver_problem.f90')
+  elif t == 'api' or t == 'capi'
+    test_sources += files('api_options.f90')
+  elif t == 'preconditioners' or t == 'sparskit'
+    test_sources += files('preconditioner_calls.f90')
   endif
   exe = executable(
     'test-@0@'.format(t),

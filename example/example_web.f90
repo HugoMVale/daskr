@@ -3,7 +3,8 @@ module web_m
 
    use iso_c_binding, only: c_f_pointer, c_ptr
    use iso_fortran_env, only: real64
-   use daskr, only: rbd_preconditioner, rbg_preconditioner
+   use daskr, only: base_preconditioner, newton_system, rbd_preconditioner, &
+                    rbg_preconditioner
    implicit none
    integer, parameter :: dp = real64
    real(dp), parameter :: zero = 0.0_dp
@@ -70,26 +71,32 @@ module web_m
       !! at each mesh point, the first `np` components are differential.
 
    type :: web_data
-   !! User data: the choices of the preconditioner, the preconditioners, and the
-   !! interaction rates that `res` saves for them.
+   !! User data: the interaction rates that `res` saves for the preconditioner.
+      real(dp) :: r(neq) = zero
+         !! The current vector \(R\) of interaction rates, saved by `res` (through `f`).
+   end type web_data
+
+   type, extends(base_preconditioner) :: web_preconditioner
+   !! Product of a reaction-based factor and a spatial factor.
       integer :: jpre = 3
          !! Preconditioner flag: 1 = reaction factor \(A_R\), 2 = spatial factor
          !! \(A_S\), 3 = \(A_S A_R\), 4 = \(A_R A_S\).
       logical :: grouping = .false.
          !! Block-grouping in the reaction factor: use `rbg` instead of `rbd`.
-      real(dp) :: r(neq) = zero
-         !! The current vector \(R\) of interaction rates, saved by `res` (through `f`)
-         !! for the preconditioner.
       type(rbd_preconditioner) :: rbd
-         !! Reaction-based preconditioner, without block-grouping.
+         !! Reaction-based factor, without block-grouping.
       type(rbg_preconditioner) :: rbg
-         !! Reaction-based preconditioner, with block-grouping.
-   end type web_data
+         !! Reaction-based factor, with block-grouping.
+   contains
+      procedure :: initialize => web_preconditioner_initialize
+      procedure :: setup => web_preconditioner_setup
+      procedure :: solve => web_preconditioner_solve
+   end type web_preconditioner
 
    public :: np, ns, mx, my, neq, nrt
    public :: aa, ee, gg, bb, dprey, dpred, alpha, beta
-   public :: algebraic, web_data
-   public :: cinit, output_header, output, res, psetup, psolve, root, c1_average
+   public :: algebraic, web_data, web_preconditioner
+   public :: cinit, output_header, output, rates, res, root, c1_average
 
 contains
 
@@ -272,82 +279,73 @@ contains
 
    end subroutine rates
 
-   impure subroutine psetup(neq, t, c, cdot, savr, rwt, h, cj, ierr, data)
-   !! This routine interfaces to the type-bound procedure `setup` of the preconditioner
-   !! [[rbd_preconditioner]] or [[rbg_preconditioner]], depending on the flag `grouping`,
-   !! to generate and preprocess the block-diagonal Jacobian corresponding to the
-   !! reaction term.
-   !!
-   !! * If `grouping` is false, we call `rbd%setup`, without block-grouping.
-   !! * If `grouping` is true, we call `rbg%setup`, with block-grouping.
-   !!
-   !! The vector `r` of the user data, containing the current \(R\) vector, is passed as
-   !! argument `r0`, consistent with the loading of `r` in subroutine `f`. The procedure
-   !! `rates` is passed as the routine which computes the individual blocks of \(R\).
+   impure subroutine web_preconditioner_initialize(self, neq, ierr)
+   !! Initializes the reaction-based factor.
 
+      class(web_preconditioner), intent(inout) :: self
       integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: c(neq)
-      real(dp), intent(in) :: cdot(neq)
-      real(dp), intent(in) :: savr(neq)
-      real(dp), intent(in) :: rwt(neq)
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: cj
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
+      integer, intent(out) :: ierr
+
+      if (self%grouping) then
+         call self%rbg%initialize(neq, ierr)
+      else
+         call self%rbd%initialize(neq, ierr)
+      end if
+
+   end subroutine web_preconditioner_initialize
+
+   impure subroutine web_preconditioner_setup(self, system, ierr)
+   !! Generates and factorizes the block-diagonal Jacobian corresponding to the reaction
+   !! term, with or without block-grouping. The vector `r` of the user data, containing the
+   !! current \(R\) vector, is passed as argument `r0`, consistent with the loading of `r` in
+   !! subroutine `f`. (`setup` of the factor, instead of `factorize`, would compute it.)
+
+      class(web_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      integer, intent(out) :: ierr
 
       type(web_data), pointer :: d
 
-      call c_f_pointer(data, d)
-      if (d%grouping) then
-         call d%rbg%setup(rates, t, c, d%r, rwt, cj, ierr)
+      call c_f_pointer(system%data, d)
+      if (self%grouping) then
+         call self%rbg%factorize(system%t, system%y, d%r, system%weights, system%cj, ierr)
       else
-         call d%rbd%setup(rates, t, c, d%r, rwt, cj, ierr)
+         call self%rbd%factorize(system%t, system%y, d%r, system%weights, system%cj, ierr)
       end if
 
-   end subroutine psetup
+   end subroutine web_preconditioner_setup
 
-   impure subroutine psolve(neq, t, c, cdot, savr, rwt, cj, epslin, b, ierr, data)
+   impure subroutine web_preconditioner_solve(self, system, b, ierr)
    !! This routine applies the inverse of a product preconditioner matrix to the vector in
    !! the array `b`. Depending on the flag `jpre`, this involves a call to `gauss_seidel`,
    !! for the inverse of the spatial factor, and/or a call to `rbd%solve` or `rbg%solve`
    !! for the inverse of the reaction-based factor
-   !! \(c_J I_d - \partial R / \partial y \). If `grouping` is false, the latter factor
-   !! does not use block-grouping and `rbd%solve` is called. Otherwise, block-grouping is
-   !! used and `rbg%solve` is called. The array `b` is overwritten with the solution.
+   !! \(c_J I_d - \partial R / \partial y \), without or with block-grouping. The array `b`
+   !! is overwritten with the solution.
 
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: c(neq)
-      real(dp), intent(in) :: cdot(neq)
-      real(dp), intent(in) :: savr(neq)
-      real(dp), intent(in) :: rwt(neq)
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: epslin
-      real(dp), intent(inout) :: b(neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
+      class(web_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
 
-      type(web_data), pointer :: d
       real(dp) :: hl0
 
-      call c_f_pointer(data, d)
       ierr = 0
-      hl0 = one/cj
+      hl0 = one/system%cj
 
-      if (d%jpre == 2 .or. d%jpre == 3) call gauss_seidel(hl0, b)
+      if (self%jpre == 2 .or. self%jpre == 3) call gauss_seidel(hl0, b)
 
-      if (d%jpre /= 2) then
-         if (d%grouping) then
-            call d%rbg%solve(b, ierr)
+      if (self%jpre /= 2) then
+         if (self%grouping) then
+            call self%rbg%solve(system, b, ierr)
          else
-            call d%rbd%solve(b, ierr)
+            call self%rbd%solve(system, b, ierr)
          end if
       end if
 
-      if (d%jpre == 4) call gauss_seidel(hl0, b)
+      if (self%jpre == 4) call gauss_seidel(hl0, b)
 
-   end subroutine psolve
+   end subroutine web_preconditioner_solve
 
    pure subroutine gauss_seidel(hl0, z)
    !! This routine provides the inverse of the spatial factor for a product preconditioner
@@ -546,11 +544,12 @@ program example_web
 !! * [[rbg_preconditioner]] (module [[daskr_rbgpre]]) with block-grouping.
 !!
 !! These types are provided separately for general use on reaction-transport problems. The
-!! program keeps them in its user data (the derived type `web_data`), together with the
-!! interaction rates that `res` saves for them; the user data reach the callbacks as a
-!! `type(c_ptr)` (`c_loc` in the program, `c_f_pointer` in the callbacks). The initial
-!! values are made consistent with `correct_initial`; the integration then starts from
-!! them.
+!! preconditioner of this program, the type `web_preconditioner`, has them as components, and
+!! combines them with the spatial factor. The interaction rates that `res` saves for the
+!! preconditioner are in the user data (the derived type `web_data`), which reach the
+!! procedures as a `type(c_ptr)` (`c_loc` in the program, `c_f_pointer` in the procedures).
+!! The initial values are made consistent with `correct_initial`; the integration then
+!! starts from them.
 !!
 !! Two output files are written: `example_web_d.out` with the problem description and
 !! performance statistics, and `example_web_c.out` with the solution at the output times.
@@ -569,22 +568,23 @@ program example_web
 
    use iso_c_binding, only: c_loc
    use iso_fortran_env, only: real64
-   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
-                    daskr_status, DASKR_BANDED, DASKR_KRYLOV, DASKR_IC_ALGEBRAIC, &
-                    DASKR_ROOT_FOUND
+   use daskr, only: banded_solver, base_linear_solver, daskr_config, daskr_solver, &
+                    daskr_statistics, daskr_status, krylov_solver, rbd_preconditioner, &
+                    rbg_preconditioner, DASKR_IC_ALGEBRAIC, DASKR_ROOT_FOUND
    use web_m, only: aa, algebraic, alpha, bb, beta, dpred, dprey, ee, gg, mx, my, neq, &
-                    np, nrt, ns, web_data, c1_average, cinit, output, output_header, &
-                    psetup, psolve, res, root
+                    np, nrt, ns, web_data, web_preconditioner, c1_average, cinit, output, &
+                    output_header, rates, res, root
    implicit none
    integer, parameter :: dp = real64
    real(dp), parameter :: zero = 0.0_dp
    real(dp), parameter :: one = 1.0_dp
 
    integer, parameter :: nout = 18
-   integer :: ierr, iout, jroot(nrt), ldout, lcout, meth, ng, nli_prev, nni_prev, nxg, nyg
+   integer :: iout, jroot(nrt), ldout, lcout, meth, ng, nli_prev, nni_prev, nxg, nyg
    real(dp) :: c(neq), cdot(neq), pred_ic, t, tout
    type(web_data), target :: d
-   type(daskr_callbacks) :: callbacks
+   type(web_preconditioner) :: preconditioner
+   class(base_linear_solver), allocatable :: linear_solver
    type(daskr_config) :: config
    type(daskr_solver) :: solver
    type(daskr_status) :: status
@@ -593,14 +593,6 @@ program example_web
    ! Open output files.
    open (newunit=ldout, file='example_web_d.out', action='write', position='rewind')
    open (newunit=lcout, file='example_web_c.out', action='write', position='rewind')
-
-   ! The procedures of the problem, and the user data, which the solver passes to them as
-   ! a C pointer. The preconditioner procedures are used only in the Krylov cases.
-   callbacks%res => res
-   callbacks%psetup => psetup
-   callbacks%psolve => psolve
-   callbacks%roots => root
-   callbacks%data = c_loc(d)
 
    write (ldout, '(a, /)') 'example_web: example program for DASKR'
    write (ldout, '(a, i4)') 'Food web problem with NS species, NS =', ns
@@ -649,8 +641,7 @@ program example_web
    !          factor in the preconditioner.
    do meth = 0, 2
 
-      config%linear_solver = merge(DASKR_BANDED, DASKR_KRYLOV, meth == 0)
-      d%grouping = meth == 2
+      preconditioner%grouping = meth == 2
 
       if (meth == 0) then
          write (ldout, '(/, 80("."), //, a)') 'Linear solver method: direct (banded)'
@@ -659,10 +650,9 @@ program example_web
       end if
 
       ! In the case of the direct method, set the half-bandwidths. The iteration matrix is
-      ! approximated by difference quotients, since there is no `jac` callback.
+      ! approximated by difference quotients, since there is no routine `jac`.
       if (meth == 0) then
-         config%ml = mx*ns
-         config%mu = mx*ns
+         linear_solver = banded_solver(ml=mx*ns, mu=mx*ns)
          write (ldout, '(a, i4)') &
             'Difference-quotient banded Jacobian, half-bandwidths =', mx*ns
       end if
@@ -675,27 +665,26 @@ program example_web
          !  jpre = 2 means spatial factor (Gauss-Seidel) A_S
          !  jpre = 3 means A_S * A_R
          !  jpre = 4 means A_R * A_S
-         d%jpre = 3
-         write (ldout, '(a, i3)') 'Preconditioner flag is JPRE =', d%jpre
+         preconditioner%jpre = 3
+         write (ldout, '(a, i3)') 'Preconditioner flag is JPRE =', preconditioner%jpre
          write (ldout, '(a)') &
             '(1 = reaction factor A_R, 2 = spatial factor A_S, 3 = A_S*A_R, 4 = A_R*A_S)'
 
          ! Set the 2D mesh parameters and block-grouping data of the reaction-based
          ! preconditioner (the differential components are the first `np` of each block).
-         if (.not. d%grouping) then
-            call d%rbd%init(mx, my, ns, np, ierr)
-            if (ierr /= 0) error stop 'Illegal parameters of the preconditioner'
+         if (.not. preconditioner%grouping) then
+            preconditioner%rbd = rbd_preconditioner(mx, my, ns, np, rates)
             write (ldout, '(a)') 'No block-grouping in reaction factor'
          else
             nxg = 5
             nyg = 5
             ng = nxg*nyg
-            call d%rbg%init(mx, my, ns, np, nxg, nyg, ierr)
-            if (ierr /= 0) error stop 'Illegal parameters of the preconditioner'
+            preconditioner%rbg = rbg_preconditioner(mx, my, ns, np, nxg, nyg, rates)
             write (ldout, '(a)') 'Block-grouping in reaction factor'
             write (ldout, '(a, i5, a, i3, a, i3, a)') &
                'Number of groups =', ng, ' (NGX by NGY, NGX =', nxg, ',  NGY =', nyg, ')'
          end if
+         linear_solver = krylov_solver(preconditioner)
       end if
 
       ! Set the initial t and tout, and set the initial values.
@@ -703,8 +692,10 @@ program example_web
       tout = 1.0e-8_dp
       call cinit(pred_ic, c, cdot)
 
-      ! Check the configuration, allocate the solver, and set the initial point.
-      status = solver%initialize(callbacks, neq, config, nroots=nrt)
+      ! Give the problem, the linear solver and the user data (a C pointer); check the
+      ! configuration, and allocate. Then set the initial point.
+      status = solver%initialize(res, neq, config, roots=root, nroots=nrt, &
+                                 linear_solver=linear_solver, data=c_loc(d))
       if (.not. status%ok()) error stop trim(status%message())
       status = solver%start(t, c, cdot)
       if (.not. status%ok()) error stop trim(status%message())

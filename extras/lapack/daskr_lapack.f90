@@ -4,7 +4,7 @@ module daskr_lapack
 !! matrices from about 50 equations, with an optimized LAPACK; slower for matrices with
 !! many zeros, which LINPACK skips.
 
-   use daskr, only: banded_solver, dense_solver
+   use daskr, only: banded_solver, dense_solver, jac_t
    use iso_fortran_env, only: real64
    implicit none
    private
@@ -26,6 +26,10 @@ module daskr_lapack
       procedure :: factorize => lapack_banded_solver_factorize
       procedure :: backsolve => lapack_banded_solver_backsolve
    end type lapack_banded_solver
+
+   interface lapack_dense_solver
+      module procedure :: new_lapack_dense_solver
+   end interface lapack_dense_solver
 
    interface lapack_banded_solver
       module procedure :: new_lapack_banded_solver
@@ -73,6 +77,14 @@ module daskr_lapack
 
 contains
 
+   impure function new_lapack_dense_solver(jac) result(solver)
+   !! Dense solver, with the routine `jac` or with finite differences.
+      procedure(jac_t), optional :: jac
+      type(lapack_dense_solver) :: solver
+
+      if (present(jac)) solver%jac => jac
+   end function new_lapack_dense_solver
+
    impure subroutine lapack_dense_solver_factorize(self, ierr)
       class(lapack_dense_solver), intent(inout) :: self
       integer, intent(out) :: ierr
@@ -94,14 +106,16 @@ contains
       call dgetrs('N', n, 1, self%matrix, n, self%pivots, b, n, ierr)
    end subroutine lapack_dense_solver_backsolve
 
-   pure function new_lapack_banded_solver(ml, mu) result(solver)
+   impure function new_lapack_banded_solver(ml, mu, jac) result(solver)
    !! Banded solver with the half-bandwidths `ml` and `mu`.
       integer, intent(in) :: ml
       integer, intent(in) :: mu
+      procedure(jac_t), optional :: jac
       type(lapack_banded_solver) :: solver
 
       solver%ml = ml
       solver%mu = mu
+      if (present(jac)) solver%jac => jac
    end function new_lapack_banded_solver
 
    impure subroutine lapack_banded_solver_factorize(self, ierr)

@@ -7,7 +7,7 @@ module my_solvers
    implicit none
    private
 
-   public :: gauss_seidel, failing_solver, sparse_lu
+   public :: gauss_seidel, inexact_gauss_seidel, failing_solver, sparse_lu
 
    type, extends(base_linear_solver) :: gauss_seidel
    !! Uses the structure of the problem: no matrix, only its diagonal.
@@ -16,6 +16,13 @@ module my_solvers
       procedure :: setup => gauss_seidel_setup
       procedure :: solve => gauss_seidel_solve
    end type gauss_seidel
+
+   type, extends(gauss_seidel) :: inexact_gauss_seidel
+   !! Stops at the tolerance of the integrator.
+   contains
+      procedure :: initialize => inexact_gauss_seidel_initialize
+      procedure :: solve => inexact_gauss_seidel_solve
+   end type inexact_gauss_seidel
 
    type, extends(gauss_seidel) :: failing_solver
    !! Fails in the call `fail_setup` of `setup` or `fail_solve` of `solve`, with `code`.
@@ -57,21 +64,56 @@ contains
       real(dp), intent(inout) :: b(system%neq)
       integer, intent(out) :: ierr
       real(dp) :: x(neq)
-      integer :: k, sweep
+      integer :: i
       x = 0
-      do sweep = 1, 500
-         do k = 1, neq
-            if (interior(k)) then
-               x(k) = (b(k) + coeff*(x(k - 1) + x(k + 1) + x(k - m) + x(k + m))) &
-                      /self%diagonal(k)
-            else
-               x(k) = b(k)
-            end if
-         end do
+      do i = 1, 500
+         call sweep(self%diagonal, b, x)
       end do
       b = x
       ierr = SOLVER_SUCCESS
    end subroutine gauss_seidel_solve
+
+   pure subroutine sweep(diagonal, b, x)
+      real(dp), intent(in) :: diagonal(neq), b(neq)
+      real(dp), intent(inout) :: x(neq)
+      integer :: k
+      do k = 1, neq
+         if (interior(k)) then
+            x(k) = (b(k) + coeff*(x(k - 1) + x(k + 1) + x(k - m) + x(k + m)))/diagonal(k)
+         else
+            x(k) = b(k)
+         end if
+      end do
+   end subroutine sweep
+
+   impure subroutine inexact_gauss_seidel_initialize(self, neq, ierr)
+      class(inexact_gauss_seidel), intent(inout) :: self
+      integer, intent(in) :: neq
+      integer, intent(out) :: ierr
+      self%iterative = .true.
+      ierr = 0
+   end subroutine inexact_gauss_seidel_initialize
+
+   impure subroutine inexact_gauss_seidel_solve(self, system, b, ierr)
+      class(inexact_gauss_seidel), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
+      real(dp) :: x(neq), old(neq)
+      x = 0
+      ierr = SOLVER_RECOVERABLE
+      do while (system%iterations < 1000)
+         old = x
+         call sweep(self%diagonal, b, x)
+         system%iterations = system%iterations + 1
+         ! (The error is larger than the change: a tenth of the tolerance)
+         if (sqrt(sum((system%weights*(x - old))**2)/neq) < 0.1_dp*system%tolerance) then
+            ierr = SOLVER_SUCCESS
+            exit
+         end if
+      end do
+      b = x
+   end subroutine inexact_gauss_seidel_solve
 
    impure subroutine failing_solver_setup(self, system, ierr)
       class(failing_solver), intent(inout) :: self
@@ -131,30 +173,23 @@ contains
 end module my_solvers
 
 program test_solver_types
-!! The public types of linear solvers. `dense_solver` and `banded_solver` must give the
-!! results of `DASKR_DENSE` and `DASKR_BANDED` bit by bit, with the same counts; solvers
-!! that a user writes must give the same solution within the tolerance; the failures of a
-!! solver must have the documented effect.
+!! The public types of linear solvers and preconditioners. All of them must give the same
+!! solution within the tolerance, also those that a user writes; the default must be
+!! `dense_solver()`; the failures of a solver must have the documented effect. (The tests
+!! with the reference data compare the solvers of the library with the original DASKR.)
 
-   use daskr, only: banded_solver, base_linear_solver, daskr_statistics, daskr_status, &
-      dense_solver, DASKR_BANDED, DASKR_CALLBACK_STOP, DASKR_DENSE, DASKR_ILLEGAL_INPUT, &
-      SOLVER_RECOVERABLE, SOLVER_STOP
-   use my_solvers, only: failing_solver, gauss_seidel, sparse_lu
-   use solver_problem, only: dp, integrate, neq, sparse_jac, sparse_pattern, tol
+   use daskr, only: banded_preconditioner, banded_solver, base_linear_solver, &
+      daskr_statistics, daskr_status, dense_solver, ilu_options, ilu_preconditioner, &
+      krylov_solver, DASKR_CALLBACK_STOP, DASKR_ILLEGAL_INPUT, SOLVER_RECOVERABLE, &
+      SOLVER_STOP
+   use daskr_status_codes, only: illegal_epli, illegal_linear_solver, illegal_maxl, &
+      illegal_mu, illegal_preconditioner
+   use my_solvers, only: failing_solver, gauss_seidel, inexact_gauss_seidel, sparse_lu
+   use solver_problem, only: dp, integrate, jac, m, neq, sparse_jac, sparse_pattern, tol
    use test_utils, only: check, finish, same_array
    implicit none
 
-   logical :: ic, user_jac
-   integer :: i, j
-
-   do i = 0, 1
-      do j = 0, 1
-         user_jac = i == 1
-         ic = j == 1
-         call same_as_builtin('dense', DASKR_DENSE, dense_solver())
-         call same_as_builtin('banded', DASKR_BANDED, banded_solver(9, 9))
-      end do
-   end do
+   call library()
    call user_written()
    call sparse()
    call failures()
@@ -162,34 +197,62 @@ program test_solver_types
 
 contains
 
-   impure subroutine same_as_builtin(name, builtin, linear_solver)
-      character(len=*), intent(in) :: name
-      integer, intent(in) :: builtin
-      class(base_linear_solver), intent(in) :: linear_solver
+   impure subroutine library()
       real(dp) :: y1(neq), y2(neq)
       type(daskr_statistics) :: s1, s2
       type(daskr_status) :: status
-      call integrate(builtin, user_jac, ic, y1, s1, status)
-      call check(status%ok(), name//': built-in')
-      call integrate(DASKR_DENSE, user_jac, ic, y2, s2, status, linear_solver)
-      call check(status%ok(), name//': object')
-      call check(same_array(y1, y2), name//': same solution')
-      call check(all([s1%nst, s1%nre, s1%nje, s1%nni, s1%netf, s1%ncfn] == &
-                     [s2%nst, s2%nre, s2%nje, s2%nni, s2%netf, s2%ncfn]), &
-                 name//': same counts')
-   end subroutine same_as_builtin
+      integer :: i
+      logical :: ic
+
+      call integrate(.false., y1, s1, status)
+      call integrate(.false., y2, s2, status, dense_solver())
+      call check(same_array(y1, y2) .and. s1%nre == s2%nre, 'the default is dense_solver()')
+      do i = 1, 2
+         ic = i == 2
+         call integrate(ic, y1, s1, status, dense_solver(jac))
+         call check(status%ok(), 'dense, jac')
+         call same('dense', ic, y1, dense_solver())
+         call same('banded', ic, y1, banded_solver(m, m))
+         call same('banded, jac', ic, y1, banded_solver(m, m, jac))
+         call same('krylov', ic, y1, krylov_solver(max_dimension=20))
+         call same('krylov, banded', ic, y1, krylov_solver(banded_preconditioner(1, 1)))
+         call same('krylov, ilu', ic, y1, krylov_solver(ilu_preconditioner( &
+            ilu_options(ml=m, mu=m, lenpfac=5, lenplufac=10, lfil=5, tolilut=1e-3_dp))))
+      end do
+   end subroutine library
+
+   impure subroutine same(name, ic, y, linear_solver)
+      character(len=*), intent(in) :: name
+      logical, intent(in) :: ic
+      real(dp), intent(in) :: y(neq)
+      class(base_linear_solver), intent(in) :: linear_solver
+      real(dp) :: y2(neq)
+      type(daskr_statistics) :: s
+      type(daskr_status) :: status
+      call integrate(ic, y2, s, status, linear_solver)
+      call check(status%ok(), name//': status')
+      call check(maxval(abs(y - y2)) < 10*tol, name//': solution')
+      select type (linear_solver)
+      type is (krylov_solver)
+         call check(s%nli > 0 .and. s%nps > 0, name//': counts')
+         call check((s%nre_precond > 0) .eqv. allocated(linear_solver%preconditioner), &
+                    name//': residuals of the preconditioner')
+      class default
+         call check(s%nli == 0 .and. s%nps == 0 .and. s%nre_precond == 0, name//': counts')
+      end select
+   end subroutine same
 
    impure subroutine user_written()
       class(base_linear_solver), allocatable :: used
       real(dp) :: y1(neq), y2(neq)
       type(daskr_statistics) :: s
       type(daskr_status) :: status
-      call integrate(DASKR_DENSE, .true., .false., y1, s, status)
-      call integrate(DASKR_DENSE, .true., .false., y2, s, status, gauss_seidel())
+      call integrate(.false., y1, s, status)
+      call integrate(.false., y2, s, status, gauss_seidel())
       call check(status%ok(), 'user-written: status')
       call check(maxval(abs(y1 - y2)) < 10*tol, 'user-written: solution')
       ! The object after the integration, with the counts that it keeps
-      call integrate(DASKR_DENSE, .true., .false., y2, s, status, failing_solver(), used)
+      call integrate(.false., y2, s, status, failing_solver(), used)
       call check(allocated(used), 'object in use')
       if (allocated(used)) then
          select type (used)
@@ -199,9 +262,24 @@ contains
             call check(.false., 'its type')
          end select
       end if
-      call integrate(DASKR_DENSE, .true., .false., y2, s, status, used=used)
-      call check(.not. allocated(used), 'no object')
+      call integrate(.false., y2, s, status, used=used)
+      call check(same_type_as(used, dense_solver()), 'the default object')
+      ! An iterative method: the integrator gives the tolerance
+      call same_inexact(.false.)
+      call same_inexact(.true.)
    end subroutine user_written
+
+   impure subroutine same_inexact(ic)
+      logical, intent(in) :: ic
+      real(dp) :: y1(neq), y2(neq)
+      type(daskr_statistics) :: s
+      type(daskr_status) :: status
+      call integrate(ic, y1, s, status, dense_solver(jac))
+      call integrate(ic, y2, s, status, inexact_gauss_seidel())
+      call check(status%ok(), 'inexact: status')
+      call check(maxval(abs(y1 - y2)) < 10*tol, 'inexact: solution')
+      call check(s%nli > s%nni .and. s%ncfl == 0, 'inexact: counts')
+   end subroutine same_inexact
 
    impure subroutine sparse()
       type(sparse_lu) :: solver
@@ -210,44 +288,59 @@ contains
       type(daskr_statistics) :: s1, s2
       type(daskr_status) :: status
       call sparse_pattern(colptr, rowind)
-      call integrate(DASKR_BANDED, .false., .false., y1, s1, status)
+      call integrate(.false., y1, s1, status, banded_solver(m, m))
       call solver%set_pattern(colptr, rowind)
-      call integrate(DASKR_DENSE, .false., .false., y2, s2, status, solver)
+      call integrate(.false., y2, s2, status, solver)
       call check(status%ok(), 'sparse, differences: status')
       call check(maxval(abs(y1 - y2)) < 10*tol, 'sparse, differences: solution')
       ! 5 to 8 groups of columns, against 19 of the banded matrix
       call check(s2%nre - s2%nni < s2%nst + 10*s2%nje, 'sparse, differences: groups')
       solver%jac => sparse_jac
-      call integrate(DASKR_DENSE, .false., .false., y2, s2, status, solver)
+      call integrate(.false., y2, s2, status, solver)
       call check(status%ok(), 'sparse, jac: status')
       call check(maxval(abs(y1 - y2)) < 10*tol, 'sparse, jac: solution')
       rowind(1) = 0
       call solver%set_pattern(colptr, rowind)
-      call integrate(DASKR_DENSE, .false., .false., y2, s2, status, solver)
-      call check(status%code == DASKR_ILLEGAL_INPUT, 'sparse: illegal pattern')
+      call integrate(.false., y2, s2, status, solver)
+      call check(status%detail == illegal_linear_solver, 'sparse: illegal pattern')
    end subroutine sparse
 
    impure subroutine failures()
       real(dp) :: y1(neq), y2(neq)
       type(daskr_statistics) :: s
       type(daskr_status) :: status
-      call integrate(DASKR_DENSE, .true., .false., y1, s, status)
-      call integrate(DASKR_DENSE, .true., .false., y2, s, status, &
+      call integrate(.false., y1, s, status)
+      call integrate(.false., y2, s, status, &
                      failing_solver(fail_setup=2, code=SOLVER_RECOVERABLE))
       call check(status%ok() .and. maxval(abs(y1 - y2)) < 10*tol, 'recoverable setup')
-      call integrate(DASKR_DENSE, .true., .false., y2, s, status, &
+      call integrate(.false., y2, s, status, &
                      failing_solver(fail_solve=5, code=SOLVER_RECOVERABLE))
       call check(status%ok() .and. maxval(abs(y1 - y2)) < 10*tol, 'recoverable solve')
-      call integrate(DASKR_DENSE, .true., .false., y2, s, status, &
+      call integrate(.false., y2, s, status, &
                      failing_solver(fail_setup=2, code=SOLVER_STOP))
       call check(status%code == DASKR_CALLBACK_STOP, 'stop in setup')
-      call integrate(DASKR_DENSE, .true., .false., y2, s, status, &
+      call integrate(.false., y2, s, status, &
                      failing_solver(fail_solve=5, code=SOLVER_STOP))
       call check(status%code == DASKR_CALLBACK_STOP, 'stop in solve')
-      call integrate(DASKR_DENSE, .true., .false., y2, s, status, banded_solver(neq, 1))
+      call integrate(.false., y2, s, status, banded_solver(neq, 1))
       call check(status%code == DASKR_ILLEGAL_INPUT, 'illegal half-bandwidth')
-      call integrate(DASKR_BANDED, .true., .false., y2, s, status, dense_solver())
-      call check(status%code == DASKR_ILLEGAL_INPUT, 'object and option of config')
+      call illegal(banded_solver(1, neq), illegal_mu, 'mu')
+      call illegal(krylov_solver(max_dimension=neq + 1), illegal_maxl, 'max_dimension')
+      call illegal(krylov_solver(banded_preconditioner(neq, 1)), illegal_preconditioner, &
+                   'preconditioner')
+      call illegal(inexact_gauss_seidel(tolerance=2.0_dp), illegal_epli, 'tolerance')
    end subroutine failures
+
+   impure subroutine illegal(linear_solver, detail, name)
+      class(base_linear_solver), intent(in) :: linear_solver
+      integer, intent(in) :: detail
+      character(len=*), intent(in) :: name
+      real(dp) :: y(neq)
+      type(daskr_statistics) :: s
+      type(daskr_status) :: status
+      call integrate(.false., y, s, status, linear_solver)
+      call check(status%code == DASKR_ILLEGAL_INPUT .and. status%detail == detail, &
+                 'illegal: '//name)
+   end subroutine illegal
 
 end program test_solver_types

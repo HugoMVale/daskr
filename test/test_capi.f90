@@ -10,7 +10,7 @@ module capi_support
    use iso_c_binding, only: c_double, c_f_pointer, c_funptr, c_int, c_loc, &
       c_null_ptr, c_ptr, c_char, c_associated
    use iso_fortran_env, only: real64
-   use daskr, only: banded_preconditioner, ilu_preconditioner
+   use daskr, only: base_preconditioner, newton_system
    use test_utils, only: neq_of, core_res, core_jac, core_roots
    implicit none
    integer, parameter :: dp = real64
@@ -27,14 +27,18 @@ module capi_support
       real(dp) :: a(5) = 0
    end type rec_t
 
+   type, extends(base_preconditioner) :: user_preconditioner
+   !! Preconditioner of the Fortran run that calls `p_psetup` and `p_psolve`.
+   contains
+      procedure :: setup => user_preconditioner_setup
+      procedure :: solve => user_preconditioner_solve
+   end type user_preconditioner
+
    type :: prob_t
       integer :: id = 1
       integer :: ml = -1
       integer :: mu = -1
          !! Half-bandwidths of the matrix of `jac`; `ml < 0`: dense.
-      integer :: kind = 0
-         !! Preconditioner of the Fortran run: 0 none, 1 `psetup`/`psolve` of the problem,
-         !! 2 `banded_preconditioner`, 3 `ilu_preconditioner`.
       real(dp), allocatable :: diag(:)
       integer :: nres = 0
       integer :: njac = 0
@@ -47,8 +51,6 @@ module capi_support
       integer :: psetup_ierr = 0
       integer :: psolve_fail_at = 0
       integer :: psolve_ierr = 0
-      type(banded_preconditioner) :: bp
-      type(ilu_preconditioner) :: ip
       type(rec_t) :: rec_res, rec_psetup, rec_psolve, rec_roots
       ! Reentrant calls, from the third call of `res`
       logical :: reenter = .false.
@@ -311,40 +313,28 @@ contains
       call p_jac(p, neq, y, cj, ldpd, pd)
    end subroutine f_jac
 
-   impure subroutine f_psetup(neq, t, y, ydot, savr, rwt, h, cj, ierr, data)
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), h, cj
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
+   impure subroutine user_preconditioner_setup(self, system, ierr)
+      class(user_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      integer, intent(out) :: ierr
       type(prob_t), pointer :: p
-      call c_f_pointer(data, p)
-      select case (p%kind)
-      case (2)
-         call p%bp%setup(f_res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)
-      case (3)
-         call p%ip%setup(f_res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)
-      case default
-         call p_psetup(p, neq, t, y, ydot, savr, rwt, h, cj, ierr)
-      end select
-   end subroutine f_psetup
+      call c_f_pointer(system%data, p)
+      ierr = 0
+      call p_psetup(p, system%neq, system%t, system%y, system%ydot, system%residual, &
+                    system%weights, system%h, system%cj, ierr)
+   end subroutine user_preconditioner_setup
 
-   impure subroutine f_psolve(neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr, data)
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), rwt(neq), cj, epslin
-      real(dp), intent(inout) :: b(neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
+   impure subroutine user_preconditioner_solve(self, system, b, ierr)
+      class(user_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
       type(prob_t), pointer :: p
-      call c_f_pointer(data, p)
-      select case (p%kind)
-      case (2)
-         call p%bp%solve(b, ierr)
-      case (3)
-         call p%ip%solve(b, rwt, ierr)
-      case default
-         call p_psolve(p, neq, t, y, ydot, savr, rwt, cj, epslin, b, ierr)
-      end select
-   end subroutine f_psolve
+      call c_f_pointer(system%data, p)
+      ierr = 0
+      call p_psolve(p, system%neq, system%t, system%y, system%ydot, system%residual, &
+                    system%weights, system%cj, system%tolerance, b, ierr)
+   end subroutine user_preconditioner_solve
 
    impure subroutine f_roots(neq, t, y, ydot, nroots, rval, data)
       integer, intent(in) :: neq, nroots
@@ -486,8 +476,10 @@ program test_capi
    use iso_c_binding, only: c_associated, c_double, c_funloc, c_int, &
       c_loc, c_null_funptr, c_null_ptr, c_ptr
    use iso_fortran_env, only: int64
-   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
-      daskr_status, ilu_options, DASKR_DENSE, DASKR_BANDED, DASKR_KRYLOV, DASKR_IC_NONE, &
+   use api_options, only: DASKR_BANDED => BANDED, DASKR_DENSE => DENSE, init, &
+      DASKR_KRYLOV => KRYLOV, options_t, procedures_t
+   use daskr, only: banded_preconditioner, daskr_solver, daskr_statistics, daskr_status, &
+      ilu_options, ilu_preconditioner, DASKR_IC_NONE, &
       DASKR_IC_ALGEBRAIC, DASKR_IC_Y, ILU_METHOD_ILUT, ILU_METHOD_ILUTP, DASKR_SUCCESS, &
       DASKR_STEP_TAKEN, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, DASKR_ROOT_FOUND, &
       DASKR_INITIAL_CONDITIONS, DASKR_TOO_MANY_STEPS, DASKR_TOO_MUCH_ACCURACY, &
@@ -598,7 +590,7 @@ contains
 
    impure subroutine test_defaults()
       type(config_c), target :: c
-      type(daskr_config) :: f
+      type(options_t) :: f
       type(ilu_options) :: o
 
       c = config_c(ntol=99, ml=99, hmax=99.0_dp, ilu_lfil=99)
@@ -626,11 +618,11 @@ contains
                  'defaults: epin')
       call check(same_bits(c%initial_step_tolerance, f%initial_step_tolerance), &
                  'defaults: stptol')
-      call check(c%krylov_max_dimension == f%krylov_max_dimension, 'defaults: maxl')
-      call check(c%krylov_orthogonalization == f%krylov_orthogonalization, &
+      call check(c%krylov_max_dimension == f%max_dimension, 'defaults: maxl')
+      call check(c%krylov_orthogonalization == f%orthogonalization, &
                  'defaults: kmp')
-      call check(c%krylov_max_restarts == f%krylov_max_restarts, 'defaults: nrmax')
-      call check(same_bits(c%krylov_tolerance, f%krylov_tolerance), 'defaults: epli')
+      call check(c%krylov_max_restarts == f%max_restarts, 'defaults: nrmax')
+      call check(same_bits(c%krylov_tolerance, f%tolerance), 'defaults: epli')
       call check(c%preconditioner == DASKR_PRECOND_USER, 'defaults: preconditioner')
       call check(c%precond_ml == o%ml .and. c%precond_mu == o%mu, 'defaults: precond_m*')
       call check(c%ilu_method == o%method, 'defaults: ilu_method')
@@ -675,7 +667,7 @@ contains
       type(daskr_statistics) :: sf
       real(dp), target :: rc(10), ac(10)
       real(dp), allocatable :: rf(:), af(:)
-      integer :: n, nre_precond
+      integer :: n
 
       n = p%neq
       call same_status(p, tag, cc, fs)
@@ -703,10 +695,7 @@ contains
                  .and. same_bits(sc%tn, sf%tn), tag//': h_last h_next tn')
       call check(sc%order_last == sf%order_last .and. sc%order_next == sf%order_next, &
                  tag//': orders')
-      nre_precond = 0
-      if (p%c%precond == 2) nre_precond = p%pf%bp%nre
-      if (p%c%precond == 3) nre_precond = p%pf%ip%nre
-      call check(sc%nre_precond == nre_precond, tag//': nre_precond')
+      call check(sc%nre_precond == sf%nre_precond, tag//': nre_precond')
 
       call p%fs%tolerances(rf, af)
       call check(c_get_tolerances(p%h, c_loc(rc), c_loc(ac)) == 0, tag//': get_tol')
@@ -749,11 +738,11 @@ contains
       character(len=*), intent(in) :: name
       logical, intent(out) :: ok
 
-      type(daskr_config) :: fc
-      type(daskr_callbacks) :: fcb
+      type(options_t) :: fc
+      type(procedures_t) :: fcb
       type(daskr_status) :: fst
       type(ilu_options) :: io
-      integer :: n, i, ierr, cst, ntol
+      integer :: n, i, cst, ntol
       real(dp) :: delta(10)
       type(c_ptr) :: tolp
       character(len=:), allocatable :: tag
@@ -800,7 +789,6 @@ contains
             p%pc%ml = c%ml
             p%pc%mu = c%mu
          end if
-         p%pf%kind = c%precond
          p%pf%res_fail_at = c%res_fail_at
          p%pf%res_fail_ierr = c%res_fail_ierr
          p%pf%res_fail_count = c%res_fail_count
@@ -837,19 +825,14 @@ contains
          fc%initial_line_search = c%line_search
          fc%initial_newton_factor = c%epin
          fc%initial_step_tolerance = c%stptol
-         fc%krylov_max_dimension = c%maxl
-         fc%krylov_orthogonalization = c%kmp
-         fc%krylov_max_restarts = c%nrmax
-         fc%krylov_tolerance = c%epli
+         fc%max_dimension = c%maxl
+         fc%orthogonalization = c%kmp
+         fc%max_restarts = c%nrmax
+         fc%tolerance = c%epli
          fcb%res => f_res
          if (c%use_jac) fcb%jac => f_jac
-         if (c%precond > 0) then
-            fcb%psetup => f_psetup
-            fcb%psolve => f_psolve
-         end if
          if (c%nrt > 0) fcb%roots => f_roots
          fcb%data = c_loc(p%pf)
-         fst = p%fs%initialize(fcb, n, fc, nroots=c%nrt)
 
          ! C side
          call c_config_defaults(c_loc(p%cc))
@@ -892,7 +875,7 @@ contains
          end if
          if (c%nrt > 0) p%cbc%roots = c_funloc(c_roots)
 
-         ! Built-in preconditioners; the Fortran objects are used through callbacks
+         ! Built-in preconditioners
          io%ml = c%pml
          io%mu = c%pmu
          io%lenpfac = 4
@@ -923,11 +906,18 @@ contains
          end if
          if (c%precond == 2) then
             p%cc%preconditioner = DASKR_PRECOND_BANDED
-            if (fst%code == 0) call p%pf%bp%init(n, c%pml, c%pmu, ierr)
          else if (c%precond == 3) then
             p%cc%preconditioner = DASKR_PRECOND_ILU
-            if (fst%code == 0) call p%pf%ip%init(n, io, ierr)
          end if
+         select case (c%precond)
+         case (1)
+            allocate (user_preconditioner :: fcb%preconditioner)
+         case (2)
+            fcb%preconditioner = banded_preconditioner(c%pml, c%pmu)
+         case (3)
+            fcb%preconditioner = ilu_preconditioner(io)
+         end select
+         fst = init(p%fs, fcb, n, fc, nroots=c%nrt)
 
          p%pc%reenter = c%reenter
          p%h = c_create()

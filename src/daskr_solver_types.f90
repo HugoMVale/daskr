@@ -16,6 +16,9 @@ module daskr_solver_types
 !!   or by finite differences; the extension overrides `factorize` and `backsolve`, and for
 !!   a sparse matrix also `analyze`, if the library prepares itself for the pattern.
 !!
+!! The Krylov method of the library is [[krylov_solver]]; its preconditioner is an object
+!! that extends [[base_preconditioner]].
+!!
 !! `daskr_solver%initialize` copies the object that it receives, and calls `initialize` of
 !! the copy. So, resources that must not be copied, such as pointers to the memory of a C
 !! library, are created in `initialize`, `analyze` or later, never in a constructor, and
@@ -24,14 +27,15 @@ module daskr_solver_types
    use iso_c_binding, only: c_null_ptr, c_ptr
    use daskr_kinds, only: dp, i8, zero
    use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
-   use daskr_problem, only: dae_problem
+   use daskr_problem, only: dae_problem, jac_t
+   use daskr_status_codes, only: illegal_ml, illegal_mu
    implicit none
    private
 
-   public :: newton_system, base_linear_solver
+   public :: newton_system, base_linear_solver, base_preconditioner
    public :: dense_solver, banded_solver, sparse_solver, sparse_jac_t
    public :: SOLVER_SUCCESS, SOLVER_RECOVERABLE, SOLVER_STOP
-   public :: open_system, close_system
+   public :: open_system, close_system, setup_preconditioner, apply_preconditioner
 
    integer, parameter :: SOLVER_SUCCESS = 0
       !! The step of the linear solver succeeded.
@@ -47,8 +51,6 @@ module daskr_solver_types
    !! call of the linear solver.
       integer :: neq = 0
          !! Problem size.
-      logical :: has_jacobian = .false.
-         !! `.true.` if the user supplied the routine `jac`.
       real(dp) :: t = zero
          !! Independent variable.
       real(dp) :: cj = zero
@@ -56,35 +58,74 @@ module daskr_solver_types
       real(dp) :: h = zero
          !! Step size; `0` in `solve`.
       real(dp) :: tolerance = zero
-         !! For an iterative method: bound of the weighted norm of the error; `0`: solve
-         !! as exactly as possible.
+         !! For an iterative method, in `solve`: bound of the norm of the error, which is
+         !! `sqrt(sum((weights*error)**2)/neq)`. `0` for the other methods.
       real(dp), pointer, contiguous :: y(:) => null()
          !! Solution.
       real(dp), pointer, contiguous :: ydot(:) => null()
          !! Derivative of the solution.
       real(dp), pointer, contiguous :: residual(:) => null()
-         !! Residual at `(t, y, ydot)`; only in `setup`.
+         !! Residual at `(t, y, ydot)`; in `solve`, only for an iterative method.
       real(dp), pointer, contiguous :: weights(:) => null()
-         !! Error weights: `1/(rtol*abs(y) + atol)`.
+         !! Error weights: `1/(rtol*abs(y) + atol)`. In `solve` of a preconditioner, they
+         !! are divided by `sqrt(neq)`: the norm is `sqrt(sum((weights*error)**2))`.
+      type(c_ptr) :: data = c_null_ptr
+         !! User data, as `daskr_solver%initialize` received it.
+      integer :: iterations = 0
+         !! For an iterative method: `solve` adds the iterations that it does (`nli` of the
+         !! statistics).
+      integer :: preconditioner_solves = 0
+         !! For an iterative method: `solve` adds the calls of the preconditioner (`nps` of
+         !! the statistics).
       class(dae_problem), pointer, private :: problem => null()
       integer, private :: nre = 0
          !! Number of residuals evaluated.
+      integer, private :: nre_precond = 0
+         !! Number of residuals evaluated by the preconditioner.
       integer, private :: ires = 0
          !! Error flag of the last call of a routine of the user.
    contains
       procedure :: eval_residual => newton_system_eval_residual
-      procedure :: eval_jacobian => newton_system_eval_jacobian
    end type newton_system
 
    type, abstract :: base_linear_solver
-   !! A linear solver of the Newton iterations.
+   !! A linear solver of the Newton iterations. The components are the properties that the
+   !! integrator needs. It reads them after `initialize`, which is the place to change them.
+      logical :: iterative = .false.
+         !! The method is iterative: it solves the system within `system%tolerance`. The
+         !! Newton iteration then uses the convergence test and the defaults of the Krylov
+         !! method.
+      logical :: has_setup = .true.
+         !! `setup` must be called before `solve`.
+      real(dp) :: tolerance = 0.05_dp
+         !! Only if `iterative`: tolerance of the linear systems relative to that of the
+         !! Newton iteration, in `(0, 1)`.
    contains
       procedure :: initialize => base_linear_solver_initialize
          !! Prepares the solver for a problem of size `neq`. Called before each
          !! integration. The default does nothing.
       procedure(setup_t), deferred :: setup
       procedure(solve_t), deferred :: solve
+      procedure :: precondition => base_linear_solver_precondition
+         !! Applies an approximate inverse of the matrix, for the norm of the residual in
+         !! the calculation of the initial values. The default calls `solve`.
    end type base_linear_solver
+
+   type, abstract :: base_preconditioner
+   !! A preconditioner of a Krylov method: an approximation `P` of the iteration matrix,
+   !! with which linear systems are cheap to solve.
+      logical :: has_setup = .true.
+         !! `setup` must be called before `solve`. Set it to `.false.` for a preconditioner
+         !! that does not depend on the point: the integrator then never updates it.
+   contains
+      procedure :: initialize => base_preconditioner_initialize
+         !! Prepares the preconditioner for a problem of size `neq`. Called before each
+         !! integration. The default does nothing.
+      procedure :: setup => base_preconditioner_setup
+         !! Update `P` for the point of `system`, as `setup` of a linear solver. The default
+         !! does nothing. The residuals that it evaluates are counted apart (`nre_precond`).
+      procedure(preconditioner_solve_t), deferred :: solve
+   end type base_preconditioner
 
    abstract interface
 
@@ -108,6 +149,16 @@ module daskr_solver_types
          integer, intent(out) :: ierr
       end subroutine solve_t
 
+      impure subroutine preconditioner_solve_t(self, system, b, ierr)
+      !! Solve `P*x = b`; `x` replaces `b`. `ierr` is one of the constants `SOLVER_*`; with
+      !! `SOLVER_RECOVERABLE`, the integrator tries again after a new `setup`.
+         import :: base_preconditioner, newton_system, dp
+         class(base_preconditioner), intent(inout) :: self
+         type(newton_system), intent(inout) :: system
+         real(dp), intent(inout) :: b(system%neq)
+         integer, intent(out) :: ierr
+      end subroutine preconditioner_solve_t
+
       impure subroutine sparse_jac_t(neq, t, y, ydot, cj, nnz, values, ierr, data)
       !! Iteration matrix `dG/dy + cj*dG/dydot` of a [[sparse_solver]]: the elements of the
       !! pattern, in its order. `ierr` as in [[res_t]].
@@ -128,6 +179,8 @@ module daskr_solver_types
    type, extends(base_linear_solver) :: dense_solver
    !! Dense matrix, LU factorization of LINPACK. To use another library, override
    !! `factorize` and `backsolve`.
+      procedure(jac_t), pointer, nopass :: jac => null()
+         !! Routine that evaluates the matrix; if it is not associated, finite differences.
       real(dp), allocatable :: matrix(:, :)
          !! The matrix, and what `factorize` makes of it.
       integer, allocatable :: pivots(:)
@@ -141,6 +194,10 @@ module daskr_solver_types
       procedure :: backsolve => dense_solver_backsolve
    end type dense_solver
 
+   interface dense_solver
+      module procedure :: new_dense_solver
+   end interface dense_solver
+
    type, extends(base_linear_solver) :: banded_solver
    !! Band matrix, LU factorization of LINPACK. To use another library, override
    !! `factorize` and `backsolve`.
@@ -148,6 +205,8 @@ module daskr_solver_types
          !! Lower half-bandwidth.
       integer :: mu = 0
          !! Upper half-bandwidth.
+      procedure(jac_t), pointer, nopass :: jac => null()
+         !! Routine that evaluates the matrix; if it is not associated, finite differences.
       real(dp), allocatable :: matrix(:, :)
          !! The matrix, and what `factorize` makes of it: `2*ml + mu + 1` rows, with the
          !! element `(i, j)` in `matrix(i - j + ml + mu + 1, j)`, as in LINPACK and LAPACK.
@@ -179,8 +238,6 @@ module daskr_solver_types
          !! The elements.
       procedure(sparse_jac_t), pointer, nopass :: jac => null()
          !! Routine for the elements; without it, the solver uses finite differences.
-      type(c_ptr) :: data = c_null_ptr
-         !! User data for `jac`.
       integer, allocatable, private :: group(:)
          !! Group of each column: columns of the same group have no row in common, so that
          !! one residual gives the finite differences of all of them.
@@ -240,18 +297,25 @@ contains
       system%ydot => ydot
       system%cj = cj
       system%weights => weights
+      system%data = problem%data
+      system%iterations = 0
+      system%preconditioner_solves = 0
       system%nre = 0
+      system%nre_precond = 0
       system%ires = 0
    end subroutine open_system
 
-   pure subroutine close_system(system, nre, ires)
-   !! For the library: number of residuals evaluated, and error flag of the last routine of
+   pure subroutine close_system(system, nre, nre_precond, ires)
+   !! For the library: numbers of residuals evaluated, and error flag of the last routine of
    !! the user (`0`, or negative as in DASKR).
       type(newton_system), intent(in) :: system
       integer, intent(out) :: nre
+      integer, intent(out) :: nre_precond
+         !! By the preconditioner; not in `nre`.
       integer, intent(out) :: ires
 
       nre = system%nre
+      nre_precond = system%nre_precond
       ires = system%ires
    end subroutine close_system
 
@@ -270,21 +334,68 @@ contains
       ierr = callback_error(self%ires)
    end subroutine newton_system_eval_residual
 
-   impure subroutine newton_system_eval_jacobian(self, ld, matrix, ierr)
-   !! Iteration matrix, with the routine `jac` of the user; only if `has_jacobian`. The
-   !! matrix is dense (`ld = neq`) or banded (`ld = 2*ml + mu + 1`), and set to zero before
-   !! the call. If `ierr` is not zero, return it from `setup`.
-      class(newton_system), intent(inout) :: self
+   impure subroutine eval_jacobian(system, jac, ld, matrix, ierr)
+   !! Iteration matrix, with the routine `jac` of the user: dense (`ld = neq`) or banded
+   !! (`ld = 2*ml + mu + 1`), and set to zero before the call.
+      type(newton_system), intent(inout) :: system
+      procedure(jac_t) :: jac
       integer, intent(in) :: ld
-      real(dp), intent(out) :: matrix(ld, self%neq)
+      real(dp), intent(out) :: matrix(ld, system%neq)
       integer, intent(out) :: ierr
 
       matrix = zero
-      self%ires = 0
-      call self%problem%jacobian(self%t, self%y, self%ydot, self%cj, ld*self%neq, &
-                                 matrix, self%ires)
-      ierr = callback_error(self%ires)
-   end subroutine newton_system_eval_jacobian
+      ierr = 0
+      call jac(system%neq, system%t, system%y, system%ydot, system%cj, ld, matrix, ierr, &
+               system%data)
+      call user_error(system, ierr)
+   end subroutine eval_jacobian
+
+   pure subroutine user_error(system, ierr)
+   !! Record that the `ierr` of a routine of the user, and not the linear solver, is the
+   !! reason of a failure. `ierr` becomes a constant `SOLVER_*`.
+      type(newton_system), intent(inout) :: system
+      integer, intent(inout) :: ierr
+
+      system%ires = 0
+      if (ierr > 0) system%ires = -1
+      if (ierr < 0) system%ires = -2
+      ierr = callback_error(system%ires)
+   end subroutine user_error
+
+   impure subroutine setup_preconditioner(preconditioner, system, ierr)
+   !! For the library: call `setup` of the preconditioner. The residuals that it evaluates
+   !! are counted apart, as in DASKR, and a failure of one is a failure of the setup.
+      class(base_preconditioner), intent(inout) :: preconditioner
+      type(newton_system), intent(inout) :: system
+      integer, intent(out) :: ierr
+
+      integer :: nre
+
+      nre = system%nre
+      call preconditioner%setup(system, ierr)
+      system%nre_precond = system%nre_precond + system%nre - nre
+      system%nre = nre
+      system%ires = 0
+   end subroutine setup_preconditioner
+
+   impure subroutine apply_preconditioner(preconditioner, system, b, ierr)
+   !! For the library: `b` becomes the solution with the preconditioner; unchanged if there
+   !! is none. See [[setup_preconditioner]].
+      class(base_preconditioner), allocatable, intent(inout) :: preconditioner
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
+
+      integer :: nre
+
+      ierr = SOLVER_SUCCESS
+      if (.not. allocated(preconditioner)) return
+      nre = system%nre
+      call preconditioner%solve(system, b, ierr)
+      system%nre_precond = system%nre_precond + system%nre - nre
+      system%nre = nre
+      system%ires = 0
+   end subroutine apply_preconditioner
 
    pure function callback_error(ires) result(ierr)
    !! Constant `SOLVER_*` for an error flag of DASKR.
@@ -312,13 +423,48 @@ contains
       class(base_linear_solver), intent(inout) :: self
       integer, intent(in) :: neq
       integer, intent(out) :: ierr
-         !! `0`: success; positive: out of memory; negative: the solver has illegal options,
-         !! or does not fit a problem of size `neq`.
+         !! `0`: success; positive: out of memory; `-1`: the solver has illegal options, or
+         !! does not fit a problem of size `neq`. (The solvers of the library return the
+         !! negative of the code `illegal_*` of the option.)
 
       ierr = 0
    end subroutine base_linear_solver_initialize
 
+   impure subroutine base_linear_solver_precondition(self, system, b, ierr)
+      class(base_linear_solver), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
+
+      call self%solve(system, b, ierr)
+   end subroutine base_linear_solver_precondition
+
+   impure subroutine base_preconditioner_initialize(self, neq, ierr)
+      class(base_preconditioner), intent(inout) :: self
+      integer, intent(in) :: neq
+      integer, intent(out) :: ierr
+         !! As `initialize` of [[base_linear_solver]].
+
+      ierr = 0
+   end subroutine base_preconditioner_initialize
+
+   impure subroutine base_preconditioner_setup(self, system, ierr)
+      class(base_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      integer, intent(out) :: ierr
+
+      ierr = SOLVER_SUCCESS
+   end subroutine base_preconditioner_setup
+
    ! ---------------------------------------------------------------- dense_solver
+
+   impure function new_dense_solver(jac) result(solver)
+   !! Dense solver, with the routine `jac` or with finite differences.
+      procedure(jac_t), optional :: jac
+      type(dense_solver) :: solver
+
+      if (present(jac)) solver%jac => jac
+   end function new_dense_solver
 
    impure subroutine dense_solver_initialize(self, neq, ierr)
       class(dense_solver), intent(inout) :: self
@@ -348,8 +494,8 @@ contains
       integer :: j
       real(dp) :: del, delinv
 
-      if (system%has_jacobian) then
-         call system%eval_jacobian(system%neq, self%matrix, ierr)
+      if (associated(self%jac)) then
+         call eval_jacobian(system, self%jac, system%neq, self%matrix, ierr)
          if (ierr /= SOLVER_SUCCESS) return
       else
          self%y = system%y
@@ -404,14 +550,17 @@ contains
 
    ! --------------------------------------------------------------- banded_solver
 
-   pure function new_banded_solver(ml, mu) result(solver)
-   !! Banded solver with the half-bandwidths `ml` and `mu`.
+   impure function new_banded_solver(ml, mu, jac) result(solver)
+   !! Banded solver with the half-bandwidths `ml` and `mu`, with the routine `jac` or with
+   !! finite differences.
       integer, intent(in) :: ml
       integer, intent(in) :: mu
+      procedure(jac_t), optional :: jac
       type(banded_solver) :: solver
 
       solver%ml = ml
       solver%mu = mu
+      if (present(jac)) solver%jac => jac
    end function new_banded_solver
 
    impure subroutine banded_solver_initialize(self, neq, ierr)
@@ -424,8 +573,10 @@ contains
       if (allocated(self%matrix)) deallocate (self%matrix)
       if (allocated(self%pivots)) deallocate (self%pivots)
       if (allocated(self%y)) deallocate (self%y, self%ydot, self%r)
-      ierr = -1
-      if (self%ml < 0 .or. self%ml >= neq .or. self%mu < 0 .or. self%mu >= neq) return
+      ierr = 0
+      if (self%ml < 0 .or. self%ml >= neq) ierr = -illegal_ml
+      if (ierr == 0 .and. (self%mu < 0 .or. self%mu >= neq)) ierr = -illegal_mu
+      if (ierr /= 0) return
       ierr = 1
       ld = 2_i8*self%ml + self%mu + 1
       if (ld*neq > huge(0)) return
@@ -447,8 +598,8 @@ contains
       integer :: i, i1, i2, j, j1, m, width
       real(dp) :: del, delinv
 
-      if (system%has_jacobian) then
-         call system%eval_jacobian(size(self%matrix, 1), self%matrix, ierr)
+      if (associated(self%jac)) then
+         call eval_jacobian(system, self%jac, size(self%matrix, 1), self%matrix, ierr)
          if (ierr /= SOLVER_SUCCESS) return
       else
          ! Columns at a distance of `width` have no row in common
@@ -608,7 +759,8 @@ contains
       if (associated(self%jac)) then
          ierr = 0
          call self%jac(system%neq, system%t, system%y, system%ydot, system%cj, &
-                       size(self%values), self%values, ierr, self%data)
+                       size(self%values), self%values, ierr, system%data)
+         call user_error(system, ierr)
          if (ierr /= SOLVER_SUCCESS) return
       else
          do j = 1, system%neq

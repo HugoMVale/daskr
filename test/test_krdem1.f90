@@ -93,7 +93,7 @@ program test_krdem1
 !! To run the demonstration problem with full printing, set `iprint = 3`.
 
    use iso_fortran_env, only: stdout => output_unit, real64
-   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
+   use daskr, only: daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, DASKR_ROOT_FOUND
    use krdem1_m, only: res, root, neq, nrt
    implicit none
@@ -106,7 +106,6 @@ program test_krdem1
    integer :: jroot(nrt)
    real(dp) :: er, ero, errt, t, tout, yt
    real(dp) :: y(neq), ydot(neq)
-   type(daskr_callbacks) :: callbacks
    type(daskr_config) :: config
    type(daskr_solver) :: solver
    type(daskr_status) :: status
@@ -140,9 +139,7 @@ program test_krdem1
          'RTOL =', config%rtol(1), ' ATOL =', config%atol(1), ' JTYPE =', jtype
    end if
 
-   callbacks%res => res
-   callbacks%roots => root
-   status = solver%initialize(callbacks, neq, config, nroots=nrt)
+   status = solver%initialize(res, neq, config, roots=root, nroots=nrt)
    if (.not. status%ok()) error stop trim(status%message())
    t = one
    status = solver%start(t, y, ydot)

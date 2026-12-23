@@ -2,12 +2,13 @@ module direct_solver_problem
 !! Test problem: \(G_i = \dot y_i (1 + 0.1 y_i) + \sum_j a_{ij} y_j + 0.1 y_i y_{k(i)}\),
 !! with a dense or banded coupling.
    use iso_fortran_env, only: real64
+   use iso_c_binding, only: c_f_pointer, c_ptr
    use daskr_problem, only: dae_problem
    implicit none
    integer, parameter :: dp = real64
    real(dp), parameter :: zero = 0.0_dp
    private
-   public :: test_problem, normal, singular, failing
+   public :: test_problem, normal, singular, failing, jac
 
    integer, parameter :: normal = 0, singular = 1, failing = 2
 
@@ -27,8 +28,6 @@ module direct_solver_problem
    contains
       procedure :: residual => test_residual
       procedure :: jacobian => test_jacobian
-      procedure :: psetup => test_psetup
-      procedure :: psolve => test_psolve
       procedure :: roots => test_roots
    end type test_problem
 
@@ -103,35 +102,20 @@ contains
       end do
    end subroutine test_jacobian
 
-   pure subroutine test_psetup(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
-      class(test_problem), intent(inout) :: self
-      real(dp), intent(in) :: t
-      real(dp), intent(inout) :: y(self%neq)
-      real(dp), intent(inout) :: ydot(self%neq)
-      real(dp), intent(in) :: wt(self%neq)
-      real(dp), intent(inout) :: savr(self%neq)
-      real(dp), intent(inout) :: wk(self%neq)
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: cj
-      integer, intent(inout) :: ires
+   impure subroutine jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
+   !! `jacobian` of the [[test_problem]] that `data` points to.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
+      integer, intent(in) :: ldpd
+      real(dp), intent(inout) :: pd(ldpd, neq)
       integer, intent(inout) :: ierr
-      ierr = 0
-   end subroutine test_psetup
+      type(c_ptr), value :: data
 
-   pure subroutine test_psolve(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
-      class(test_problem), intent(inout) :: self
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(self%neq)
-      real(dp), intent(in) :: ydot(self%neq)
-      real(dp), intent(in) :: savr(self%neq)
-      real(dp), intent(inout) :: wk(self%neq)
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: wt(self%neq)
-      real(dp), intent(inout) :: b(self%neq)
-      real(dp), intent(in) :: epslin
-      integer, intent(inout) :: ierr
-      ierr = 0
-   end subroutine test_psolve
+      type(test_problem), pointer :: p
+
+      call c_f_pointer(data, p)
+      call p%jacobian(t, y, ydot, cj, ldpd*neq, pd, ierr)
+   end subroutine jac
 
    pure subroutine test_roots(self, t, y, ydot, rval)
       class(test_problem), intent(inout) :: self
@@ -145,18 +129,20 @@ contains
 end module direct_solver_problem
 
 program test_direct_solver
-!! The type `direct_solver` against independent computations in this file: the iteration
+!! The types `dense_solver` and `banded_solver`, called through `linear_solver` as the
+!! integrator does, against independent computations in this file: the iteration
 !! matrix from the Jacobian routine of the problem, or from finite differences taken one
 !! column at a time (the type groups the columns of a banded matrix), factorized and
 !! solved with the LINPACK routines called directly. The results must be identical bit by
-!! bit. As the components of the type are private, only its behavior is tested: the
-!! flags, the counters, the arguments that must be restored, and the solutions of `solve`
+!! bit. Tested are the flags, the counters, the arguments that must be restored, and the solutions of `solve`
 !! and `precondition`.
 
+   use iso_c_binding, only: c_loc
    use iso_fortran_env, only: real64
-   use direct_solver_problem, only: test_problem, normal, singular, failing
+   use direct_solver_problem, only: test_problem, normal, singular, failing, jac
    use daskr_stats, only: daskr_statistics
-   use daskr_linear_solver, only: direct_solver
+   use daskr_linear_solver, only: linear_solver
+   use daskr_solver_types, only: banded_solver, dense_solver
    use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
    use test_utils, only: check, finish
    implicit none
@@ -180,9 +166,26 @@ program test_direct_solver
    call run_stale(10, .true., 0, 2)
 
    call finish('test_direct_solver')
-   print '(a,i0,a)', 'direct_solver: ', ncases, ' cases passed'
+   print '(a,i0,a)', 'direct solvers: ', ncases, ' cases passed'
 
 contains
+
+   impure subroutine init(solver, neq, banded, user_jac, ml, mu, ierr)
+      type(linear_solver), intent(inout) :: solver
+      integer, intent(in) :: neq, ml, mu
+      logical, intent(in) :: banded, user_jac
+      integer, intent(out) :: ierr
+
+      if (banded .and. user_jac) then
+         call solver%init(neq, banded_solver(ml, mu, jac), ierr)
+      else if (banded) then
+         call solver%init(neq, banded_solver(ml, mu), ierr)
+      else if (user_jac) then
+         call solver%init(neq, dense_solver(jac), ierr)
+      else
+         call solver%init(neq, dense_solver(), ierr)
+      end if
+   end subroutine init
 
    impure subroutine run_all(neq, banded, ml, mu)
       integer, intent(in) :: neq, ml, mu
@@ -275,10 +278,10 @@ contains
       integer, intent(in) :: neq, ml, mu
       logical, intent(in) :: banded
 
-      type(test_problem) :: pw, pn
-      type(direct_solver) :: ds, fresh
+      type(test_problem), target :: pw, pn
+      type(linear_solver) :: ds, fresh
       type(daskr_statistics) :: st
-      real(dp), allocatable :: a(:), y(:), yd(:), d(:), wt(:), e(:), b1(:), b2(:), b3(:)
+      real(dp), allocatable :: a(:), y(:), yd(:), d(:), wt(:), b1(:), b2(:), b3(:)
       real(dp), allocatable :: s(:)
       integer, allocatable :: piv(:)
       real(dp) :: cj, uround
@@ -301,15 +304,16 @@ contains
       pn = pw
       pn%clo = 0
       pn%cup = 0
+      pw%data = c_loc(pw)
+      pn%data = c_loc(pn)
 
-      call ds%init(neq, banded, .true., ml, mu, ierr_init)
+      call init(ds, neq, banded, .true., ml, mu, ierr_init)
       call check(ierr_init == 0, 'init'//': '//'init failed')
-      allocate (y(neq), yd(neq), d(neq), wt(neq), e(neq), b1(neq), b2(neq), b3(neq), &
+      allocate (y(neq), yd(neq), d(neq), wt(neq), b1(neq), b2(neq), b3(neq), &
                 s(neq), piv(neq))
       uround = epsilon(1.0_dp)
       s = zero
       d = zero
-      e = zero
       ires = 0
 
       do k = 1, 2
@@ -325,25 +329,21 @@ contains
 
          ! k=1: wide coupling; k=2: diagonal coupling, on the same solver.
          if (k == 1) then
-            call ds%setup(pw, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, ires, &
-                          ierr)
+            call ds%setup(pw, st, 0.1_dp, y, yd, d, wt, cj, 0.0123_dp, ires, ierr)
          else
-            call ds%setup(pn, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, ires, &
-                          ierr)
+            call ds%setup(pn, st, 0.1_dp, y, yd, d, wt, cj, 0.0123_dp, ires, ierr)
          end if
          call check(ierr == 0 .and. ires == 0, name//': '//'setup flags')
          call ds%solve(pn, st, 0.1_dp, y, yd, s, b1, wt, cj, 0.05_dp, ires, ierr)
          call check(ierr == 0, name//': '//'solve')
 
          ! A really new solver, one setup with the same Jacobian.
-         call fresh%init(neq, banded, .true., ml, mu, ierr_init)
+         call init(fresh, neq, banded, .true., ml, mu, ierr_init)
          call check(ierr_init == 0, 'init'//': '//'init failed')
          if (k == 1) then
-            call fresh%setup(pw, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, &
-                             ires, ierr)
+            call fresh%setup(pw, st, 0.1_dp, y, yd, d, wt, cj, 0.0123_dp, ires, ierr)
          else
-            call fresh%setup(pn, st, 0.1_dp, y, yd, d, wt, e, cj, 0.0123_dp, uround, &
-                             ires, ierr)
+            call fresh%setup(pn, st, 0.1_dp, y, yd, d, wt, cj, 0.0123_dp, ires, ierr)
          end if
          call fresh%solve(pn, st, 0.1_dp, y, yd, s, b2, wt, cj, 0.05_dp, ires, ierr)
          call check(all(b1 == b2), name//': '//'matrix zeroed by setup')
@@ -369,10 +369,10 @@ contains
       integer, intent(in) :: neq, ml, mu, mode
       logical, intent(in) :: banded, user_jac
 
-      type(test_problem) :: p, pref
-      type(direct_solver) :: ds
+      type(test_problem), target :: p, pref
+      type(linear_solver) :: ds
       type(daskr_statistics) :: st
-      real(dp), allocatable :: a(:), y(:), yd(:), d(:), wt(:), e(:), b(:), bref(:), s(:)
+      real(dp), allocatable :: a(:), y(:), yd(:), d(:), wt(:), b(:), bref(:), s(:)
       real(dp), allocatable :: y0(:), yd0(:), d0(:), wt0(:)
       integer, allocatable :: piv(:)
       real(dp) :: cj, h, uround
@@ -386,19 +386,19 @@ contains
 
       call setup_problem(p, neq, banded, ml, mu, mode)
       pref = p
+      p%data = c_loc(p)
       pref%mode = merge(normal, mode, mode == failing)
 
-      call ds%init(neq, banded, user_jac, ml, mu, ierr_init)
+      call init(ds, neq, banded, user_jac, ml, mu, ierr_init)
       call check(ierr_init == 0, 'init'//': '//'init failed')
       call check(.not. ds%iterative .and. ds%has_setup, name//': '//'flags')
 
       ! Inputs.
-      allocate (y(neq), yd(neq), d(neq), wt(neq), e(neq), b(neq), s(neq), piv(neq))
+      allocate (y(neq), yd(neq), d(neq), wt(neq), b(neq), s(neq), piv(neq))
       do i = 1, neq
          y(i) = 1.0_dp + 0.3_dp*real(i, dp) - 0.05_dp*real(i*i, dp)
          yd(i) = 0.2_dp*real(i, dp) - 0.7_dp
          wt(i) = 1/(1.0e-4_dp*abs(y(i)) + 1.0e-6_dp)
-         e(i) = 0.01_dp*real(i, dp)
          b(i) = sin(real(i, dp))
          s(i) = cos(real(i, dp))
       end do
@@ -415,7 +415,7 @@ contains
       d0 = d
       wt0 = wt
 
-      ! The independent matrix and solution (before the setup, which changes `e`).
+      ! The independent matrix and solution (before the setup).
       call reference_matrix(pref, neq, banded, user_jac, ml, mu, 0.1_dp, y, yd, d, wt, &
                             cj, h, uround, a, piv, ierr_ref)
       bref = b
@@ -423,7 +423,7 @@ contains
 
       ! Setup.
       ires = 5
-      call ds%setup(p, st, 0.1_dp, y, yd, d, wt, e, cj, h, uround, ires, ierr)
+      call ds%setup(p, st, 0.1_dp, y, yd, d, wt, cj, h, ires, ierr)
 
       fd_failure = mode == failing .and. .not. user_jac
       call check(st%nje == 1, name//': '//'nje')
@@ -441,8 +441,8 @@ contains
          end if
          call check(st%nre == nre_expected .and. p%ncalls == nre_expected, name//': '// &
                     'calls')
-         call check(ierr == ierr_ref, name//': '//'setup ierr')
-         call check(ires == merge(5, 0, user_jac), name//': '//'setup ires')
+         call check(ierr == merge(1, 0, ierr_ref /= 0), name//': '//'setup ierr')
+         call check(ires == 5, name//': '//'setup ires')
          call check(all(y == y0) .and. all(yd == yd0), name//': '//'y, ydot restored')
          call check(all(d == d0) .and. all(wt == wt0), name//': '//'delta, wt unchanged')
          if (mode == singular) call check(ierr /= 0, name//': '//'singular expected')
@@ -459,7 +459,7 @@ contains
          b = cos([(real(i, dp), i=1, neq)])
          bref = b
          call reference_solve(a, piv, neq, banded, ml, mu, bref)
-         call ds%precondition(p, 0.1_dp, y, yd, s, e, cj, wt, b, 0.05_dp, ierr)
+         call ds%precondition(p, 0.1_dp, y, yd, s, cj, wt, b, 0.05_dp, ierr)
          call check(ierr == 0, name//': '//'precondition ierr')
          call check(all(b == bref), name//': '//'precondition')
       end if

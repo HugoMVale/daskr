@@ -4,7 +4,9 @@ module krylov_solver_m
 
    use iso_fortran_env, only: real64
    use daskr_krylov, only: krylov_solver
+   use daskr_linear_solver, only: linear_solver
    use daskr_problem, only: dae_problem
+   use daskr_solver_types, only: base_preconditioner, newton_system
    use daskr_stats, only: daskr_statistics
    use test_utils, only: fail
    implicit none
@@ -19,23 +21,30 @@ module krylov_solver_m
    type, extends(dae_problem) :: test_problem
       real(dp) :: a = 1.0_dp
          !! Coupling of the chain.
-      real(dp) :: d(neq) = 1.0_dp
-         !! Preconditioner: diagonal of the iteration matrix.
       integer :: res_fail_at = 0
          !! Call of the residual that returns `ires = -1` (0: never).
-      integer :: ps_fail_at = 0
-         !! Call of `psolve` that fails (0: never).
-      integer :: ps_fail_code = 0
-         !! Error code of the failing `psolve`.
       integer :: nres = 0
-      integer :: nps = 0
    contains
       procedure :: residual => tp_residual
-      procedure :: jacobian => tp_jacobian
-      procedure :: psetup => tp_psetup
-      procedure :: psolve => tp_psolve
       procedure :: roots => tp_roots
    end type test_problem
+
+   type, extends(base_preconditioner) :: test_preconditioner
+      real(dp) :: a = 1.0_dp
+         !! `a` of the problem.
+      real(dp) :: d(neq) = 1.0_dp
+         !! Diagonal of the iteration matrix.
+      integer :: fail_at = 0
+         !! Call of `solve` that fails (0: never).
+      integer :: fail_code = 0
+         !! Error code of the failing `solve`.
+      integer :: nps = 0
+   contains
+      procedure :: setup => tp_setup
+      procedure :: solve => tp_solve
+      procedure :: evaluate => tp_evaluate
+      procedure :: apply => tp_apply
+   end type test_preconditioner
 
 contains
 
@@ -61,51 +70,51 @@ contains
       end do
    end subroutine tp_residual
 
-   pure subroutine tp_jacobian(self, t, y, ydot, cj, npd, pd, ires)
-      class(test_problem), intent(inout) :: self
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(self%neq)
-      real(dp), intent(in) :: ydot(self%neq)
-      real(dp), intent(in) :: cj
-      integer, intent(in) :: npd
-      real(dp), intent(inout) :: pd(npd)
-      integer, intent(inout) :: ires
-      continue
-   end subroutine tp_jacobian
-
-   pure subroutine tp_psetup(self, t, y, ydot, wt, savr, wk, h, cj, ires, ierr)
-      class(test_problem), intent(inout) :: self
-      real(dp), intent(in) :: t
-      real(dp), intent(inout) :: y(self%neq)
-      real(dp), intent(inout) :: ydot(self%neq)
-      real(dp), intent(in) :: wt(self%neq)
-      real(dp), intent(inout) :: savr(self%neq)
-      real(dp), intent(inout) :: wk(self%neq)
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: cj
-      integer, intent(inout) :: ires
-      integer, intent(inout) :: ierr
+   pure subroutine tp_evaluate(self, t, y, wt, cj)
+      class(test_preconditioner), intent(inout) :: self
+      real(dp), intent(in) :: t, y(neq), wt(neq), cj
       self%d = cj + 2*self%a + 0.2_dp*y + t + 0.01_dp*wt
-      wk = y
-      ierr = 0
-   end subroutine tp_psetup
+   end subroutine tp_evaluate
 
-   pure subroutine tp_psolve(self, t, y, ydot, savr, wk, cj, wt, b, epslin, ierr)
-      class(test_problem), intent(inout) :: self
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: y(self%neq)
-      real(dp), intent(in) :: ydot(self%neq)
-      real(dp), intent(in) :: savr(self%neq)
-      real(dp), intent(inout) :: wk(self%neq)
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: wt(self%neq)
-      real(dp), intent(inout) :: b(self%neq)
-      real(dp), intent(in) :: epslin
-      integer, intent(inout) :: ierr
+   pure subroutine tp_apply(self, wt, b, ierr)
+      class(test_preconditioner), intent(inout) :: self
+      real(dp), intent(in) :: wt(neq)
+      real(dp), intent(inout) :: b(neq)
+      integer, intent(out) :: ierr
       self%nps = self%nps + 1
       b = b/self%d*(1.0_dp + 1.0e-3_dp*wt)
-      if (self%nps == self%ps_fail_at) ierr = self%ps_fail_code
-   end subroutine tp_psolve
+      ierr = 0
+      if (self%nps == self%fail_at) ierr = self%fail_code
+   end subroutine tp_apply
+
+   impure subroutine tp_setup(self, system, ierr)
+      class(test_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      integer, intent(out) :: ierr
+      call self%evaluate(system%t, system%y, system%weights, system%cj)
+      ierr = 0
+   end subroutine tp_setup
+
+   impure subroutine tp_solve(self, system, b, ierr)
+      class(test_preconditioner), intent(inout) :: self
+      type(newton_system), intent(inout) :: system
+      real(dp), intent(inout) :: b(system%neq)
+      integer, intent(out) :: ierr
+      call self%apply(system%weights, b, ierr)
+   end subroutine tp_solve
+
+   pure function in_use(solver) result(preconditioner)
+   !! The preconditioner that the solver holds.
+      type(linear_solver), intent(in) :: solver
+      type(test_preconditioner) :: preconditioner
+      select type (k => solver%solver)
+      type is (krylov_solver)
+         select type (p => k%preconditioner)
+         type is (test_preconditioner)
+            preconditioner = p
+         end select
+      end select
+   end function in_use
 
    pure subroutine tp_roots(self, t, y, ydot, rval)
       class(test_problem), intent(inout) :: self
@@ -148,12 +157,13 @@ contains
       real(dp), intent(in) :: xref(neq)
 
       type(test_problem) :: p
+      type(test_preconditioner) :: pre
       type(daskr_statistics) :: s
-      type(krylov_solver) :: ks
-      real(dp), parameter :: t = 0.3_dp, cj = 7.0_dp, h = 0.1_dp
+      type(linear_solver) :: ks
+      real(dp), parameter :: t = 0.3_dp, cj = 7.0_dp
       real(dp) :: y(neq), ydot(neq), wt(neq), wt0(neq), x(neq), b(neq), savr(neq)
-      real(dp) :: wk(neq), tol, rnorm, r0
-      integer :: ires, ierr, ires0, ierr0
+      real(dp) :: tol, rnorm, r0
+      integer :: ires, ierr, ires0
       integer :: ierr_init
 
       call make_inputs(y, ydot, wt, x)
@@ -162,16 +172,15 @@ contains
       p%neq = neq
       p%a = a
       p%res_fail_at = res_fail_at
-      p%ps_fail_at = ps_fail_at
-      p%ps_fail_code = ps_fail_code
+      pre%a = a
+      pre%fail_at = ps_fail_at
+      pre%fail_code = ps_fail_code
       ires0 = 0
-      ierr0 = 0
-      wk = zero
       call p%residual(t, y, ydot, cj, savr, ires0)
       p%nres = 0
-      call p%psetup(t, y, ydot, wt, savr, wk, h, cj, ires0, ierr0)
+      call pre%evaluate(t, y, wt, cj)
 
-      call ks%init(neq, maxl, kmp, nrmax, .true., ierr_init)
+      call ks%init(neq, krylov_solver(pre, maxl, kmp, nrmax), ierr_init)
       if (ierr_init /= 0) call fail('init'//': '//'init failed')
       call ks%solve(p, s, t, y, ydot, savr, x, wt, cj, epslin, ires, ierr)
 
@@ -181,14 +190,15 @@ contains
       if (s%nps /= expect(4)) call fail(name//': '//"nps")
       if (s%ncfl /= expect(5)) call fail(name//': '//"ncfl")
       if (s%nre /= expect(6)) call fail(name//': '//"nre")
-      if (p%nres /= expect(6) .or. p%nps /= expect(4)) call fail(name//': '//"calls")
+      pre = in_use(ks)
+      if (p%nres /= expect(6) .or. pre%nps /= expect(4)) call fail(name//': '//"calls")
       if (s%nje /= 0 .or. s%nni /= 0 .or. s%nst /= 0) call fail(name//': other counters')
       tol = merge(zero, 1.0e-10_dp*maxval(abs(xref)), strict())
       if (any(abs(x - xref) > tol)) call fail(name//': '//"x")
       if (any(abs(wt - wt0) > 1.0e-14_dp*wt0)) call fail(name//': '//"wt")
       if (ires == 0 .and. ierr == 0) then
-         r0 = residual_norm(p, t, y, ydot, savr, cj, wt, b, zero*x)
-         rnorm = residual_norm(p, t, y, ydot, savr, cj, wt, b, x)
+         r0 = residual_norm(pre, t, y, cj, wt, b, zero*x)
+         rnorm = residual_norm(pre, t, y, cj, wt, b, x)
          if (rnorm > 1.0e-3_dp*r0) call fail(name//': '//"residual of the solution")
       end if
       print '(a,": ok  ires=",i0," ierr=",i0," nli=",i0," nps=",i0," ncfl=",i0)', &
@@ -204,15 +214,15 @@ contains
       strict = n > 0 .and. env(1:1) == '1'
    end function strict
 
-   impure function residual_norm(p, t, y, ydot, savr, cj, wt, b, x) result(rnorm)
+   impure function residual_norm(p, t, y, cj, wt, b, x) result(rnorm)
    !! Weighted norm of `P^-1 (b - J x)`, with the exact Jacobian `J` of the test problem
-   !! and the preconditioner `P` of `psolve` (the weights are scaled as in the solver).
-      type(test_problem), intent(inout) :: p
-      real(dp), intent(in) :: t, y(neq), ydot(neq), savr(neq), cj, wt(neq), b(neq)
+   !! and the preconditioner `P` (the weights are scaled as in the solver).
+      type(test_preconditioner), intent(inout) :: p
+      real(dp), intent(in) :: t, y(neq), cj, wt(neq), b(neq)
       real(dp), intent(in) :: x(neq)
       real(dp) :: rnorm
 
-      real(dp) :: r(neq), w(neq), wk(neq)
+      real(dp) :: r(neq), w(neq)
       integer :: i, ierr
 
       do i = 1, neq
@@ -221,76 +231,56 @@ contains
          if (i < neq) r(i) = r(i) + p%a*x(i + 1)
       end do
       w = wt/sqrt(real(neq, dp))
-      wk = zero
-      ierr = 0
-      call p%psolve(t, y, ydot, savr, wk, cj, w, r, 0.0_dp, ierr)
+      call p%apply(w, r, ierr)
       rnorm = sqrt(sum((w*r)**2))
    end function residual_norm
 
    impure subroutine check_setup()
-      type(test_problem) :: p1, p2
+      type(test_problem) :: p
+      type(test_preconditioner) :: p1, p2
       type(daskr_statistics) :: s
-      type(krylov_solver) :: ks
-      real(dp) :: y1(neq), y2(neq), ydot1(neq), ydot2(neq), wt(neq), x(neq)
-      real(dp) :: delta1(neq), delta2(neq), wk1(neq), wk2(neq)
-      integer :: ires1, ires2, ierr1, ierr2
-      integer :: ierr_init
-      p1%neq = neq
-      call make_inputs(y1, ydot1, wt, x)
-      y2 = y1
-      ydot2 = ydot1
-      delta1 = x
-      delta2 = x
-      wk1 = zero
-      wk2 = zero
-      ires1 = 0
-      ires2 = 0
-      ierr2 = 5
-      p2 = p1
-      call ks%init(neq, 4, 4, 2, .true., ierr_init)
-      if (ierr_init /= 0) call fail('init'//': '//'init failed')
-      call p1%psetup(0.2_dp, y1, ydot1, wt, delta1, wk1, 0.05_dp, 3.0_dp, ires1, ierr1)
-      call ks%setup(p2, s, 0.2_dp, y2, ydot2, delta2, wt, wk2, 3.0_dp, 0.05_dp, &
-                    1.0e-16_dp, ires2, ierr2)
-      if (any(p1%d /= p2%d) .or. any(wk1 /= wk2) .or. ires1 /= ires2 &
-          .or. ierr1 /= ierr2) call fail("setup"//': '//"result")
+      type(linear_solver) :: ks
+      real(dp) :: y(neq), ydot(neq), wt(neq), x(neq)
+      integer :: ires, ierr
+      p%neq = neq
+      call make_inputs(y, ydot, wt, x)
+      ires = 0
+      call p1%evaluate(0.2_dp, y, wt, 3.0_dp)
+      call ks%init(neq, krylov_solver(p2, 4, 4, 2), ierr)
+      if (ierr /= 0) call fail('init'//': '//'init failed')
+      call ks%setup(p, s, 0.2_dp, y, ydot, x, wt, 3.0_dp, 0.05_dp, ires, ierr)
+      p2 = in_use(ks)
+      if (any(p1%d /= p2%d) .or. ires /= 0 .or. ierr /= 0) call fail("setup: result")
       if (s%nje /= 1) call fail("setup"//': '//"nje")
       if (s%nre /= 0 .or. s%nps /= 0) call fail("setup"//': '//"other counters")
       print '(a)', "setup: ok"
    end subroutine check_setup
 
    impure subroutine check_precondition()
-      type(test_problem) :: p1, p2
-      type(krylov_solver) :: ks
-      real(dp) :: y(neq), ydot(neq), wt1(neq), wt2(neq), x(neq), savr(neq)
-      real(dp) :: wk1(neq), wk2(neq), r1(neq), r2(neq), sqrtn, rsqrtn
+      type(test_problem) :: p
+      type(test_preconditioner) :: p1
+      type(linear_solver) :: ks
+      real(dp) :: y(neq), ydot(neq), wt1(neq), wt2(neq), savr(neq)
+      real(dp) :: r1(neq), r2(neq), sqrtn, rsqrtn
       integer :: ierr1, ierr2, code
-      integer :: ierr_init
       sqrtn = sqrt(real(neq, dp))
       rsqrtn = 1.0_dp/sqrtn
+      p%neq = neq
       do code = 0, 2
-         p1%neq = neq
-         p1%ps_fail_at = 1
-         p1%ps_fail_code = code
-         call make_inputs(y, ydot, wt1, x)
-         wt2 = wt1
-         savr = x
-         wk1 = zero
-         wk2 = zero
-         call p1%psetup(0.2_dp, y, ydot, wt1, savr, wk1, 0.05_dp, 3.0_dp, ierr1, ierr1)
+         p1%fail_at = 1
+         p1%fail_code = code
          p1%nps = 0
-         p2 = p1
+         call make_inputs(y, ydot, wt1, savr)
+         wt2 = wt1
+         call p1%evaluate(0.2_dp, y, wt1, 3.0_dp)
+         call ks%init(neq, krylov_solver(p1, 4, 2, 2), ierr2)
+         if (ierr2 /= 0) call fail('init'//': '//'init failed')
          r1 = savr
          r2 = savr
-         ierr1 = 0
-         ierr2 = 0
          wt1(1:neq) = rsqrtn*wt1(1:neq)
-         call p1%psolve(0.2_dp, y, ydot, savr, wk1, 3.0_dp, wt1, r1, 1.0e-3_dp, ierr1)
+         call p1%apply(wt1, r1, ierr1)
          wt1(1:neq) = sqrtn*wt1(1:neq)
-         call ks%init(neq, 4, 2, 2, .false., ierr_init)
-         if (ierr_init /= 0) call fail('init'//': '//'init failed')
-         call ks%precondition(p2, 0.2_dp, y, ydot, savr, wk2, 3.0_dp, wt2, r2, &
-                              1.0e-3_dp, ierr2)
+         call ks%precondition(p, 0.2_dp, y, ydot, savr, 3.0_dp, wt2, r2, 1.0e-3_dp, ierr2)
          if (any(r1 /= r2) .or. any(wt1 /= wt2) .or. ierr1 /= ierr2 &
              .or. ierr1 /= code) call fail("precondition"//': '//"result")
       end do

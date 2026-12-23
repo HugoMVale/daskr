@@ -1,9 +1,8 @@
 module web_ilu_m
 !! Constants and procedures of [[example_web_ilu]].
 
-   use iso_c_binding, only: c_f_pointer, c_ptr
+   use iso_c_binding, only: c_ptr
    use iso_fortran_env, only: real64
-   use daskr, only: ilu_preconditioner
    implicit none
    integer, parameter :: dp = real64
    real(dp), parameter :: zero = 0.0_dp
@@ -69,16 +68,10 @@ module web_ilu_m
       !! Algebraic (`.true.`) and differential (`.false.`) components of the vector `c`:
       !! at each mesh point, the first `np` components are differential.
 
-   type :: web_ilu_data
-   !! User data: the preconditioner.
-      type(ilu_preconditioner) :: pre
-         !! Sparse incomplete LU preconditioner.
-   end type web_ilu_data
-
    public :: ns, mx, my, neq, nrt
    public :: aa, ee, gg, bb, dprey, dpred, alpha, beta
-   public :: algebraic, web_ilu_data
-   public :: cinit, output, res, psetup, psolve, root, c1_average
+   public :: algebraic
+   public :: cinit, output, res, root, c1_average
 
 contains
 
@@ -231,51 +224,6 @@ contains
 
    end subroutine rates
 
-   impure subroutine psetup(neq, t, c, cdot, savr, rwt, h, cj, ierr, data)
-   !! Preconditioner setup: the ILU preconditioner evaluates a sparse approximation of the
-   !! iteration matrix (by difference quotients of `res`) and computes its incomplete LU
-   !! factorization.
-
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: c(neq)
-      real(dp), intent(in) :: cdot(neq)
-      real(dp), intent(in) :: savr(neq)
-      real(dp), intent(in) :: rwt(neq)
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: cj
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-
-      type(web_ilu_data), pointer :: d
-
-      call c_f_pointer(data, d)
-      call d%pre%setup(res, data, neq, t, c, cdot, savr, rwt, h, cj, ierr)
-
-   end subroutine psetup
-
-   impure subroutine psolve(neq, t, c, cdot, savr, rwt, cj, epslin, b, ierr, data)
-   !! Preconditioner solve: \(P x = b\), with the incomplete LU factors of the last setup.
-
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t
-      real(dp), intent(in) :: c(neq)
-      real(dp), intent(in) :: cdot(neq)
-      real(dp), intent(in) :: savr(neq)
-      real(dp), intent(in) :: rwt(neq)
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: epslin
-      real(dp), intent(inout) :: b(neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-
-      type(web_ilu_data), pointer :: d
-
-      call c_f_pointer(data, d)
-      call d%pre%solve(b, rwt, ierr)
-
-   end subroutine psolve
-
    pure function c1_average(c) result(c1ave)
    !! This function computes the spatial average value of \(c_1\).
 
@@ -376,10 +324,7 @@ program example_web_ilu
 !! University of Minnesota.
 !!
 !! The preconditioner is an [[ilu_preconditioner]], configured with an [[ilu_options]],
-!! which the program keeps in its user data (the derived type `web_ilu_data`). The
-!! procedures `psetup` and `psolve` of the problem call its type-bound procedures `setup`
-!! and `solve`. The user data reach the callbacks as a `type(c_ptr)` (`c_loc` in the
-!! program, `c_f_pointer` in the callbacks). The initial values are made consistent with
+!! which is given to the [[krylov_solver]]. The initial values are made consistent with
 !! `correct_initial`; the integration then starts from them.
 !!
 !! Two output files are written: `example_web_ilu_d.out` with the problem description and
@@ -400,25 +345,22 @@ program example_web_ilu
 !! @note
 !! [[example_web]] solves the same problem, but with the reaction-based preconditioner.
 
-   use iso_c_binding, only: c_loc
    use iso_fortran_env, only: real64
-   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
-                    daskr_status, ilu_options, DASKR_KRYLOV, DASKR_IC_ALGEBRAIC, &
+   use daskr, only: daskr_config, daskr_solver, daskr_statistics, &
+                    daskr_status, ilu_options, ilu_preconditioner, krylov_solver, &
+                    DASKR_IC_ALGEBRAIC, &
                     DASKR_ROOT_FOUND, ILU_METHOD_ILUTP
    use web_ilu_m, only: aa, algebraic, alpha, bb, beta, dpred, dprey, ee, gg, mx, my, &
-                        neq, nrt, ns, web_ilu_data, c1_average, cinit, output, psetup, &
-                        psolve, res, root
+                        neq, nrt, ns, c1_average, cinit, output, res, root
    implicit none
    integer, parameter :: dp = real64
    real(dp), parameter :: zero = 0.0_dp
    real(dp), parameter :: one = 1.0_dp
 
    integer, parameter :: nout = 18
-   integer :: ierr, iout, jroot(nrt), ldout, lcout, nli_prev, nni_prev
+   integer :: iout, jroot(nrt), ldout, lcout, nli_prev, nni_prev
    real(dp) :: c(neq), cdot(neq), pred_ic, t, tout
    type(ilu_options) :: ilu_opts
-   type(web_ilu_data), target :: d
-   type(daskr_callbacks) :: callbacks
    type(daskr_config) :: config
    type(daskr_solver) :: solver
    type(daskr_status) :: status
@@ -445,11 +387,11 @@ program example_web_ilu
    ! Set the flat initial guess for the predators.
    pred_ic = 1e5_dp
 
-   ! Set the options of the sparse preconditioner and allocate its data: half-bandwidths,
+   ! Set the options of the sparse preconditioner: half-bandwidths,
    ! storage (average number of nonzeros per row of J and of the fill-in), the incomplete
    ! factorization (ILUTP with fill-in parameter `lfil`, drop tolerance `tolilut` and
    ! pivoting tolerance `permtol`), reordering, scaling by the row norms and scaling of
-   ! the columns by the weights. `init` checks the options and allocates the work arrays.
+   ! the columns by the weights.
    ilu_opts%ml = ns*mx + 1
    ilu_opts%mu = ns*mx + 1
    ilu_opts%lenpfac = 10
@@ -462,25 +404,13 @@ program example_web_ilu
    ilu_opts%scale_columns = .true.
    ilu_opts%tolilut = 0.001_dp
    ilu_opts%permtol = 0.01_dp
-   call d%pre%init(neq, ilu_opts, ierr)
-   if (ierr /= 0) error stop 'Illegal options of the preconditioner'
-
-   ! The procedures of the problem, and the user data, which the solver passes to them as
-   ! a C pointer.
-   callbacks%res => res
-   callbacks%psetup => psetup
-   callbacks%psolve => psolve
-   callbacks%roots => root
-   callbacks%data = c_loc(d)
 
    ! Set the options of the solver:
-   ! * the Krylov linear solver, with the preconditioner procedures above,
    ! * the tolerances,
    ! * the internal initial condition calculation (algebraic components of `c` and
    !   differential components of `cdot`), which needs to know which components are
    !   algebraic,
    ! * the alternative error test, on the differential variables only.
-   config%linear_solver = DASKR_KRYLOV
    config%rtol = [1e-5_dp]
    config%atol = config%rtol
    config%initial_conditions = DASKR_IC_ALGEBRAIC
@@ -501,8 +431,10 @@ program example_web_ilu
    tout = 1.0e-8_dp
    call cinit(pred_ic, c, cdot)
 
-   ! Check the configuration, allocate the solver, and set the initial point.
-   status = solver%initialize(callbacks, neq, config, nroots=nrt)
+   ! Give the problem and the linear solver, which is the Krylov method with the
+   ! preconditioner; check the configuration, and allocate. Then set the initial point.
+   status = solver%initialize(res, neq, config, roots=root, nroots=nrt, &
+      linear_solver=krylov_solver(ilu_preconditioner(ilu_opts)))
    if (.not. status%ok()) error stop trim(status%message())
    status = solver%start(t, c, cdot)
    if (.not. status%ok()) error stop trim(status%message())
@@ -560,7 +492,7 @@ program example_web_ilu
    write (ldout, '(//a)') ' Final statistics for this run..'
    write (ldout, '(a, i5)') ' Number of time steps            =', stats%nst
    write (ldout, '(a, i5)') ' Number of residual evaluations  =', stats%nre
-   write (ldout, '(a, i5)') ' Number of res. evals. for prec. =', d%pre%nre
+   write (ldout, '(a, i5)') ' Number of res. evals. for prec. =', stats%nre_precond
    write (ldout, '(a, i5)') ' Number of root fn. evaluations  =', stats%nrte
    write (ldout, '(a, i5)') ' Number of Jac. or prec. evals.  =', stats%nje
    write (ldout, '(a, i5)') ' Number of preconditioner solves =', stats%nps

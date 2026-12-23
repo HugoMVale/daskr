@@ -11,10 +11,11 @@ change.
 ### Added
 
 - Linear solvers as objects: `initialize` accepts a `linear_solver`, of the types
-  `dense_solver` or `banded_solver`, or of a type that the user writes (`base_linear_solver`)
-  or extends (`sparse_solver`, and the first two). `get_linear_solver` gives access to the
-  object in use. Fortran only; experimental, the interface
-  can change.
+  `dense_solver`, `banded_solver` or `krylov_solver`, or of a type that the user writes
+  (`base_linear_solver`) or extends (`sparse_solver`, and the first two). `get_linear_solver`
+  gives access to the object in use. Fortran only. Writing solvers is experimental: the
+  interface can change.
+- `nre_precond` in `daskr_statistics`: residual evaluations of the preconditioner.
 - Optional libraries `daskr_lapack` (option `lapack` of meson) and `daskr_klu` (option `klu`),
   with solvers of these types.
 
@@ -27,6 +28,24 @@ change.
 
 ### Changed
 
+- **Breaking, Fortran API**: `initialize` receives the procedures of the problem and the linear
+  solver as arguments. The types and options that did it before are removed. (The C API is the
+  same.)
+
+  | Before | Now |
+  | ------ | --- |
+  | `callbacks%res => f`, `initialize(callbacks, neq, config)` | `initialize(f, neq, config)` |
+  | `callbacks%roots => g` | `initialize(..., roots=g, nroots=n)` |
+  | `callbacks%data = p` | `initialize(..., data=p)` |
+  | `callbacks%jac => j` | `initialize(..., linear_solver=dense_solver(j))` |
+  | `config%linear_solver = DASKR_BANDED`, `config%ml`, `config%mu` | `linear_solver=banded_solver(ml, mu)`, or `banded_solver(ml, mu, j)` |
+  | `config%linear_solver = DASKR_KRYLOV`, `config%krylov_*` | `linear_solver=krylov_solver(...)`, with `max_dimension`, `orthogonalization`, `max_restarts`, `tolerance` |
+  | `callbacks%psetup`, `callbacks%psolve` | a type that extends `base_preconditioner`, in `krylov_solver(preconditioner)` |
+
+- **Breaking, Fortran API**: the preconditioners of the library are such types:
+  `krylov_solver(banded_preconditioner(ml, mu))`. The program does not call their procedures
+  any more, unless they are a part of its own preconditioner. `init` became `initialize`, and
+  the reaction-based ones have `factorize` for a reaction vector that is already known.
 - The Krylov method adds its dot products in eight partial sums, which compilers can
   vectorize: a GMRES iteration takes 3-18 % less time (gfortran, x86-64). The results
   change by rounding errors, and the counts of steps and iterations can change slightly. They
