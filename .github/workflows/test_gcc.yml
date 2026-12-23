@@ -19,7 +19,7 @@ jobs:
           compiler: gfortran
           compiler-version: 14
           platform: ubuntu-latest
-          extra-packages: "openblas pkg-config"
+          extra-packages: "pkg-config"
       
       - name: Test Debug
         run: |
@@ -49,7 +49,7 @@ jobs:
           compiler: ${{ matrix.compiler }}
           compiler-version: ${{ matrix.compiler-version }}
           platform: ${{ matrix.os }}
-          extra-packages: "openblas pkg-config"
+          extra-packages: "pkg-config"
 
       - name: Test Debug
         run: |
@@ -68,7 +68,7 @@ jobs:
       # export lists (version script, exported symbols list or module definition file)
       - name: Test Shared Library
         run: |
-          meson setup build_shared -Dbuild_shared=true -Dblas_option=refblas -Dbuild_tests=true -Dbuild_examples=true
+          meson setup build_shared -Dbuild_shared=true -Dbuild_tests=true -Dbuild_examples=true
           meson compile -C build_shared
           meson test -C build_shared --print-errorlogs
 
@@ -79,9 +79,9 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          meson setup build_install_static -Dblas_option=refblas --prefix="$PWD/stage_static"
+          meson setup build_install_static --prefix="$PWD/stage_static"
           meson install -C build_install_static
-          meson setup build_install_shared -Dbuild_shared=true -Dblas_option=refblas --prefix="$PWD/stage_shared"
+          meson setup build_install_shared -Dbuild_shared=true --prefix="$PWD/stage_shared"
           meson install -C build_install_shared
           cat > consumer.c <<'EOF'
           #include <daskr/daskr.h>
@@ -136,7 +136,7 @@ jobs:
 
       - name: Test with Coverage
         run: |
-          meson setup build_coverage --buildtype=debug -Dblas_option=refblas -Db_coverage=true \
+          meson setup build_coverage --buildtype=debug -Db_coverage=true \
             -Dfortran_args=-fprofile-abs-path -Dc_args=-fprofile-abs-path \
             -Dbuild_tests=true -Dbuild_examples=true
           meson compile -C build_coverage

@@ -19,7 +19,7 @@ export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"   # or: micromamba
 src/        — library source files
 test/       — tests (test_*.f90)
 example/    — example programs
-external/   — vendored reference BLAS subset (fallback)
+external/   — vendored reference BLAS subset (only for the original DASKR in `benchmark/`)
 scripts/    — installation and development scripts
 original/   — untouched DASKR distribution: the reference for the numerical behavior
 ```
@@ -27,7 +27,7 @@ original/   — untouched DASKR distribution: the reference for the numerical be
 ## Building and testing
 
 ```sh
-meson setup builddir --buildtype=debug -Dblas_option=refblas -Dbuild_tests=true -Dbuild_examples=true
+meson setup builddir --buildtype=debug -Dbuild_tests=true -Dbuild_examples=true
 meson compile -C builddir
 meson test -C builddir
 ```
@@ -75,7 +75,8 @@ These apply to new and modified code; not all existing code complies yet.
   not import them (from `daskr_kinds` or `daskr`): they define their own, as a user program
   does (`integer, parameter :: dp = real64`, with `use iso_fortran_env, only: real64`).
 - **Intrinsic modules**: `use iso_c_binding, only: ...`, not `use, intrinsic :: ...`.
-- **BLAS**: explicit interfaces, from `daskr_blas_interfaces`.
+- **BLAS**: not used. Vector operations from `daskr_vector`, or array syntax. `axpy` and `dot` keep the
+  order of the operations of the reference BLAS: the strict tests depend on it.
 - **Names**: `ydot` for the derivative, `neq` for the problem size, `ierr` for error flags. The
   suffix `_t` is for abstract interfaces of procedures (`res_t`), not for derived types.
 - **Purity**: every function and subroutine, interface bodies included, says `pure` or

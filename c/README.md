@@ -47,12 +47,11 @@ the Fortran runtime:
   gfortran myprog.o -L<prefix>/lib -ldaskr -lm -o myprog      # or: gcc ... -lgfortran -lm
   ```
 
-  The library does not need a separate BLAS if it was built with the vendored one
-  (`-Dblas_option=refblas`); otherwise link the BLAS that it was built with.
+  The library needs no BLAS.
 
 - The shared library (`-Dbuild_shared=true`) carries its dependencies, so a plain C linker
   and `-ldaskr` are enough, provided that the runtime library is found at load time. It is
-  the C ABI: it exports only the functions of `daskr.h` (the vendored BLAS and the Fortran
+  the C ABI: it exports only the functions of `daskr.h` (the Fortran
   module procedures stay hidden, so they cannot clash with another library). Fortran
   programs use the static library.
 

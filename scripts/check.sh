@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Builds and tests four configurations at the same time, each in its own directory under
 # build/check/:
-#   gf-debug-refblas   gfortran, debug, reference BLAS, bounds checking, examples,
+#   gf-debug   gfortran, debug, bounds checking, examples,
 #                      DASKR_STRICT=1
-#   gf-release         gfortran, release, default BLAS
-#   flang-debug-refblas  flang, debug, reference BLAS, examples
-#   gf-shared          gfortran, debug, reference BLAS, shared library (tests the export list)
+#   gf-release         gfortran, release
+#   flang-debug  flang, debug, examples
+#   gf-shared          gfortran, debug, shared library (tests the export list)
 # Run it from anywhere. It prints a short summary, and the end of the log of what failed.
 # The exit status is nonzero if any configuration failed.
 #
@@ -20,22 +20,22 @@ export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"
 out="$root/build/check"
 mkdir -p "$out"
 
-# name | compiler | buildtype | blas | extra meson options | strict | examples
+# name | compiler | buildtype | extra meson options | strict | examples
 configs=(
-   "gf-debug-refblas|gfortran|debug|refblas|-Dbuild_examples=true -Dfortran_args=-fcheck=bounds|1"
-   "gf-release|gfortran|release|auto||0"
-   "flang-debug-refblas|flang|debug|refblas|-Dbuild_examples=true|0"
-   "gf-shared|gfortran|debug|refblas|-Dbuild_shared=true|0"
+   "gf-debug|gfortran|debug|-Dbuild_examples=true -Dfortran_args=-fcheck=bounds|1"
+   "gf-release|gfortran|release||0"
+   "flang-debug|flang|debug|-Dbuild_examples=true|0"
+   "gf-shared|gfortran|debug|-Dbuild_shared=true|0"
 )
 
 run_config() {
-   local name="$1" compiler="$2" btype="$3" blas="$4" extra="$5" strict="$6"
+   local name="$1" compiler="$2" btype="$3" extra="$4" strict="$5"
    local dir="$out/$name" log="$out/$name.log"
    local t0=$SECONDS
    {
       set -e
       if [[ ! -f "$dir/build.ninja" ]]; then
-         args=(--buildtype="$btype" -Dblas_option="$blas" -Dbuild_tests=true)
+         args=(--buildtype="$btype" -Dbuild_tests=true)
          # shellcheck disable=SC2206
          [[ -n "$extra" ]] && args+=($extra)
          if [[ "$compiler" == "flang" ]]; then
@@ -57,9 +57,9 @@ run_config() {
 start=$SECONDS
 pids=()
 for c in "${configs[@]}"; do
-   IFS='|' read -r name compiler btype blas extra strict <<< "$c"
+   IFS='|' read -r name compiler btype extra strict <<< "$c"
    rm -f "$out/$name.status"
-   run_config "$name" "$compiler" "$btype" "$blas" "$extra" "$strict" &
+   run_config "$name" "$compiler" "$btype" "$extra" "$strict" &
    pids+=($!)
 done
 wait "${pids[@]}"

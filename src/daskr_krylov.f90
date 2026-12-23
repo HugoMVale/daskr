@@ -2,7 +2,7 @@ module daskr_krylov
 !! Preconditioned GMRES for the Krylov methods.
 
    use daskr_kinds, only: dp, i8, zero, one
-   use daskr_blas_interfaces, only: daxpy, dcopy, ddot, dnrm2, dscal
+   use daskr_vector, only: axpy, dot, norm
    use daskr_linear_solver, only: linear_solver
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
@@ -191,8 +191,8 @@ contains
       ires = 0
 
       ! Restart strategy for P*X = -F, with zero as initial guess for X.
-      call dscal(neq, self%rsqrtn, wt, 1)
-      call dcopy(neq, x, 1, self%r, 1)
+      wt(1:neq) = self%rsqrtn*wt(1:neq)
+      self%r(1:neq) = x(1:neq)
       x = zero
 
       ! The first pass approximates X and sets up a transformed system for the
@@ -202,7 +202,7 @@ contains
       nrsts = -1
       do while ((iflag == 1) .and. (nrsts < self%nrmax) .and. (ires == 0))
          nrsts = nrsts + 1
-         if (nrsts > 0) call dcopy(neq, self%dl, 1, self%r, 1)
+         if (nrsts > 0) self%r(1:neq) = self%dl(1:neq)
          call gmres(neq, t, y, ydot, savr, self%r, wt, self%maxl, self%kmp, epslin, cj, &
                     problem, ires, nres, npsol, self%z, self%v, self%hes, self%q, lgmr, &
                     self%wk, self%dl, rhok, iflag, irst, nrsts)
@@ -222,7 +222,7 @@ contains
          if (iflag < 0) ierr = -1
       end if
 
-      call dscal(neq, self%sqrtn, wt, 1)
+      wt(1:neq) = self%sqrtn*wt(1:neq)
 
    end subroutine krylov_solver_solve
 
@@ -256,9 +256,9 @@ contains
          !! Error flag of the preconditioner: `0` on success.
 
       ierr = 0
-      call dscal(self%neq, self%rsqrtn, wt, 1)
+      wt(1:self%neq) = self%rsqrtn*wt(1:self%neq)
       call problem%psolve(t, y, ydot, savr, wk, cj, wt, r, epslin, ierr)
-      call dscal(self%neq, self%sqrtn, wt, 1)
+      wt(1:self%neq) = self%sqrtn*wt(1:self%neq)
 
    end subroutine krylov_solver_precondition
 
@@ -375,13 +375,13 @@ contains
       ! Calculate norm of scaled vector V(:,1) and normalize it
       ! If, however, the norm of V(:,1) (i.e. the norm of the preconditioned
       ! residual) is <= EPSLIN, then return with Z=0.
-      rnorm = dnrm2(neq, v, 1)
+      rnorm = norm(neq, v)
       if (rnorm <= epslin) then
          rhok = rnorm
          return
       end if
       tem = one/rnorm
-      call dscal(neq, tem, v(1, 1), 1)
+      v(1:neq, 1) = tem*v(1:neq, 1)
 
       ! Zero out the HES array.
       hes = zero
@@ -423,7 +423,7 @@ contains
          rho = abs(prod*rnorm)
          if ((ll > kmp) .and. (kmp < maxl)) then
             if (ll == kmp + 1) then
-               call dcopy(neq, v(1, 1), 1, dl, 1)
+               dl(1:neq) = v(1:neq, 1)
                call dl_rotate(neq, kmp, q, v, dl)
             end if
             s = q(2*ll)
@@ -431,7 +431,7 @@ contains
             do k = 1, neq
                dl(k) = s*dl(k) + c*v(k, ll + 1)
             end do
-            dlnorm = dnrm2(neq, dl, 1)
+            dlnorm = norm(neq, dl)
             rho = rho*dlnorm
          end if
 
@@ -446,7 +446,7 @@ contains
 
          ! Rescale so that the norm of V(1,LL+1) is one.
          tem = one/snormw
-         call dscal(neq, tem, v(1, ll + 1), 1)
+         v(1:neq, ll + 1) = tem*v(1:neq, ll + 1)
 
       end do
 
@@ -467,7 +467,7 @@ contains
 
          if (kmp == maxl) then
             !  Calculate DL from the V(I)'s.
-            call dcopy(neq, v(1, 1), 1, dl, 1)
+            dl(1:neq) = v(1:neq, 1)
             call dl_rotate(neq, maxl - 1, q, v, dl)
             s = q(2*maxl)
             c = q(2*maxl - 1)/snormw
@@ -478,7 +478,7 @@ contains
 
          ! Scale DL by RNRM*PROD to obtain the residual RL.
          tem = rnorm*prod
-         call dscal(neq, tem, dl, 1)
+         dl(1:neq) = tem*dl(1:neq)
       end if
 
       ! Compute the approximation ZL to the solution.
@@ -566,7 +566,7 @@ contains
       call hessenberg_solve(hes, maxlp1, ll, q, r)
       z = zero
       do i = 1, ll
-         call daxpy(neq, r(i), v(1, i), 1, z, 1)
+         call axpy(neq, r(i), v(1, i), z)
       end do
       z = z/wght
 
@@ -689,16 +689,16 @@ contains
       real(dp) :: arg, sumdsq, tem, vnorm
 
       ! Get norm of unaltered VNEW for later use.
-      vnorm = dnrm2(n, vnew, 1)
+      vnorm = norm(n, vnew)
 
       ! Do Modified Gram-Schmidt on VNEW = A*V(LL).
       ! Scaled inner products give new column of HES.
       ! Projections of earlier vectors are subtracted from VNEW.
       i0 = max(1, ll - kmp + 1)
       do i = i0, ll
-         hes(i, ll) = ddot(n, v(1, i), 1, vnew, 1)
+         hes(i, ll) = dot(n, v(1, i), vnew)
          tem = -hes(i, ll)
-         call daxpy(n, tem, v(1, i), 1, vnew, 1)
+         call axpy(n, tem, v(1, i), vnew)
       end do
 
       ! Compute SNORMW = norm of VNEW.
@@ -706,7 +706,7 @@ contains
       ! Reorthogonalize VNEW to V(*,1) through V(*,LL).
       ! Correct if relative correction exceeds 1000*(unit roundoff).
       ! Finally, correct SNORMW using the dot products involved.
-      snormw = dnrm2(n, vnew, 1)
+      snormw = norm(n, vnew)
       ! The test is done in floating point: `vnorm + snormw/1000 = vnorm` holds if
       ! `snormw` is smaller than about 1000 times the unit roundoff times `vnorm`, that
       ! is, if the orthogonalization cancelled almost all of `vnew`. Otherwise, return.
@@ -714,12 +714,12 @@ contains
 
       sumdsq = zero
       do i = i0, ll
-         tem = -ddot(n, v(1, i), 1, vnew, 1)
+         tem = -dot(n, v(1, i), vnew)
          ! Skip the correction if it is negligible: adding `tem/1000` to `hes(i,ll)` does
          ! not change it in floating point.
          if (hes(i, ll) + 0.001_dp*tem == hes(i, ll)) cycle
          hes(i, ll) = hes(i, ll) - tem
-         call daxpy(n, tem, v(1, i), 1, vnew, 1)
+         call axpy(n, tem, v(1, i), vnew)
          sumdsq = sumdsq + tem**2
       end do
       if (sumdsq == zero) return
@@ -905,7 +905,7 @@ contains
          k = n + 1 - kb
          b(k) = b(k)/a(k, k)
          t = -b(k)
-         call daxpy(k - 1, t, a(1, k), 1, b(1), 1)
+         call axpy(k - 1, t, a(1, k), b(1))
       end do
 
    end subroutine hessenberg_solve

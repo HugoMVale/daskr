@@ -9,6 +9,7 @@ tests = [
   'preconditioners',
   'api',
   'capi',
+  'vector',
 ]
 
 foreach t : tests

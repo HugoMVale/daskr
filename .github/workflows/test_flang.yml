@@ -23,7 +23,7 @@ jobs:
           compiler: flang
           compiler-version: 22
           platform: ubuntu-latest
-          extra-packages: "openblas pkg-config"
+          extra-packages: "pkg-config"
       
       - name: Test debug
         run: |
@@ -47,7 +47,7 @@ jobs:
       - name: Test Debug
         run: |
           printf "[binaries]\nc = 'clang'\nfortran = 'flang'\n" > flang.ini
-          meson setup build_debug --native-file flang.ini --buildtype=debug -Dblas_option=refblas -Dbuild_tests=true -Dbuild_examples=true
+          meson setup build_debug --native-file flang.ini --buildtype=debug -Dbuild_tests=true -Dbuild_examples=true
           meson compile -C build_debug
           meson test -C build_debug --print-errorlogs
 
@@ -70,7 +70,7 @@ jobs:
           compiler: ${{ matrix.compiler }}
           compiler-version: ${{ matrix.compiler-version }}
           platform: ${{ matrix.os }}
-          extra-packages: "openblas pkg-config meson=1.12.1"
+          extra-packages: "pkg-config meson=1.12.1"
 
       - name: Test Debug
         run: |

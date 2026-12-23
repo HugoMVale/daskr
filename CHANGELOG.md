@@ -8,6 +8,12 @@ change.
 
 ## [Unreleased]
 
+### Removed
+
+- The dependency on BLAS, the option `blas_option` of meson, and the OpenBLAS link in
+  `fpm.toml`. The few vector operations needed are now part of the library
+  (`daskr_vector`), with the results of the reference BLAS, bit by bit.
+
 ### Changed
 
 - The LINPACK routines `dgefa`, `dgesl`, `dgbfa` and `dgbsl` are ported directly from the

@@ -2,9 +2,8 @@
 title: Building and installing
 ---
 
-The library needs a Fortran 2018 compiler (tested with gfortran 12 and later, and flang) and
-BLAS. A copy of the few reference BLAS routines that it uses is included, so that no BLAS
-library is needed (`-Dblas_option=refblas`).
+The library needs a Fortran 2018 compiler (tested with gfortran 12 and later, and flang),
+and no other library.
 
 ## With meson
 
@@ -19,7 +18,6 @@ The options (`meson configure builddir` lists them all):
 
 | Option             | Values                                | Default | Meaning |
 |--------------------|---------------------------------------|---------|---------|
-| `blas_option`      | `auto`, `openblas`, `refblas`         | `auto`  | BLAS library. `auto`: Apple Accelerate on macOS, else OpenBLAS if found, else the included reference BLAS. `refblas`: the included routines, merged into the library. |
 | `build_shared`     | `true`, `false`                       | `false` | Build a shared library instead of a static one (see below). |
 | `build_tests`      | `true`, `false`                       | `false` | Build the tests (Fortran and C), and the reference tests. |
 | `build_examples`   | `true`, `false`                       | `false` | Build the examples (Fortran, and C as tests of the suite `example`). |
@@ -30,7 +28,7 @@ module files in `include/daskr`, and the licenses in `share/licenses/daskr`.
 
 **Static and shared library.** By default the library is static, and it is the library for
 Fortran programs, which need its module files. With `-Dbuild_shared=true` the library is
-shared and exports **only the functions of the C API** (the included BLAS routines and the
+shared and exports **only the functions of the C API** (the
 Fortran module procedures stay hidden, so that they cannot clash with those of another
 library in the same process). A shared build is for C and C++ programs and for bindings to
 other languages; Fortran programs use the static library. (In a shared build, the Fortran
@@ -44,7 +42,7 @@ fpm test --profile release --flag "-std=f2018 -Wno-unused-dummy-argument"
 fpm run --example example_heat --profile release
 ```
 
-`fpm.toml` links OpenBLAS. To use `daskr` in another fpm project:
+To use `daskr` in another fpm project:
 
 ```toml
 [dependencies]

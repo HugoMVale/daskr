@@ -1,5 +1,5 @@
 # Version script for the shared library (ELF linkers): export only the functions of the C API
-# (c/include/daskr/daskr.h). Everything else, notably the vendored BLAS routines and the
+# (c/include/daskr/daskr.h). Everything else, notably the
 # Fortran module procedures, stays local to the library. Keep it in step with the header:
 # the test 'exports' checks it.
 {

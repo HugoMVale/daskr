@@ -2,7 +2,6 @@ module daskr_roots
 !! Root finding.
 
    use daskr_kinds, only: dp, zero, half, one, two
-   use daskr_blas_interfaces, only: dcopy
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_bdf, only: bdf_state, bdf_interpolate
@@ -233,7 +232,7 @@ contains
          stats%nrte = stats%nrte + 1
       end do
       root%t0 = x
-      call dcopy(nrt, root%rx, 1, root%r0, 1)
+      root%r0(1:nrt) = root%rx(1:nrt)
       if (jflag == 4) return
 
       ! Found a root. Interpolate to X and return.
@@ -347,17 +346,17 @@ contains
          if (sgnchg) then
             ! Sign change between X0 and X2, so replace X1 with X2.
             x1 = root%x2
-            call dcopy(nrt, root%rx, 1, root%r1, 1)
+            root%r1(1:nrt) = root%rx(1:nrt)
             root%last = 1
             xroot = .false.
          else if (zroot) then
             ! Zero value at X2 and no sign change in (X0,X2), so X2 is a root.
             x1 = root%x2
-            call dcopy(nrt, root%rx, 1, root%r1, 1)
+            root%r1(1:nrt) = root%rx(1:nrt)
             xroot = .true.
          else
             ! No sign change between X0 and X2. Replace X0 with X2.
-            call dcopy(nrt, root%rx, 1, root%r0, 1)
+            root%r0(1:nrt) = root%rx(1:nrt)
             root%t0 = root%x2
             root%last = 0
             xroot = .false.
@@ -388,7 +387,7 @@ contains
             if (zroot) then
                ! Zero value at X1 and no sign change in (X0,X1). Return JFLAG = 3.
                x = x1
-               call dcopy(nrt, root%r1, 1, root%rx, 1)
+               root%rx(1:nrt) = root%r1(1:nrt)
                do i = 1, nrt
                   jroot(i) = 0
                   if (abs(root%r1(i)) == zero) jroot(i) = int(-sign(one, root%r0(i)))
@@ -396,7 +395,7 @@ contains
                jflag = 3
             else
                ! No sign changes in this interval. Set X = X1, return JFLAG = 4.
-               call dcopy(nrt, root%r1, 1, root%rx, 1)
+               root%rx(1:nrt) = root%r1(1:nrt)
                x = x1
                jflag = 4
             end if
@@ -448,7 +447,7 @@ contains
       ! Return with X1 as the root. Set JROOT. Set X = X1 and RX = R1.
       jflag = 2
       x = x1
-      call dcopy(nrt, root%r1, 1, root%rx, 1)
+      root%rx(1:nrt) = root%r1(1:nrt)
       do i = 1, nrt
          jroot(i) = 0
          if (abs(root%r1(i)) == zero) then
