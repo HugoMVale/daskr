@@ -6,7 +6,6 @@ module krylov_solver_m
    use daskr_krylov, only: krylov_solver
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
-   use daskr_blas_interfaces, only: dscal
    use test_utils, only: fail
    implicit none
    integer, parameter :: dp = real64
@@ -134,7 +133,7 @@ contains
    !! `dslvk` of commit 0ff0059, which was tested bit by bit against the original DASKR:
    !! the solution `xref`, the flags and the counters
    !! (`expect = [ires, ierr, nli, nps, ncfl, nre]`). The solution is compared bit by bit
-   !! with `DASKR_STRICT=1` (gfortran, debug, reference BLAS, like the recording),
+   !! with `DASKR_STRICT=1` (gfortran, debug, like the recording),
    !! otherwise to a relative tolerance. The weights `wt` must be restored to within
    !! roundoff, as the solver scales them and scales them back. If the solver converged,
    !! the residual of the solution, with the exact Jacobian of the test problem, must be
@@ -283,9 +282,9 @@ contains
          r2 = savr
          ierr1 = 0
          ierr2 = 0
-         call dscal(neq, rsqrtn, wt1, 1)
+         wt1(1:neq) = rsqrtn*wt1(1:neq)
          call p1%psolve(0.2_dp, y, ydot, savr, wk1, 3.0_dp, wt1, r1, 1.0e-3_dp, ierr1)
-         call dscal(neq, sqrtn, wt1, 1)
+         wt1(1:neq) = sqrtn*wt1(1:neq)
          call ks%init(neq, 4, 2, 2, .false., ierr_init)
          if (ierr_init /= 0) call fail('init'//': '//'init failed')
          call ks%precondition(p2, 0.2_dp, y, ydot, savr, wk2, 3.0_dp, wt2, r2, &

@@ -7,7 +7,7 @@ Results and conclusions: [REPORT.md](REPORT.md); tables: [results/summary.md](re
 ```sh
 export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"
 benchmark/scripts/build_sundials.sh          # SUNDIALS 7.9.0 (IDA) into build/sundials
-meson setup build/bench --buildtype=release -Dblas_option=refblas -Dbuild_benchmark=true
+meson setup build/bench --buildtype=release -Dbuild_benchmark=true
 meson compile -C build/bench
 meson test -C build/bench --suite benchmark  # validation of problems and backends
 python -I benchmark/scripts/sweep.py reference all   # about 4 minutes

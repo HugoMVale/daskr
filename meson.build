@@ -25,84 +25,10 @@ else
   warning('Compiler is @0@. If the build fails, try using the GCC compiler.'.format(fc.get_id()))
 endif
 
-# Flags of the vendored reference BLAS, which is not standard conforming
-blas_fflags = []
-if fc.get_id() == 'gcc'
-  blas_fflags = ['-std=legacy', '-w']
-endif
-
-# BLAS
-blas_option = get_option('blas_option')
-blas_dep = disabler()
-blas_source = files()
-ref_blas_sources = files(
-  'external/blas/daxpy.f',
-  'external/blas/dcopy.f',
-  'external/blas/ddot.f',
-  'external/blas/dnrm2.f90',
-  'external/blas/dscal.f',
-  'external/blas/idamax.f',
-)
-
-if blas_option == 'refblas'
-  message('`Reference BLAS` selected.')
-  blas_source = ref_blas_sources
-
-elif blas_option == 'openblas'
-  message('`OpenBLAS` selected.')
-  blas_dep = dependency('openblas', required: false)
-  if not blas_dep.found()
-    blas_dep = fc.find_library('openblas', required: false)
-  endif
-  if not blas_dep.found()
-    error('OpenBLAS library not found. Install OpenBLAS or select another BLAS option.')
-  endif
-
-elif blas_option == 'auto'
-  message('`Auto` BLAS selection enabled.')
-  
-  if os == 'darwin'
-    blas_dep = dependency('appleframeworks', modules: ['Accelerate'], required: false)
-    if blas_dep.found()
-      message('Using Apple Accelerate framework (BLAS/LAPACK).')
-    endif
-  endif
-  
-  if not blas_dep.found()
-    foreach lib : ['openblas']
-      blas_dep = dependency(lib, required: false)
-      if not blas_dep.found()
-        blas_dep = fc.find_library(lib, required: false)
-      endif
-      if blas_dep.found()
-        message('Detected BLAS library: @0@'.format(lib))
-        break
-      endif
-    endforeach
-  endif
-
-  if not blas_dep.found()
-    warning('No BLAS library detected. Falling back to reference BLAS.')
-    blas_source = ref_blas_sources
-  endif
-
-else
-  error('Invalid BLAS option: @0@'.format(blas_option))
-endif
-
-# The license of the vendored BLAS routines must accompany them
-if blas_source.length() > 0
-  install_data(
-    'external/LICENSE',
-    install_dir: get_option('datadir') / 'licenses' / 'daskr',
-    rename: 'LICENSE-BLAS',
-  )
-endif
-
 # Sources
 daskr_source = files(
   'src/daskr_kinds.f90',
-  'src/daskr_blas_interfaces.f90',
+  'src/daskr_vector.f90',
   'src/daskr_linpack.f90',
   'src/daskr_sparskit.f90',
   'src/daskr_problem.f90',
@@ -125,29 +51,10 @@ daskr_source = files(
   'src/daskr.f90',
 )
 
-blas_deps = []
-if blas_dep.found()
-  blas_deps += blas_dep
-endif
-
-# The vendored BLAS goes into its own static library, with its own flags, which is merged
-# into the library
-blas_libs = []
-if blas_source.length() > 0
-  blas_libs += static_library(
-    'daskr_refblas',
-    sources: blas_source,
-    fortran_args: blas_fflags,
-    pic: true,
-    install: false,
-  )
-endif
-
 # Library
 if get_option('build_shared')
-  # The shared library exports only the functions of the C API, so that the vendored BLAS
-  # routines do not enter the symbol namespace of a host process, where they could replace
-  # those of another BLAS. Linux: version script; macOS: list of exported symbols; Windows:
+  # The shared library exports only the functions of the C API, so that no other
+  # symbol enters the namespace of a host process. Linux: version script; macOS: list of exported symbols; Windows:
   # module definition file.
   export_dir = meson.project_source_root() / 'export'
   export_args = []
@@ -166,8 +73,6 @@ if get_option('build_shared')
   daskr_lib = shared_library(
     meson.project_name(),
     sources: daskr_source,
-    link_whole: blas_libs,
-    dependencies: blas_deps,
     version: meson.project_version(),
     link_args: export_args,
     link_depends: export_files,
@@ -178,8 +83,6 @@ else
   daskr_lib = static_library(
     meson.project_name(),
     sources: daskr_source,
-    link_whole: blas_libs,
-    dependencies: blas_deps,
     install: true,
   )
 endif
@@ -206,17 +109,13 @@ else
   warning('Python not found: the Fortran module files will not be installed.')
 endif
 
-daskr_dep = declare_dependency(link_with: [daskr_lib], dependencies: blas_deps)
+daskr_dep = declare_dependency(link_with: [daskr_lib])
 
 # The Fortran programs of the project (tests, examples) use the Fortran API. The shared
 # library is the C ABI: it exports only the functions of the C API. So, in a shared build,
 # they link the objects of the library (the same that went into it) instead of the library.
 if get_option('build_shared')
-  fortran_link = {
-    'objects': daskr_lib.extract_all_objects(recursive: true),
-    'link_with': blas_libs,
-    'dependencies': blas_deps,
-  }
+  fortran_link = {'objects': daskr_lib.extract_all_objects(recursive: true)}
 else
   fortran_link = {'link_with': daskr_lib}
 endif

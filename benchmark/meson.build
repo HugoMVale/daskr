@@ -25,8 +25,18 @@ sundials_dep = declare_dependency(
 )
 
 # Original DASKR (FORTRAN 77), with the flags of the vendored code. dlinpk.f also contains
-# BLAS routines: only its LINPACK part is used (generated copy), so that the original and
-# the modern code use the same BLAS, that of the library (linked through `blas_libs`).
+# BLAS routines: only its LINPACK part is used (generated copy), with the current reference
+# BLAS of `external/`, which the library itself does not use.
+bench_blas = static_library(
+  'bench_refblas',
+  sources: files(
+    '../external/blas/daxpy.f', '../external/blas/dcopy.f', '../external/blas/ddot.f',
+    '../external/blas/dnrm2.f90', '../external/blas/dscal.f', '../external/blas/idamax.f',
+  ),
+  fortran_args: ['-std=legacy', '-w'],
+  pic: true,
+  install: false,
+)
 python3 = find_program('python3')
 linpack_f = custom_target(
   'linpack_only',
@@ -41,7 +51,6 @@ ddaskr_f77 = static_library(
     '../original/solver/daux.f',
   ), linpack_f],
   fortran_args: ['-std=legacy', '-w'],
-  dependencies: blas_deps,
   pic: true,
   install: false,
 )
@@ -54,7 +63,7 @@ smoke = executable(
   c_args: ['-std=c99', '-Wall', '-Wextra', '-pedantic'],
   include_directories: c_inc,
   dependencies: [daskr_dep, sundials_dep],
-  link_with: [ddaskr_f77] + blas_libs,
+  link_with: [ddaskr_f77] + [bench_blas],
   link_language: 'fortran',
 )
 test('bench_smoke', smoke, suite: 'benchmark', workdir: meson.project_source_root())
@@ -86,7 +95,7 @@ bench_run = executable(
   include_directories: bench_inc,
   dependencies: [daskr_dep, sundials_dep, dependency('threads'),
                  cc.find_library('m', required: false)],
-  link_with: [ddaskr_f77] + blas_libs,
+  link_with: [ddaskr_f77] + [bench_blas],
   link_language: 'fortran',
 )
 
@@ -98,7 +107,7 @@ test_linear = executable(
   c_args: ['-std=c99', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-pedantic'],
   include_directories: bench_inc,
   dependencies: [daskr_dep, sundials_dep, cc.find_library('m', required: false)],
-  link_with: [ddaskr_f77] + blas_libs,
+  link_with: [ddaskr_f77] + [bench_blas],
   link_language: 'fortran',
 )
 test('bench_linear', test_linear, suite: 'benchmark',

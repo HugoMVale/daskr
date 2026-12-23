@@ -133,7 +133,7 @@ module api_pair
 !! reference cases instead. The test runs from the root of the repository.
 !!
 !! Two levels, as in `test_reference`: with `DASKR_STRICT=1` (gfortran or flang, debug,
-!! reference BLAS, like the recording), everything bit by bit; otherwise the same status,
+!! like the recording), everything bit by bit; otherwise the same status,
 !! reason and `jroot`, and `t` and `y` within 100 times the tolerances when the status
 !! is `tstop`, `tout`, a root or the initial conditions (otherwise the point depends on
 !! the rounding).

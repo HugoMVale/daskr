@@ -125,7 +125,7 @@ program test_preconditioners
 !! them before they were removed: `DASKR_PRE_RECORD=file` with the test of commit
 !! 31546c9. The current code cannot write it, so these cases must not change. The test
 !! runs from the root of the repository. The solutions are compared bit by bit with
-!! `DASKR_STRICT=1` (debug, reference BLAS, like the recording), otherwise to a relative
+!! `DASKR_STRICT=1` (debug, like the recording), otherwise to a relative
 !! 1e-8.
 
    use iso_c_binding, only: c_loc

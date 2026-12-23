@@ -63,7 +63,7 @@ or with [fpm](https://fpm.fortran-lang.org), adding to the `fpm.toml` of your pr
 daskr = { git = "https://github.com/HugoMVale/daskr" }
 ```
 
-BLAS is needed, but a copy of the few routines used is included (`-Dblas_option=refblas`).
+The library has no dependencies: not even BLAS.
 The [options](https://hugomvale.github.io/daskr/page/building.html) of the build, the shared
 library for C, and the other details are in the documentation.
 
@@ -155,8 +155,6 @@ Livermore National Laboratory (University of California). `daskr` is a derived w
 * The original DASKR code is covered by this [license](./original/LICENSE) (BSD-type),
   which is installed with the library as `LICENSE-DASKR`.
   The modifications introduced in this project are covered by the [MIT license](./LICENSE).
-* The included reference BLAS routines (`external/`) have their own
-  [license](./external/LICENSE), which is installed with the library.
 
 [API documentation]: https://hugomvale.github.io/daskr/
 

@@ -43,7 +43,7 @@ def run_fortran(workdir: Path) -> None:
     build = ROOT / "build" / "figure"
     if not (build / "build.ninja").exists():
         subprocess.run(
-            ["meson", "setup", str(build), "--buildtype=release", "-Dblas_option=refblas"],
+            ["meson", "setup", str(build), "--buildtype=release"],
             cwd=ROOT,
             check=True,
         )

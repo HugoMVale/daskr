@@ -2,7 +2,6 @@ module daskr_initial
 !! Calculation of consistent initial conditions.
 
    use daskr_kinds, only: dp, zero, one
-   use daskr_blas_interfaces, only: dcopy
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_norms, only: check_constraints, weighted_rms_norm
@@ -124,8 +123,8 @@ contains
       jskip = 0
       ! The Krylov method skips the first preconditioner setup if NIC = 2.
       if (nic == 2 .and. solver%iterative) jskip = 1
-      call dcopy(neq, y, 1, phi(1, 1), 1)
-      call dcopy(neq, ydot, 1, phi(1, 2), 1)
+      phi(1:neq, 1) = y(1:neq)
+      phi(1:neq, 2) = ydot(1:neq)
 
       if (icopt == 2) then
          cj = zero
@@ -166,8 +165,8 @@ contains
          cj = one/h
 
          if (iernls /= 1) then
-            call dcopy(neq, phi(1, 1), 1, y, 1)
-            call dcopy(neq, phi(1, 2), 1, ydot, 1)
+            y(1:neq) = phi(1:neq, 1)
+            ydot(1:neq) = phi(1:neq, 2)
          end if
 
       end do
@@ -837,7 +836,7 @@ contains
             ! The call to `res` is counted by the caller ([[ic_line_search]]).
             if (ires < 0) return
          end if
-         call dcopy(neq, savr, 1, r, 1)
+         r(1:neq) = savr(1:neq)
       else
          ! Call RES routine.
          ires = 0

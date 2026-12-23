@@ -207,9 +207,9 @@ program test_reference
 !!
 !! Two levels of comparison:
 !!
-!! * default (any compiler and BLAS): same `idid` and `jroot` at the returns that are not
+!! * default (any compiler): same `idid` and `jroot` at the returns that are not
 !!   intermediate output (`idid = 1`), and solution within a multiple of the tolerances;
-!! * strict (`DASKR_STRICT=1`; gfortran, debug, reference BLAS, like the generator): all
+!! * strict (`DASKR_STRICT=1`; gfortran, debug, like the generator): all
 !!   returns, equal counters, and `t`, `y`, `ydot` to a relative 1e-10.
 
    use reference_adapter, only: adapter_solver, adapter_solver_kry, adapter_banja, &
