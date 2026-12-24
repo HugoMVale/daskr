@@ -27,8 +27,9 @@ static void test_problem(int web, int n, int use_jac)
     g.rowind = rowind;
     CHECK(grid_integrate(&g, klu, tol, y2, &st2) == DASKR_TOUT_REACHED);
     CHECK(difference(neq, y1, y2) < 20.0 * tol);
-    printf("%s, %d equations: difference %.1e, steps %d and %d\n", web ? "food web" : "heat",
-           neq, difference(neq, y1, y2), st1.nst, st2.nst);
+    printf("%s, %d equations: difference %.1e, steps %ld and %ld\n", web ? "food web" : "heat",
+           neq, difference(neq, y1, y2), (long)st1.nst,
+           (long)st2.nst);
     daskr_linear_solver_destroy(banded);
     daskr_linear_solver_destroy(klu);
     free(colptr);

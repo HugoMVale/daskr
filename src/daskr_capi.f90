@@ -1352,7 +1352,7 @@ contains
                solver%colptr(j) = cp(j) + 1
             end do
             do j = 1, nnz
-               solver%rowind(j) = ri(j) + 1
+               solver%rowind(j) = min(ri(j), huge(0) - 1) + 1
             end do
          end if
       end if

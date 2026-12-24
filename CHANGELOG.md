@@ -94,6 +94,14 @@ change.
   were incomplete or wrong.
 - Out of memory could still stop the program in some places: in the copies of a sparse pattern or
   of a preconditioner, and, with flang, in temporary arrays of each step.
+- Root search: a root could be missed if a root function was infinite at one end of a step, or if
+  another function was zero at the start and the root came soon after it.
+- Illegal input because of root functions that stay zero at the start changed the initial values: a
+  second call began from other values.
+- With `tstop` after `tout`, a step that passed `tout` and ended at `tstop` returned at `tstop`; the
+  next call could go backwards.
+- After an error between two steps, `y` could be that of the last output, not that of `t`.
+- `tstop` equal to the initial `t` gave NaN; it is illegal input.
 - NaN: `solve` could return success with a solution of NaN. Now a NaN or an overflow in a step
   is a recoverable failure, like one of `res`: the solver tries a smaller step.
 - A NaN or an infinite number in the configuration, the initial values or `tout` is illegal
@@ -110,6 +118,13 @@ change.
   step later. DASKR chooses this point with the size of the first attempt, and searches
   backwards if the step taken ends before it. The library chooses it again. Some roots near the
   start, which DASKR does not see, are found; the counter `nrte` is larger by 1.
+- `solve` never passes `tout`: if a step ends at `tstop`, but passed a `tout` before it, the solution
+  is returned at `tout`. DASKR returns at `tstop`.
+- If `tout` and `tstop` are the same, the status is always `DASKR_TSTOP_REACHED`. DASKR returns
+  "tout reached" if the last step of a previous call was already there.
+- After an error, `t`, `y` and `ydot` belong together.
+- An error weight that is not positive after the calculation of the initial values is a failure
+  (`DASKR_ZERO_WEIGHT`), not illegal input, because `y` has changed.
 - An error weight that is subnormal, infinite or NaN is refused like a weight of zero.
 - After a failure of the integration, a new call needs `start`; DASKR leaves this to the caller.
 - The status codes -16 and -17 are new.

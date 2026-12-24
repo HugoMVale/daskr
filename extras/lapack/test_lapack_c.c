@@ -16,8 +16,9 @@ static void compare(grid *g, daskr_linear_solver *library, daskr_linear_solver *
     CHECK(grid_integrate(g, library, tol, y1, &st1) == DASKR_TOUT_REACHED);
     CHECK(grid_integrate(g, lapack, tol, y2, &st2) == DASKR_TOUT_REACHED);
     CHECK(difference(neq, y1, y2) < 20.0 * tol);
-    printf("%s, %d equations: difference %.1e, steps %d and %d\n",
-           g->web ? "food web" : "heat", neq, difference(neq, y1, y2), st1.nst, st2.nst);
+    printf("%s, %d equations: difference %.1e, steps %ld and %ld\n",
+           g->web ? "food web" : "heat", neq, difference(neq, y1, y2), (long)st1.nst,
+           (long)st2.nst);
     daskr_linear_solver_destroy(library);
     daskr_linear_solver_destroy(lapack);
     free(y1);

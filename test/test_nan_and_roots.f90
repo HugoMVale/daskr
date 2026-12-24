@@ -7,7 +7,9 @@ module nan_and_roots_m
    integer, parameter :: dp = real64
    private
 
-   public :: decay, square_root, sine, roots_sine, roots_level, roots_bad, roots_log, &
+   public :: decay, constant, fast_decay, roots_zero, roots_early, roots_domain, roots_time, &
+      roots_half_infinite
+   public :: square_root, sine, roots_sine, roots_level, roots_bad, roots_log, &
       level, nroot_calls, root_code
 
    real(dp) :: level = 0
@@ -112,6 +114,93 @@ contains
       rval(2) = 1
    end subroutine roots_log
 
+   pure subroutine constant(neq, t, y, ydot, cj, delta, ierr, data)
+   !! `y' = 0`
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+
+      delta = ydot
+   end subroutine constant
+
+   pure subroutine fast_decay(neq, t, y, ydot, cj, delta, ierr, data)
+   !! `y' = -1000*y`
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+
+      delta = ydot + 1000*y
+   end subroutine fast_decay
+
+   pure subroutine roots_zero(neq, t, y, ydot, nroots, rval, ierr, data)
+   !! Zero if `level = 1`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+
+      rval(1) = 1 - level
+      rval(2) = 1
+   end subroutine roots_zero
+
+   pure subroutine roots_early(neq, t, y, ydot, nroots, rval, ierr, data)
+   !! `t`, and a root at `t = 0.05`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+
+      rval(1) = t
+      rval(2) = t - 0.05_dp
+   end subroutine roots_early
+
+   pure subroutine roots_domain(neq, t, y, ydot, nroots, rval, ierr, data)
+   !! `t`, and a function that does not exist for `y < -0.1`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+
+      rval(1) = t
+      rval(2) = sqrt(y(1) + 0.1_dp) + 1
+   end subroutine roots_domain
+
+   pure subroutine roots_time(neq, t, y, ydot, nroots, rval, ierr, data)
+   !! A root at `t = level`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+
+      rval(1) = t - level
+      rval(2) = 1
+   end subroutine roots_time
+
+   pure subroutine roots_half_infinite(neq, t, y, ydot, nroots, rval, ierr, data)
+   !! Minus infinity until `t = 0.5`, then a root at `t = 0.8`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+
+      rval(1) = log(max(0.0_dp, (t - 0.5_dp)/0.3_dp))
+      rval(2) = 1
+   end subroutine roots_half_infinite
+
 end module nan_and_roots_m
 
 program test_nan_and_roots
@@ -120,7 +209,8 @@ program test_nan_and_roots
 !! DASKR.
 
    use daskr, only: DASKR_CALLBACK_STOP, DASKR_CONVERGENCE_FAILED, DASKR_IC_ALGEBRAIC, DASKR_ILLEGAL_INPUT, &
-      DASKR_ROOT_FOUND, DASKR_ROOTS_FAILED, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, &
+      DASKR_ROOT_FOUND, DASKR_ROOTS_FAILED, DASKR_TOO_MANY_STEPS, &
+      DASKR_TOO_MUCH_ACCURACY, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, &
       daskr_config, daskr_solver, daskr_statistics, daskr_status, krylov_solver
    use daskr_norms, only: weighted_rms_norm
    use daskr_problem, only: res_t, roots_t
@@ -143,6 +233,8 @@ program test_nan_and_roots
    call test_illegal_input()
    call test_first_step()
    call test_start_at_root()
+   call test_before_first_step()
+   call test_returned_point()
    call test_root_values()
    call finish('test_nan_and_roots')
 
@@ -281,7 +373,11 @@ contains
 
       do k = 0, 4, 2
          call begin(s, sine, 0.0_dp, 0.0_dp, roots_sine)
-         t_before = 0
+         ! `y` starts at 0, and crosses 1e-12 at once
+         status = s%solve(10.0_dp**k, t, y, ydot, roots=found)
+         call check(status%code == DASKR_ROOT_FOUND .and. all(found == [0, 1]) &
+                    .and. t > 0 .and. t < 1.0e-9_dp, 'first step: first root')
+         t_before = t
          do i = 1, 3
             status = s%solve(10.0_dp**k, t, y, ydot, roots=found)
             st = s%statistics()
@@ -323,6 +419,106 @@ contains
       end do
    end subroutine test_start_at_root
 
+   impure subroutine test_before_first_step()
+   !! Points of the search that begins before the first step.
+      type(daskr_solver) :: s
+      type(daskr_status) :: status
+      type(daskr_config) :: config
+      type(daskr_statistics) :: st
+      real(dp) :: t, y(1), ydot(1)
+      integer :: found(2), k
+
+      ! A refused call does not change the initial values (y - 1 = 0 for the whole step h0)
+      do k = 0, 3
+         call begin(s, decay, 1.0_dp, -1.0_dp, roots_zero, h0=0.1_dp)
+         level = 1
+         if (k > 0) status = s%solve(1.0_dp, t, y, ydot)
+         if (k > 1) status = s%solve(1.0_dp, t, y, ydot)
+         if (k > 0) call check(status%code == DASKR_ILLEGAL_INPUT, 'refused')
+         level = 0
+         status = s%solve(1.0_dp, t, y, ydot)
+         call check(status%code == DASKR_TOUT_REACHED, 'after refused: status')
+         call check(abs(y(1) - exp(-1.0_dp)) < 1.0e-5_dp, 'after refused: y')
+      end do
+
+      ! One function is zero at the start, the other one before a tenth of the first step
+      call begin(s, constant, 1.0_dp, 0.0_dp, roots_early)
+      status = s%solve(1000.0_dp, t, y, ydot, roots=found)
+      call check(status%code == DASKR_ROOT_FOUND .and. all(found == [0, 1]), 'early root')
+      call check(abs(t - 0.05_dp) < 1.0e-10_dp, 'early root: t')
+      status = s%solve(1000.0_dp, t, y, ydot, roots=found)
+      call check(status%code == DASKR_TOUT_REACHED, 'early root: end')
+
+      ! The point is outside of the domain of the root function, the solution is not
+      call begin(s, fast_decay, 1.0_dp, -1000.0_dp, roots_domain, h0=0.1_dp)
+      status = s%solve(1.0_dp, t, y, ydot, roots=found)
+      call check(status%code == DASKR_TOUT_REACHED, 'domain')
+
+      ! `tstop` at the start
+      call begin(s, decay, 1.0_dp, -1.0_dp)
+      call check_code(s%solve(1.0_dp, t, y, ydot, tstop=0.0_dp), DASKR_ILLEGAL_INPUT, 'tstop')
+      status = s%solve(1.0_dp, t, y, ydot)
+      call check(status%code == DASKR_TOUT_REACHED, 'after tstop')
+
+      ! The step size changes between two calls that return before the first step
+      config%rtol = [1.0e-15_dp]
+      config%atol = [0.0_dp]
+      status = s%initialize(decay, 1, config)
+      status = s%start(0.0_dp, [1.0_dp], [-1.0_dp])
+      call check_code(s%step(1.0_dp, t, y, ydot), DASKR_TOO_MUCH_ACCURACY, 'accuracy')
+      status = s%set_max_step(1.0e-9_dp)
+      do k = 1, 3
+         status = s%step(1.0_dp, t, y, ydot)
+         if (status%code /= DASKR_TOO_MUCH_ACCURACY) exit
+      end do
+      st = s%statistics()
+      call check(status%ok() .and. st%netf == 0, 'accuracy: first step')
+   end subroutine test_before_first_step
+
+   impure subroutine test_returned_point()
+   !! `t`, `y` and `ydot` belong together, and `t` does not go back.
+      type(daskr_solver) :: s
+      type(daskr_status) :: status
+      type(daskr_config) :: config
+      real(dp) :: t, t_before, tout, y(1), ydot(1)
+      integer :: found(2), k
+
+      ! A step that passes `tout` and ends at `tstop`
+      call begin(s, decay, 1.0_dp, -1.0_dp, roots_time)
+      level = 0.105_dp
+      status = s%solve(0.1_dp, t, y, ydot, tstop=0.11_dp, roots=found)
+      call check(status%code == DASKR_TOUT_REACHED .and. abs(t - 0.1_dp) <= 0, 'tstop: tout')
+      status = s%solve(0.11_dp, t, y, ydot, tstop=0.11_dp, roots=found)
+      call check(status%code == DASKR_ROOT_FOUND .and. abs(t - level) < 1.0e-12_dp, &
+                 'tstop: root')
+      status = s%solve(0.11_dp, t, y, ydot, tstop=0.11_dp, roots=found)
+      call check(status%code == DASKR_TSTOP_REACHED .and. abs(t - 0.11_dp) <= 0, 'tstop: end')
+
+      ! Returns with an error after an output between two steps
+      config%rtol = [1.0e-10_dp]
+      config%atol = [0.0_dp]
+      config%max_steps = 1
+      status = s%initialize(decay, 1, config)
+      status = s%start(0.0_dp, [1.0_dp], [-1.0_dp])
+      tout = 0.01_dp
+      t_before = 0
+      do k = 1, 400
+         status = s%solve(tout, t, y, ydot)
+         call check(status%code == DASKR_TOO_MANY_STEPS .or. status%ok(), 'point: status')
+         call check(t >= t_before .and. abs(y(1) - exp(-t)) < 1.0e-7_dp, 'point: y')
+         t_before = t
+         if (status%ok()) tout = tout + 0.0037_dp
+      end do
+   end subroutine test_returned_point
+
+   impure subroutine check_code(status, code, name)
+      type(daskr_status), intent(in) :: status
+      integer, intent(in) :: code
+      character(len=*), intent(in) :: name
+
+      call check(status%code == code, name)
+   end subroutine check_code
+
    impure subroutine test_root_values()
       type(daskr_solver) :: s
       type(daskr_status) :: status
@@ -361,6 +557,12 @@ contains
       call check(status%code == DASKR_ROOT_FOUND, 'infinite root: status')
       call check(all(found == [1, 0]), 'infinite root: roots')
       call check(abs(t - level) < 1.0e-12_dp, 'infinite root: t')
+
+      ! Infinite on one side only: log(max(0, (t - 0.5)/0.3)) is zero at t = 0.8
+      call begin(s, decay, 1.0_dp, -1.0_dp, roots_half_infinite)
+      status = s%solve(3.0_dp, t, y, ydot, roots=found)
+      call check(status%code == DASKR_ROOT_FOUND .and. all(found == [1, 0]), 'half infinite')
+      call check(abs(t - 0.8_dp) < 1.0e-12_dp, 'half infinite: t')
    end subroutine test_root_values
 
 end program test_nan_and_roots

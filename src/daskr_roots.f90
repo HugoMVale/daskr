@@ -21,9 +21,13 @@ module daskr_roots
       logical, allocatable :: active(:)
          !! `.false.` for a root function that is zero since the start of the integration:
          !! no root is reported for it until it is nonzero (see [[root_check]]).
+      real(dp), allocatable :: rstart(:)
+         !! Values of the root functions at `tstart`, if `look_ahead`.
       logical :: look_ahead = .false.
          !! A root function is zero at the start, so that `t0` is a point of the first step
          !! that was planned; no step was taken yet.
+      logical :: failed_ahead = .false.
+         !! The root functions could not be evaluated at that point.
       real(dp) :: tstart = zero
          !! Start of the integration.
       real(dp) :: t0 = zero
@@ -56,19 +60,22 @@ contains
       integer, intent(out) :: ierr
          !! `0` success; `1` out of memory. After an error the arrays are not allocated.
 
-      allocate (root%r0(nrt), root%r1(nrt), root%rx(nrt), root%active(nrt), stat=ierr)
+      allocate (root%r0(nrt), root%r1(nrt), root%rx(nrt), root%active(nrt), &
+                root%rstart(nrt), stat=ierr)
       if (ierr /= 0) then
          ierr = 1
          if (allocated(root%r0)) deallocate (root%r0)
          if (allocated(root%r1)) deallocate (root%r1)
          if (allocated(root%rx)) deallocate (root%rx)
          if (allocated(root%active)) deallocate (root%active)
+         if (allocated(root%rstart)) deallocate (root%rstart)
          return
       end if
       root%r0 = zero
       root%r1 = zero
       root%rx = zero
       root%active = .true.
+      root%rstart = zero
    end subroutine root_init
 
    impure subroutine root_check(job, problem, stats, nrt, neq, tn, tout, y, yp, bdf, &
@@ -141,7 +148,7 @@ contains
 
       integer :: i, jflag
       real(dp) :: h, hminr, t1, temp1, temp2, x
-      logical :: ok, zroot
+      logical :: ok, rewind, zroot
 
       ! The state of `root_locate` is only needed during one search.
       root%alpha = zero
@@ -162,6 +169,7 @@ contains
          root%tstart = root%t0
          root%active = .true.
          root%look_ahead = .false.
+         root%failed_ahead = .false.
          stats%nrte = 0
          call evaluate(root%t0, root%r0, ok)
          if (.not. ok) return
@@ -169,6 +177,7 @@ contains
          if (.not. zroot) return
          ! R has a zero at T. Look at R at T + (small increment).
          root%look_ahead = .true.
+         root%rstart = root%r0
          temp2 = max(hminr/abs(h), 0.1_dp)
          temp1 = temp2*h
          root%t0 = root%t0 + temp1
@@ -176,8 +185,18 @@ contains
             y(i) = y(i) + temp2*bdf%phi(i, 2)
          end do
          call evaluate(root%t0, root%r0, ok)
+         if (irt == -3) then
+            ! The point is only a guess: it can be outside of the domain of R, where the
+            ! solution never goes. Choose it again after the first step.
+            root%failed_ahead = .true.
+            irt = 0
+            return
+         end if
          if (.not. ok) return
-         zroot = any(abs(root%r0(1:nrt)) == zero)
+         zroot = .false.
+         do i = 1, nrt
+            if (abs(root%rstart(i)) == zero .and. abs(root%r0(i)) == zero) zroot = .true.
+         end do
          if (.not. zroot) return
          ! R has a zero at T and also close to T. Take error return.
          irt = -1
@@ -227,12 +246,14 @@ contains
                end do
                if (irt == 1) return
             end if
+            root%active = root%active .or. abs(root%r0(1:nrt)) > zero
             ! R0 has no zero components. Proceed to check relevant interval.
          end if
          if (tn == root%tlast) return
 
       case (3)
-         if (root%look_ahead .and. (tn - root%t0)*h <= zero) then
+         if (root%look_ahead .and. &
+             (root%failed_ahead .or. (tn - root%t0)*h <= zero)) then
             ! The first step ended before the point where the search should begin (see
             ! above): choose the point again. A function that is still zero there (the step
             ! can be so small that its change is lost by rounding) is not searched until it
@@ -242,6 +263,24 @@ contains
             call evaluate(root%t0, root%r0, ok)
             if (.not. ok) return
             root%active = abs(root%r0(1:nrt)) > zero
+         end if
+         if (root%look_ahead) then
+            ! The other functions can have a root before that point. Then, search them from
+            ! the start.
+            rewind = .false.
+            do i = 1, nrt
+               if (abs(root%rstart(i)) == zero) cycle
+               if (abs(root%r0(i)) == zero) then
+                  rewind = .true.
+               else if (sign(one, root%rstart(i)) /= sign(one, root%r0(i))) then
+                  rewind = .true.
+               end if
+            end do
+            if (rewind) then
+               root%t0 = root%tstart
+               root%r0(1:nrt) = root%rstart(1:nrt)
+               root%active = abs(root%r0(1:nrt)) > zero
+            end if
          end if
          root%look_ahead = .false.
 
@@ -394,7 +433,8 @@ contains
                ! Neither R0(i) nor RX(i) can be zero at this point.
                if (sign(one, root%r0(i)) == sign(one, root%rx(i))) cycle
                t2 = abs(root%rx(i)/(root%rx(i) - root%r0(i)))
-               if (t2 <= tmax) cycle
+               ! (`t2` can be zero, if a value is infinite or very large)
+               if (root%imax > 0 .and. t2 <= tmax) cycle
                tmax = t2
                root%imax = i
             else
@@ -436,7 +476,8 @@ contains
                ! At this point, R0(i) has been checked and cannot be zero.
                if (sign(one, root%r0(i)) == sign(one, root%r1(i))) cycle
                t2 = abs(root%r1(i)/(root%r1(i) - root%r0(i)))
-               if (t2 <= tmax) cycle
+               ! (`t2` can be zero, if a value is infinite or very large)
+               if (root%imax > 0 .and. t2 <= tmax) cycle
                tmax = t2
                root%imax = i
             else
@@ -485,7 +526,11 @@ contains
          root%x2 = x1 - (x1 - root%t0)*root%r1(root%imax)/ &
                    (root%r1(root%imax) - root%alpha*root%r0(root%imax))
          ! (An infinite value of a root function: the middle)
-         if (.not. (abs(root%x2) <= huge(one))) root%x2 = root%t0 + half*(x1 - root%t0)
+         if (.not. (abs(root%x2) <= huge(one) &
+                    .and. abs(root%r0(root%imax)) <= huge(one) &
+                    .and. abs(root%r1(root%imax)) <= huge(one))) then
+            root%x2 = root%t0 + half*(x1 - root%t0)
+         end if
          if (abs(root%x2 - root%t0) < half*hmin) then
             fracint = abs(x1 - root%t0)/hmin
             if (fracint > five) then

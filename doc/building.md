@@ -54,6 +54,8 @@ By hand, for Fortran: `-I<prefix>/include/daskr -L<library directory> -ldaskr`; 
 directory is `<prefix>/include`, and `-lgfortran -lm` are needed, too.
 
 The module files belong to one compiler: compile the program with the one that compiled the library.
+If that is flang, link programs in C with flang, too: the file of `pkg-config` has the runtime library
+only for gfortran.
 
 ### In another meson project
 
