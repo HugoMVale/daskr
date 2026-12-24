@@ -24,8 +24,8 @@
  *   same time from different threads; one handle must not be used by two threads at the same
  *   time. A callback must not call a function of this header on its own handle (the call
  *   returns DASKR_ILLEGAL_INPUT with the reason DASKR_ILLEGAL_REENTRANT_CALL).
- * - The numbers are those of the Fortran API (daskr_solver), and of the original DASKR for
- *   the same options, bit by bit.
+ * - The numbers are those of the Fortran API (daskr_solver). With the direct methods they are
+ *   those of the original DASKR, too; with the Krylov method, up to rounding errors.
  */
 #ifndef DASKR_H
 #define DASKR_H
@@ -374,9 +374,10 @@ typedef struct {
     int ml;
     /** Upper half-bandwidth of the approximation, as `ml`. */
     int mu;
-    /** Average number of nonzeros per row of the approximation, `>= 2`. */
+    /** Space for the approximation: average number of nonzeros per row, `>= 2`. If the space
+     *  (or that of `lenplufac`) is too small, the status is DASKR_PRECONDITIONER_SPACE. */
     int lenpfac;
-    /** Average fill-in per row of the factors, `>= 2`. */
+    /** Space for the factors: average fill-in per row, `>= 2`. */
     int lenplufac;
     /** enum daskr_ilu_method; default DASKR_ILU_ILUT. */
     int method;
@@ -421,8 +422,9 @@ typedef struct {
     const double *ydot;
     /** Residual at (t, y, ydot); NULL in `solve` of a method that is not iterative. */
     const double *residual;
-    /** Reciprocal error weights: `1/(rtol*|y| + atol)`. In `solve` of a preconditioner, they
-     *  are divided by `sqrt(neq)`: the norm is `sqrt(sum((weights*error)^2))`. */
+    /** Reciprocal error weights: `1/(rtol*|y| + atol)`, with `y` at the start of the step. In
+     *  `solve` of a preconditioner, they are divided by `sqrt(neq)`: the norm is
+     *  `sqrt(sum((weights*error)^2))`. */
     const double *weights;
     /** User data of daskr_initialize(). */
     void *data;
@@ -806,11 +808,12 @@ DASKR_EXTERN int daskr_correct_initial(daskr_solver *s, double tout, const doubl
                                        double *y, double *ydot);
 
 /**
- * @brief Integrates towards `tout`, and returns at `tout`, at `tstop`, or when a root is
- *        found.
+ * @brief Integrates to `tout`, and returns there, or when a root is found.
  *
  * @param tout   Point where the solution is wanted.
- * @param tstop  NULL, or a point that the integration must not pass.
+ * @param tstop  NULL, or a point that the solver must not pass, not even internally. It must
+ *               not be before `tout`. If `tout = tstop`, the function returns
+ *               DASKR_TSTOP_REACHED; to go on, give a later `tstop`, or NULL.
  * @param t      Point reached; required.
  * @param y      Solution at `t`, `neq` elements; required.
  * @param ydot   Derivative at `t`, `neq` elements; required.

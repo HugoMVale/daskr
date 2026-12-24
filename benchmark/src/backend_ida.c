@@ -303,7 +303,7 @@ done:
       IDAGetNumSteps(mem, &nst); IDAGetNumResEvals(mem, &nre);
       IDAGetNumLinResEvals(mem, &nrels); IDAGetNumJacEvals(mem, &nje);
       IDAGetNumLinSolvSetups(mem, &nsetups); IDAGetNumErrTestFails(mem, &netf);
-      IDAGetNumNonlinSolvConvFails(mem, &ncfn); IDAGetNumNonlinSolvIters(mem, &nni);
+      IDAGetNumStepSolveFails(mem, &ncfn); IDAGetNumNonlinSolvIters(mem, &nni);
       IDAGetNumLinIters(mem, &nli); IDAGetNumLinConvFails(mem, &ncfl);
       IDAGetNumPrecSolves(mem, &nps); IDAGetNumPrecEvals(mem, &nprec);
       IDAGetNumGEvals(mem, &nrte);

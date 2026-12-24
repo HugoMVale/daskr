@@ -7,6 +7,9 @@ The benchmark of the linear solvers of daskr is another one, without SUNDIALS:
 
 ## Reproduce
 
+It needs cmake, ninja, and Python with numpy and matplotlib. The sweep writes over the files in
+`results/` and `reference/`. The first line adds the compilers to the path: adapt it, or leave it out.
+
 ```sh
 export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"
 benchmark/scripts/build_sundials.sh          # SUNDIALS 7.9.0 (IDA) into build/sundials
@@ -38,5 +41,5 @@ build/bench/benchmark/bench_run --problem robertson --backend daskr --rtol 1e-6 
 | `results/` | CSV data, figures, summary of the last sweep |
 
 The original DASKR (`original/solver/ddaskr.f`) is compiled unmodified, with the LINPACK
-part of `dlinpk.f` only (`scripts/linpack_only.py`), so that it uses the same BLAS as the
-library and the two codes can be compared bit for bit.
+part of `dlinpk.f` only (`scripts/linpack_only.py`), and with the vector operations
+of the library (`scripts/reference_blas.f90`), so that the two codes can be compared bit for bit.

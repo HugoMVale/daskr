@@ -2,9 +2,11 @@
 
 The public header is [`include/daskr/daskr.h`](include/daskr/daskr.h). It declares the whole
 C API of daskr: a solver of systems of differential-algebraic equations
-`G(t, y, y') = 0` with variable-order BDF methods, direct (dense, banded) or Krylov linear
-solvers, and root finding. The numbers it produces are those of the Fortran API and of the
-original DASKR for the same options, bit by bit. It is meant to be used directly from C or
+`G(t, y, y') = 0` with variable-order BDF methods, direct (dense, banded, sparse) or Krylov linear
+solvers, and root finding. The numbers it produces are those of the Fortran API. With the direct
+methods they are those of the original DASKR, too; with the Krylov method they agree up to rounding
+errors. How to change a program that used version 0.2.0 or DASKR:
+[Migration](https://hugomvale.github.io/daskr/page/migration.html). It is meant to be used directly from C or
 C++, and as the base of bindings for other languages through their C foreign-function
 interface (for example, Python's `ctypes`).
 
@@ -30,22 +32,27 @@ tests of the repository are built by `meson setup builddir -Dbuild_examples=true
 The library is written in Fortran, so a program that is linked with the static library needs
 the Fortran runtime:
 
-- With meson, add `link_language: 'fortran'` to the `executable()`, which makes the Fortran
-  compiler the linker:
+- With meson, and the library installed or in `subprojects/daskr`. `link_language: 'fortran'`
+  makes the Fortran compiler the linker:
 
   ```meson
-  executable('myprog', 'myprog.c',
-             include_directories: include_directories('c/include'),
-             dependencies: cc.find_library('m', required: false),
-             link_language: 'fortran',
-             link_with: daskr_lib)
+  daskr_dep = dependency('daskr', fallback: ['daskr', 'daskr_dep'])
+  executable('myprog', 'myprog.c', dependencies: daskr_dep, link_language: 'fortran')
   ```
 
-- By hand, use `gfortran` as the linker, or add the runtime library:
+- With `pkg-config` (see [Building and
+  installing](https://hugomvale.github.io/daskr/page/building.html)):
+
+  ```sh
+  gcc -std=c99 myprog.c $(pkg-config --cflags --libs daskr) -o myprog
+  ```
+
+- By hand, use `gfortran` as the linker, or add the runtime library. The library directory is
+  `<prefix>/lib`, `<prefix>/lib64`, or `<prefix>/lib/x86_64-linux-gnu` on Debian and Ubuntu:
 
   ```sh
   gcc -std=c99 -c myprog.c -I<prefix>/include
-  gfortran myprog.o -L<prefix>/lib -ldaskr -lm -o myprog      # or: gcc ... -lgfortran -lm
+  gfortran myprog.o -L<library directory> -ldaskr -lm -o myprog   # or: gcc ... -lgfortran -lm
   ```
 
   The library needs no BLAS.
@@ -97,9 +104,10 @@ daskr_destroy(s);
    (compute `y` from `ydot`), and it must be called before the first step. If `config.initial_conditions`
    is set but this function is not called, `daskr_solve` and `daskr_step` do the calculation
    at the first call. It returns `DASKR_INITIAL_CONDITIONS`.
-5. `daskr_solve` integrates towards `tout` and returns `DASKR_TOUT_REACHED`, or
-   `DASKR_TSTOP_REACHED` if the optional `tstop` is reached first, or `DASKR_ROOT_FOUND`
-   (see below). `daskr_step` does the same, but returns after every step with
+5. `daskr_solve` integrates to `tout` and returns `DASKR_TOUT_REACHED`, or `DASKR_ROOT_FOUND`
+   (see below). The optional `tstop` is a point that the solver must not pass, not even
+   internally: use it if the equations change there. It must not be before `tout`. If both are the
+   same, the function returns `DASKR_TSTOP_REACHED`; to go on, give a later `tstop`, or `NULL`. `daskr_step` does the same, but returns after every step with
    `DASKR_STEP_TAKEN`. The solution is `y` and `ydot` at the returned `t`. To go on, call it
    again, with a new `tout` after a `tout` or `tstop` return.
 6. `daskr_get_statistics` and `daskr_get_tolerances` can be called at any time;
@@ -181,7 +189,7 @@ the calls are refused with the reason `DASKR_ILLEGAL_AFTER_FAILURE`.
 - **Roots.** If `nroots > 0` (given to `daskr_initialize`), `roots` is required. When
   `daskr_solve` returns `DASKR_ROOT_FOUND`, `t`, `y` and `ydot` are at the root, and the
   optional `roots` array (`nroots` elements) tells which function has a zero: 1 if it
-  increases, -1 if it decreases, 0 if it has no zero. To continue towards the same
+  increases in the direction of integration, -1 if it decreases, 0 if it has no zero. To continue towards the same
   `tout`, call `daskr_solve` again.
 - **ABI version.** `DASKR_ABI_VERSION` changes whenever a function is added or a signature,
   a struct layout or an enumeration value changes. Bindings that mirror the declarations
@@ -218,11 +226,15 @@ preconditioner is an object too, or `NULL` for none:
 | `daskr_ilu_preconditioner(&options)` | sparse approximation, by finite differences of `res`, with an incomplete LU factorization (SPARSKIT) |
 | `daskr_user_preconditioner(&functions, data)` | your own, see [below](#writing-a-preconditioner) |
 
+The [options](https://hugomvale.github.io/daskr/page/linear-solvers.html) of the incomplete LU
+preconditioner: `ml`, `mu`, `lenpfac` and `lenplufac` are required.
+
 ```c
 daskr_ilu_options ilu;
 daskr_ilu_options_defaults(&ilu);
-ilu.ml = ilu.mu = 1;                              /* these four are required */
-ilu.lenpfac = ilu.lenplufac = 5;
+ilu.ml = ilu.mu = mx;        /* half-bandwidths: here, a 2D grid with mx points in a row */
+ilu.lenpfac = 6;             /* space for the matrix, elements per row */
+ilu.lenplufac = 12;          /* space for the factors */
 ilu.lfil = 5;
 ilu.tolilut = 0.001;
 
@@ -292,7 +304,7 @@ daskr_linear_solver *ls = daskr_klu_solver(3, colptr, rowind, NULL);
   receive the matrix as a `daskr_sparse_matrix`. The end of
   [`daskr_klu.c`](../extras/klu/daskr_klu.c) is an example.
 - **Speed.** With KLU instead of the banded solver, the heat equation on 80 x 80 points takes a
-  third of the time, and the food web problem on 40 x 40 points less than half (gfortran,
+  quarter of the time, and the food web problem on 40 x 40 points less than half (gfortran,
   x86-64).
 
 [`example_klu.c`](../extras/klu/example_klu.c) is a complete example.

@@ -41,6 +41,26 @@ foreach name, extra : extras
     install: true,
   )
   extra_libs += {name: extra_lib}
+  if python_install.found()
+    meson.add_install_script(
+      python_install,
+      install_modules,
+      extra_lib.full_path() + '.p',
+      module_dir,
+    )
+  endif
+  pkgconfig.generate(
+    extra_lib,
+    description: 'Linear solvers of daskr with @0@'.format(name.to_upper()),
+    subdirs: ['.', 'daskr'],
+  )
+  extra_dep = declare_dependency(
+    include_directories: extra_inc,
+    link_with: [extra_lib, daskr_lib],
+    dependencies: extra[1],
+  )
+  set_variable('daskr_@0@_dep'.format(name), extra_dep)
+  meson.override_dependency('daskr_' + name, extra_dep)
   # Programs of C
   extra_c = {
     'dependencies': [extra[1], cc.find_library('m', required: false)],

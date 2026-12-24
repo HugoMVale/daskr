@@ -4,18 +4,20 @@ title: Choosing a linear solver
 
 At each step, daskr solves linear systems with the iteration matrix `dG/dy + cj*dG/dydot`. For
 large systems, this takes most of the time, and the choice of the linear solver can change it by
-a factor of 10, or of 100 in 3D. The accuracy of the solution hardly depends on it.
+a factor of 10, or of 100 in 3D. With direct solvers, the accuracy of the solution does not depend
+on it. With the Krylov method it does if the preconditioner is weak (see below).
 
 ## Short answer
 
 | Your problem | Linear solver |
 | ------------ | ------------- |
-| Up to about 100 equations | the default, dense |
+| Up to about 100 equations, nearly all coupled | the default, dense |
 | More equations, nearly all coupled | dense, with LAPACK |
 | 1D (each equation coupled with its neighbors) | banded |
 | 2D, up to about 10 000 equations | sparse, with KLU |
 | 2D, larger | Krylov with a good preconditioner, or KLU |
 | 3D | Krylov; KLU for small grids |
+| Each equation coupled with a few others, without a grid (networks, circuits) | sparse, with KLU |
 | No KLU, and no preconditioner that works | banded, if the bandwidth is small |
 
 | Linear solver | Fortran | C | Library |
@@ -34,17 +36,19 @@ a factor of 10, or of 100 in 3D. The accuracy of the solution hardly depends on 
 A direct solver factorizes the matrix. It needs no tuning, and it is the first choice as long as
 the factorization is affordable.
 
-- **Dense.** LAPACK is faster from about 100 equations: with 800 equations, 4 to 13 times. Below
-  that, there is no reason to use it. If the matrix is approximated by finite differences, each
+- **Dense.** For full matrices, LAPACK is faster from about 100 equations: with 800 equations, 4 to
+  13 times. Below that, there is no reason to use it, nor for matrices with many zeros, which the
+  default solver skips. If the matrix is approximated by finite differences, each
   one needs a residual for each equation. That often costs more than the factorization, so that a
   routine `jac` helps more than LAPACK.
 - **Banded.** Number the unknowns so that the half-bandwidths `ml` and `mu` are small: for
   several unknowns on a line of points, all the unknowns of a point together. LAPACK is worth it
-  only for half-bandwidths of 100 or more; with Accelerate (macOS), hardly ever.
+  only for half-bandwidths above 50 to 100; with Accelerate (macOS), hardly ever.
 - **Sparse.** On a 2D or 3D grid the band is wide, but nearly empty. KLU uses only the nonzero
   elements, and finite differences need only a few residuals for each matrix, whatever the size.
   You must give the pattern of the matrix. A Krylov method with a good preconditioner can be
-  faster, as for the food web below, but KLU needs no tuning.
+  faster, as for the food web below, but KLU needs no tuning. For networks, such as electrical
+  circuits, KLU was already 2 to 4 times faster than the dense solver with 50 to 100 equations.
 
 ## Krylov
 
@@ -56,14 +60,41 @@ in 3D, where the factors of a direct solver fill up. But it depends on the preco
 - **Banded** (`banded_preconditioner`) with small half-bandwidths is cheap. It works if the
   strong couplings are close to the diagonal.
 - **Incomplete LU** (`ilu_preconditioner`) is more robust, and was the best one for the large 2D
-  problems. Its options must be tuned.
+  problems. It has options to choose, see below. It calculates its matrix by finite differences
+  within a band: each time, that costs `ml + mu + 1` residuals. So the unknowns need a numbering with
+  a small bandwidth; for a network without one, use KLU.
 - **Your own**, from the structure of the problem, can be the best of all. For
   reaction-transport systems, start with `rbd_preconditioner` (Fortran).
 
-A look at the statistics tells whether a preconditioner is good. `nli/nni`, the linear iterations
-for each Newton iteration, should be small (1 to 3). Many convergence failures (`ncfn`, `ncfl`),
-or many more steps than with a direct solver, are signs of a weak one. If so, improve the
-preconditioner, or increase the maximum dimension of the Krylov method, or use KLU.
+**Check the preconditioner.** With a weak one, the integration can succeed, and the error be much
+larger than the tolerance. In one test (1D transport with 10 species that react fast, 300 points,
+tolerance 1e-5), the error was 1e-3 with a banded preconditioner, and 2e-5 with the banded solver. Signs of a weak
+preconditioner in the statistics:
+
+- many convergence failures (`ncfn`, `ncfl`);
+- many more steps than with a direct solver;
+- many linear iterations for each Newton iteration (`nli/nni`). With a good preconditioner they
+  are 1 to 3. If the problem is mildly stiff, 5 to 10 without a preconditioner are normal, too.
+
+To be sure, compare a smaller case with a direct solver, or repeat the integration with a smaller
+`tolerance` of the Krylov method (0.005 instead of 0.05). If the solutions differ by more than your
+tolerance, improve the preconditioner, increase the maximum dimension, or use KLU.
+
+### Options of the incomplete LU preconditioner
+
+Start with these values, which the measurements below used:
+
+| Option | Start with | Meaning |
+| ------ | ---------- | ------- |
+| `ml`, `mu` | the half-bandwidths of the matrix | outside of this band, elements are not calculated |
+| `lenpfac` | nonzero elements in a row, + 1: 6 in 2D, 8 in 3D | space for the matrix |
+| `lenplufac` | 12 | space for the factors |
+| `lfil` | 5 | elements kept in each row of the factors, besides those of the matrix |
+| `tolilut` | 0.001 | elements below this relative size are dropped |
+
+With several unknowns at each point, add the couplings between them to `lenpfac`. If the space is
+too small, the integration ends with `DASKR_PRECONDITIONER_SPACE`, possibly late: increase `lenpfac`
+or `lenplufac`. A larger `lfil` and a smaller `tolilut` make the preconditioner better, but more expensive.
 
 ## Measured times
 
