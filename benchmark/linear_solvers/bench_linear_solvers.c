@@ -366,7 +366,7 @@ static double integrate(problem *p, int which, double tol, double *y, daskr_stat
 
    initial(p, y, ydot);
    for (int k = 0; k < p->neq; k++) alg[k] = algebraic(p, k);
-   daskr_config_defaults(&config);
+   daskr_config_defaults(&config, sizeof config);
    config.ntol = 1;
    config.rtol = &tol;
    config.atol = &tol;
@@ -380,7 +380,7 @@ static double integrate(problem *p, int which, double tol, double *y, daskr_stat
    if (*code >= 0) *code = daskr_start(s, 0.0, y, ydot);
    if (*code >= 0) *code = daskr_solve(s, p->tend, NULL, &t, y, ydot, NULL);
    start = now() - start;
-   if (*code >= 0) *code = daskr_get_statistics(s, st);
+   if (*code >= 0) *code = daskr_get_statistics(s, st, sizeof *st);
    daskr_destroy(s);
    daskr_linear_solver_destroy(ls);
    free(ydot);
@@ -454,9 +454,9 @@ int main(int argc, char **argv)
             last[which] = best;
             for (int j = 0; j < p->neq; j++)
                error = fmax(error, fabs(y[j] - yref[j]) / (1.0 + fabs(yref[j])));
-            printf("%s,%d,%d,%d,\"%s\",%.3e,%d,%d,%d,%d,%.1e\n", kind_names[p->kind], p->n,
-                   p->neq, p->band, solver_names[which], best, st.nst, st.nje,
-                   st.nre + st.nre_precond, st.nli, error);
+            printf("%s,%d,%d,%d,\"%s\",%.3e,%ld,%ld,%ld,%ld,%.1e\n", kind_names[p->kind], p->n,
+                   p->neq, p->band, solver_names[which], best, (long)st.nst, (long)st.nje,
+                   (long)(st.nre + st.nre_precond), (long)st.nli, error);
             fflush(stdout);
          }
          free(yref);

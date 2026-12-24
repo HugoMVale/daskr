@@ -394,16 +394,16 @@ contains
       real(dp), allocatable :: r(:), a(:)
 
       s = solver%statistics()
-      iwork(11) = s%nst
-      iwork(12) = s%nre
-      iwork(13) = s%nje
-      iwork(14) = s%netf
-      iwork(15) = s%ncfn
-      iwork(16) = s%ncfl
-      iwork(19) = s%nni
-      iwork(20) = s%nli
-      iwork(21) = s%nps
-      iwork(36) = s%nrte
+      iwork(11) = int(s%nst)
+      iwork(12) = int(s%nre)
+      iwork(13) = int(s%nje)
+      iwork(14) = int(s%netf)
+      iwork(15) = int(s%ncfn)
+      iwork(16) = int(s%ncfl)
+      iwork(19) = int(s%nni)
+      iwork(20) = int(s%nli)
+      iwork(21) = int(s%nps)
+      iwork(36) = int(s%nrte)
       iwork(7) = s%order_next
       iwork(8) = s%order_last
       rwork(3) = s%h_next
@@ -486,10 +486,11 @@ contains
                   ierr, rpar_m, ipar_m)
    end subroutine case_preconditioner_solve
 
-   impure subroutine adapter_roots(neq, t, y, ydot, nroots, rval, data)
+   impure subroutine adapter_roots(neq, t, y, ydot, nroots, rval, ierr, data)
       integer, intent(in) :: neq, nroots
       real(dp), intent(in) :: t, y(neq), ydot(neq)
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
       call rt_p(neq, t, y, ydot, nroots, rval, rpar_m, ipar_m)

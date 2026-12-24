@@ -70,7 +70,7 @@ static void solve_robertson(daskr_solver *s, const daskr_config *config, int use
     if (nroots > 0) CHECK(nfound == 2);
     else CHECK(nfound == 0);
 
-    CHECK(daskr_get_statistics(s, &st) == DASKR_SUCCESS);
+    CHECK(daskr_get_statistics(s, &st, sizeof st) == DASKR_SUCCESS);
     CHECK(st.nst > 100 && st.nre > st.nst && st.nni >= st.nst);
     CHECK(st.nre_precond == 0 && st.nli == 0);
     CHECK(st.order_last >= 1 && st.order_last <= 5);
@@ -98,7 +98,7 @@ int main(void)
     CHECK(strlen(daskr_message(s)) == 0);
 
     /* Defaults, then the required tolerances */
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     CHECK(config.ntol == 0 && config.rtol == NULL && config.atol == NULL);
     CHECK(config.h0 == 0.0 && config.max_order == 5);
     CHECK(config.max_steps == 500 && config.initial_line_search == 1);
@@ -129,7 +129,7 @@ int main(void)
         double rt[3], at[3], y2[3] = {1.0, 0.0, 0.0}, yd2[3] = {-0.04, 0.04, 0.0};
 
         CHECK(s2 != NULL && s2 != s);
-        daskr_config_defaults(&config2);
+        daskr_config_defaults(&config2, sizeof config2);
         config2.ntol = 3;
         config2.rtol = rtol3;
         config2.atol = atol3;
@@ -153,7 +153,7 @@ int main(void)
            a step of order 3 or less, else it is the reason DASKR_ILLEGAL_MAX_ORDER */
         {
             daskr_statistics st;
-            CHECK(daskr_get_statistics(s2, &st) == DASKR_SUCCESS);
+            CHECK(daskr_get_statistics(s2, &st, sizeof st) == DASKR_SUCCESS);
             if (st.order_next <= 3) {
                 CHECK_STATUS(s2, DASKR_SUCCESS, daskr_set_max_order(s2, 3), 0, "success");
             } else {

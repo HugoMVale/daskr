@@ -41,7 +41,7 @@ static run_t robertson(daskr_solver *s)
     double y0[3] = {1.0, 0.0, 0.0}, yd0[3] = {-0.04, 0.04, 0.0};
     run_t r = {0, 0.0, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
 
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;
@@ -93,7 +93,7 @@ static void check_not_initialized(daskr_solver *s, int neq)
                  DASKR_ILLEGAL_NOT_INITIALIZED, "not initialized");
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_step(s, 1.0, NULL, &t, y, yd, NULL),
                  DASKR_ILLEGAL_NOT_INITIALIZED, "not initialized");
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_statistics(s, &st),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_statistics(s, &st, sizeof st),
                  DASKR_ILLEGAL_NOT_INITIALIZED, "not initialized");
 }
 
@@ -121,7 +121,7 @@ static void check_overflows(const run_t *ref)
 
     CHECK(s != NULL);
     if (s == NULL) return;
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;
@@ -222,7 +222,7 @@ static long long heap_in_use(void)
 
 static void big_config(daskr_config *config, double *rtol, double *atol)
 {
-    daskr_config_defaults(config);
+    daskr_config_defaults(config, sizeof *config);
     config->ntol = 1;
     config->rtol = rtol;
     config->atol = atol;

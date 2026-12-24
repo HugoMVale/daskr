@@ -73,12 +73,13 @@ static int dk_psolve(daskr_newton_system *s, double *b, void *memory)
    return d->p->psolve(d->ctx, s->t, s->y, s->ydot, s->residual, s->cj, b);
 }
 
-static void dk_roots(int neq, double t, const double *y, const double *ydot, int nroots,
-                     double *rval, void *data)
+static int dk_roots(int neq, double t, const double *y, const double *ydot, int nroots,
+                    double *rval, void *data)
 {
    dk_data *d = (dk_data *)data;
    (void)neq; (void)nroots;
    d->p->roots(d->ctx, t, y, ydot, rval);
+   return 0;
 }
 
 static int dk_fail(bench_result *r, int code, const char *what, daskr_solver *s)
@@ -133,7 +134,7 @@ static int daskr_run(const bench_problem *p, void *ctx, int neq, const bench_opt
       rc = dk_error(r, "IC algebraic needs problem->algebraic"); goto done;
    }
 
-   daskr_config_defaults(&cfg);
+   daskr_config_defaults(&cfg, sizeof cfg);
    if (p->atol_scale) {
       scale = malloc(sizeof(double) * (size_t)neq);
       atolv = malloc(sizeof(double) * (size_t)neq);
@@ -250,7 +251,7 @@ done:
    daskr_linear_solver_destroy(ls);
    daskr_preconditioner_destroy(pre);
    if (s) {
-      if (daskr_get_statistics(s, &st) >= 0) {
+      if (daskr_get_statistics(s, &st, sizeof st) >= 0) {
          r->nst = st.nst; r->nre = st.nre;
          r->nre_ls = -1;       /* FD Jacobian / Jv calls are included in nre, not split */
          r->nje = st.nje; r->nsetups = -1; r->netf = st.netf; r->ncfn = st.ncfn;

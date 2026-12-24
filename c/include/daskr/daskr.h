@@ -30,6 +30,9 @@
 #ifndef DASKR_H
 #define DASKR_H
 
+#include <stddef.h>
+#include <stdint.h>
+
 #ifdef __cplusplus
 #define DASKR_EXTERN extern "C"
 #else
@@ -39,9 +42,11 @@
 /**
  * @brief Version of the C ABI declared in this header.
  *
- * It changes whenever a function is added, or a function signature, a struct layout or an
- * enumeration value changes. Bindings that mirror the declarations (for example, Python's
- * `ctypes`) should compare it with daskr_abi_version() before calling anything else.
+ * It changes when a program or a binding made for the old version would not work any more: for
+ * example, if a signature or a member of a structure changes. New functions, new codes, and new
+ * members at the end of daskr_config and daskr_statistics do not change it. The shared
+ * library has this number in its name. Bindings that mirror the declarations (for example,
+ * Python's `ctypes`) should compare it with daskr_abi_version() before calling anything else.
  */
 #define DASKR_ABI_VERSION 2
 
@@ -100,7 +105,7 @@ enum daskr_status_code {
     DASKR_KRYLOV_FAILED = -14,
     /** The ILU preconditioner needs more space: increase `lenpfac` or `lenplufac`. */
     DASKR_PRECONDITIONER_SPACE = -16,
-    /** A root function is a NaN. */
+    /** A root function is a NaN, or returned a positive value. */
     DASKR_ROOTS_FAILED = -17,
     /** Illegal input; daskr_status_detail() gives the reason (enum daskr_illegal_reason)
      *  and daskr_message() describes it. */
@@ -277,11 +282,13 @@ typedef int (*daskr_sparse_jac_fn)(int neq, double t, const double *y, const dou
  * @brief Root functions: `rval` (`nroots` elements) = R(t, y, ydot), whose zeros the solver
  *        locates. Required if `nroots > 0`.
  *
- * It cannot stop the integration: to stop, set a flag in `data` and return a negative value
- * from the next call of `res`.
+ * @return 0 on success. The step is already accepted, so the solver cannot try a smaller one:
+ *         any other value stops the integration. A negative one ends in the status
+ *         DASKR_CALLBACK_STOP, a positive one (the functions cannot be evaluated) in
+ *         DASKR_ROOTS_FAILED, as a NaN in `rval`.
  */
-typedef void (*daskr_roots_fn)(int neq, double t, const double *y, const double *ydot,
-                               int nroots, double *rval, void *data);
+typedef int (*daskr_roots_fn)(int neq, double t, const double *y, const double *ydot,
+                              int nroots, double *rval, void *data);
 
 /**
  * @brief Options of the solver. daskr_config_defaults() sets all of them; only the
@@ -289,8 +296,13 @@ typedef void (*daskr_roots_fn)(int neq, double t, const double *y, const double 
  *        that it points to.
  *
  * The numerical controls have 0 as default value ("let the solver choose").
+ *
+ * `size` tells the library which members the program knows. So the library can get new
+ * options, at the end of the structure, without breaking programs compiled before.
  */
 typedef struct {
+    /** Size of the structure in bytes, set by daskr_config_defaults(). */
+    size_t size;
     /** Number of elements of `rtol` and `atol`: 1 (scalar tolerances) or `neq`. */
     int ntol;
     /** Relative tolerances, `ntol` elements, not negative; required. */
@@ -585,17 +597,17 @@ typedef struct {
 /** @brief Counters, step sizes and orders of the integration since daskr_start(). The
  *         counters begin again after the calculation of the initial values. */
 typedef struct {
-    int nst;          /**< Steps taken. */
-    int nre;          /**< Calls of `res` by the solver. */
-    int nje;          /**< Evaluations of the iteration matrix, or preconditioner setups. */
-    int netf;         /**< Error test failures. */
-    int ncfn;         /**< Convergence failures of the Newton iteration. */
-    int ncfl;         /**< Convergence failures of the Krylov iteration. */
-    int nni;          /**< Newton iterations. */
-    int nli;          /**< Krylov iterations. */
-    int nps;          /**< Preconditioner solves. */
-    int nrte;         /**< Evaluations of the root functions. */
-    int nre_precond;  /**< Calls of `res` by the preconditioner (not in `nre`). */
+    int64_t nst;      /**< Steps taken. */
+    int64_t nre;      /**< Calls of `res` by the solver. */
+    int64_t nje;      /**< Evaluations of the iteration matrix, or preconditioner setups. */
+    int64_t netf;     /**< Error test failures. */
+    int64_t ncfn;     /**< Convergence failures of the Newton iteration. */
+    int64_t ncfl;     /**< Convergence failures of the Krylov iteration. */
+    int64_t nni;      /**< Newton iterations. */
+    int64_t nli;      /**< Krylov iterations. */
+    int64_t nps;      /**< Preconditioner solves. */
+    int64_t nrte;     /**< Evaluations of the root functions. */
+    int64_t nre_precond; /**< Calls of `res` by the preconditioner (not in `nre`). */
     double h_last;    /**< Step size of the last successful step. */
     double h_next;    /**< Step size of the next step. */
     double tn;        /**< Point reached internally (beyond `t` after an interpolation). */
@@ -614,8 +626,13 @@ DASKR_EXTERN daskr_solver *daskr_create(void);
  *         cannot destroy its own handle). */
 DASKR_EXTERN void daskr_destroy(daskr_solver *s);
 
-/** @brief Fills a configuration with the default values; pointers are NULL, `ntol` is 0. */
-DASKR_EXTERN void daskr_config_defaults(daskr_config *config);
+/**
+ * @brief Fills a configuration with the default values; pointers are NULL, `ntol` is 0.
+ *
+ * @param config  Configuration.
+ * @param size    `sizeof(daskr_config)`.
+ */
+DASKR_EXTERN void daskr_config_defaults(daskr_config *config, size_t size);
 
 /*
  * Linear solvers and preconditioners. A constructor returns a new object, or NULL if memory
@@ -847,8 +864,15 @@ DASKR_EXTERN int daskr_set_max_step(daskr_solver *s, double hmax);
  */
 DASKR_EXTERN int daskr_set_max_order(daskr_solver *s, int max_order);
 
-/** @brief Counters, step sizes and orders of the integration. */
-DASKR_EXTERN int daskr_get_statistics(const daskr_solver *s, daskr_statistics *stats);
+/**
+ * @brief Counters, step sizes and orders of the integration.
+ *
+ * @param stats  Result; required.
+ * @param size   `sizeof(daskr_statistics)`: new members can be added at the end, without
+ *               breaking programs compiled before.
+ */
+DASKR_EXTERN int daskr_get_statistics(const daskr_solver *s, daskr_statistics *stats,
+                                      size_t size);
 /* The getters store the status only if they fail: after a success, daskr_message() and
    daskr_status_detail() still describe the last call that changed the handle. */
 

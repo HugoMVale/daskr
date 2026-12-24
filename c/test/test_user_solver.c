@@ -219,7 +219,7 @@ static void set_config(daskr_config *config)
     static const double rtol[3] = {1.0e-6, 1.0e-6, 1.0e-6};
     static const double atol[3] = {1.0e-8, 1.0e-10, 1.0e-8};
 
-    daskr_config_defaults(config);
+    daskr_config_defaults(config, sizeof *config);
     config->ntol = 3;
     config->rtol = rtol;
     config->atol = atol;
@@ -256,7 +256,7 @@ static outcome robertson(const daskr_linear_solver *ls, int correct)
     }
     o.detail = daskr_status_detail(s);
     if (o.detail == 0 && o.code != DASKR_OUT_OF_MEMORY) {
-        CHECK(daskr_get_statistics(s, &o.st) == DASKR_SUCCESS);
+        CHECK(daskr_get_statistics(s, &o.st, sizeof o.st) == DASKR_SUCCESS);
         /* Also those of daskr_eval_residual(). (The counters begin again after the
            calculation of the initial values.) */
         if (!correct) CHECK(nres == o.st.nre + o.st.nre_precond);
@@ -523,14 +523,14 @@ static int chain(const daskr_linear_solver *ls, double *y, daskr_statistics *st)
     for (i = 0; i < N; i++) y[i] = sin(3.0 * (i + 1) / (N + 1));
     chain_res(N, 0.0, y, zero, 0.0, ydot, NULL);
     for (i = 0; i < N; i++) ydot[i] = -ydot[i];
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;
     code = daskr_initialize(s, chain_res, N, &config, NULL, 0, ls, NULL);
     if (code == 0) code = daskr_start(s, 0.0, y, ydot);
     if (code == 0) code = daskr_solve(s, 0.2, NULL, &t, y, ydot, NULL);
-    if (daskr_status_detail(s) == 0) CHECK(daskr_get_statistics(s, st) == DASKR_SUCCESS);
+    if (daskr_status_detail(s) == 0) CHECK(daskr_get_statistics(s, st, sizeof *st) == DASKR_SUCCESS);
     CHECK(code != DASKR_ILLEGAL_INPUT || daskr_status_detail(s) ==
           DASKR_ILLEGAL_KRYLOV_TOLERANCE);
     daskr_destroy(s);

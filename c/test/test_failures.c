@@ -5,6 +5,7 @@
 #include "check.h"
 
 #include <limits.h>
+#include <stddef.h>
 #include <stdlib.h>
 
 /* y1' = -y1 + y2 - 4, 0 = y2 - 4 - y1: consistent with y1 = 1: y2 = 5, y1' = 0 */
@@ -36,7 +37,7 @@ static void set_config(daskr_config *config)
 {
     static const double tol = 1.0e-6;
 
-    daskr_config_defaults(config);
+    daskr_config_defaults(config, sizeof *config);
     config->ntol = 1;
     config->rtol = &tol;
     config->atol = &tol;
@@ -75,7 +76,7 @@ static void test_after_failure(void)
             CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_AFTER_FAILURE);
         }
         CHECK(strstr(daskr_message(s), "call start") != NULL);
-        CHECK(daskr_get_statistics(s, &st) == 0 && st.nst < 2);
+        CHECK(daskr_get_statistics(s, &st, sizeof st) == 0 && st.nst < 2);
         y[0] = 1.0;
         y[1] = 5.0;
         ydot[0] = ydot[1] = 0.0;
@@ -114,7 +115,7 @@ static void call_everything(diagonal *d)
     CHECK(daskr_correct_initial(d->s, 1.0, NULL, y, ydot) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_solve(d->s, 1.0, NULL, &t, y, ydot, NULL) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_step(d->s, 1.0, NULL, &t, y, ydot, NULL) == DASKR_ILLEGAL_INPUT);
-    CHECK(daskr_get_statistics(d->s, &st) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_get_statistics(d->s, &st, sizeof st) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_status_detail(d->s) == DASKR_ILLEGAL_REENTRANT_CALL);
     daskr_destroy(d->s); /* ignored */
 }
@@ -270,7 +271,7 @@ static void test_initial_values(void)
                 CHECK(code == DASKR_INITIAL_CONDITIONS);
                 CHECK(fabs(y[1] - 5.0) < 1.0e-4 && fabs(ydot[0]) < 1.0e-4);
                 /* Every residual is counted, also those of daskr_eval_residual() */
-                CHECK(daskr_get_statistics(s, &st) == 0);
+                CHECK(daskr_get_statistics(s, &st, sizeof st) == 0);
                 CHECK(st.nre == c.ncalls);
             } else {
                 CHECK(code == DASKR_INITIAL_CONDITIONS_FAILED);
@@ -394,8 +395,8 @@ static void test_limits(void)
     daskr_destroy(s);
 }
 
-static void nan_root(int neq, double t, const double *y, const double *ydot, int nroots,
-                     double *rval, void *data)
+static int nan_root(int neq, double t, const double *y, const double *ydot, int nroots,
+                    double *rval, void *data)
 {
     (void)neq;
     (void)t;
@@ -403,6 +404,7 @@ static void nan_root(int neq, double t, const double *y, const double *ydot, int
     (void)nroots;
     (void)data;
     rval[0] = y[0] > 0.9 ? 1.0 : (double)NAN;
+    return 0;
 }
 
 /* NaN: never a success (see also test/test_nan_and_roots.f90). */
@@ -436,6 +438,110 @@ static void test_nan(void)
     daskr_destroy(s);
 }
 
+static int code_root(int neq, double t, const double *y, const double *ydot, int nroots,
+                     double *rval, void *data)
+{
+    (void)neq;
+    (void)t;
+    (void)ydot;
+    (void)nroots;
+    rval[0] = 1.0;
+    return y[0] > 0.9 ? 0 : *(const int *)data;
+}
+
+static int decay(int neq, double t, const double *y, const double *ydot, double cj, double *delta,
+                 void *data)
+{
+    (void)neq;
+    (void)t;
+    (void)cj;
+    (void)data;
+    delta[0] = ydot[0] + y[0];
+    return 0;
+}
+
+/* The return value of the root functions */
+static void test_root_codes(void)
+{
+    static const int codes[] = {1, 7, -1, -7, 0};
+    int i;
+
+    for (i = 0; i < 5; i++) {
+        daskr_solver *s = daskr_create();
+        daskr_config config;
+        int value = codes[i], code;
+        double y = 1.0, ydot = -1.0, t;
+
+        set_config(&config);
+        CHECK(daskr_initialize(s, decay, 1, &config, code_root, 1, NULL, &value) == 0);
+        CHECK(daskr_start(s, 0.0, &y, &ydot) == 0);
+        code = daskr_solve(s, 1.0, NULL, &t, &y, &ydot, NULL);
+        CHECK(code == (value > 0   ? DASKR_ROOTS_FAILED
+                       : value < 0 ? DASKR_CALLBACK_STOP
+                                   : DASKR_TOUT_REACHED));
+        CHECK(value == 0 || (t < 0.9 && fabs(y - exp(-t)) < 1.0e-4));
+        daskr_destroy(s);
+    }
+}
+
+/* Programs compiled with another version of the header, with fewer or more members */
+static void test_sizes(void)
+{
+    struct {
+        daskr_config config;
+        double new_option;
+    } newer;
+    struct {
+        daskr_statistics stats;
+        double new_result;
+    } st;
+    daskr_config config;
+    daskr_solver *s = daskr_create();
+    double y = 1.0, ydot = -1.0, t;
+
+    /* Older: the last members are not read (these values would be illegal) */
+    set_config(&config);
+    config.size = offsetof(daskr_config, initial_newton_factor);
+    config.initial_conditions = DASKR_IC_Y;
+    config.initial_newton_factor = -1.0;
+    config.initial_step_tolerance = -1.0;
+    CHECK(daskr_initialize(s, decay, 1, &config, NULL, 0, NULL, NULL) == 0);
+    config.size = sizeof config;
+    CHECK(daskr_initialize(s, decay, 1, &config, NULL, 0, NULL, NULL) == DASKR_ILLEGAL_INPUT);
+
+    /* Newer: accepted if what this version does not know is not used */
+    newer.new_option = 1.0;
+    daskr_config_defaults(&newer.config, sizeof newer);
+    CHECK(newer.config.size == sizeof newer && newer.config.max_order == 5);
+    CHECK(newer.new_option == 0.0);
+    newer.config.ntol = 1;
+    newer.config.rtol = newer.config.atol = &y;
+    CHECK(daskr_initialize(s, decay, 1, &newer.config, NULL, 0, NULL, NULL) == 0);
+    newer.new_option = 1.0;
+    CHECK(daskr_initialize(s, decay, 1, &newer.config, NULL, 0, NULL, NULL) ==
+          DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_SIZE);
+
+    /* daskr_config_defaults() was not called */
+    memset(&config, 0, sizeof config);
+    CHECK(daskr_initialize(s, decay, 1, &config, NULL, 0, NULL, NULL) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_SIZE);
+    CHECK(strstr(daskr_message(s), "daskr_config_defaults") != NULL);
+
+    /* Statistics */
+    set_config(&config);
+    CHECK(daskr_initialize(s, decay, 1, &config, NULL, 0, NULL, NULL) == 0);
+    CHECK(daskr_start(s, 0.0, &y, &ydot) == 0);
+    CHECK(daskr_solve(s, 1.0, NULL, &t, &y, &ydot, NULL) == DASKR_TOUT_REACHED);
+    st.new_result = 7.0;
+    CHECK(daskr_get_statistics(s, &st.stats, sizeof st) == 0);
+    CHECK(st.stats.nst > 0 && st.stats.order_next > 0 && st.new_result == 0.0);
+    st.stats.nre = -5;
+    CHECK(daskr_get_statistics(s, &st.stats, offsetof(daskr_statistics, nre)) == 0);
+    CHECK(st.stats.nst > 0 && st.stats.nre == -5);
+    daskr_destroy(s);
+}
+
 int main(void)
 {
     test_after_failure();
@@ -444,6 +550,8 @@ int main(void)
     test_initial_values();
     test_limits();
     test_nan();
+    test_root_codes();
+    test_sizes();
 
     if (nfail != 0) {
         printf("test_failures: %d FAILED\n", nfail);

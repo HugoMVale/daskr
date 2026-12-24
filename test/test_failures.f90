@@ -47,13 +47,14 @@ contains
       delta = ydot + y
    end subroutine res
 
-   pure subroutine roots(neq, t, y, ydot, nroots, rval, data)
+   pure subroutine roots(neq, t, y, ydot, nroots, rval, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(neq)
       real(dp), intent(in) :: ydot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
       rval(1) = y(1) - 0.5_dp

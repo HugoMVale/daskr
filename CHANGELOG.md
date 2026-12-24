@@ -52,6 +52,13 @@ change.
   Fortran, `init` became `initialize`, the reaction-based ones have `factorize` for a reaction
   vector that is already known, and their routine `rblock` receives the user `data` as its last
   argument.
+- **Breaking**: the root functions report failures, as the other procedures of the problem: in
+  Fortran, they have the argument `ierr` before `data`; in C, they return an `int`, 0 for success.
+- **Breaking**: the counters of `daskr_statistics` have 64 bits.
+- **Breaking, C API**: `daskr_config_defaults` and `daskr_get_statistics` receive the size of the
+  structure. So new options and results will not break programs that are already compiled.
+- The name of the shared library contains the ABI version (`libdaskr.so.2`), not the version of the
+  package.
 - **Breaking, C API**: `DASKR_ABI_VERSION` is 2. The functions of a preconditioner receive a
   `daskr_newton_system`, and can have their own memory and evaluate residuals.
 - The Krylov method adds its dot products in eight partial sums, which compilers can
@@ -92,7 +99,7 @@ change.
 - A NaN or an infinite number in the configuration, the initial values or `tout` is illegal
   input (reason 49 for the arguments of `start`, `solve` and `step`). `tstop` and `hmax` can
   be infinite (no limit).
-- A root function that returns a NaN ends the integration with `DASKR_ROOTS_FAILED` (-17). It
+- A root function that returns a NaN, or a positive error flag, ends the integration with `DASKR_ROOTS_FAILED` (-17). It
   was taken for a root. Infinite values are allowed.
 
 ### Differences from DASKR

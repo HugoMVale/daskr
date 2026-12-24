@@ -74,7 +74,7 @@ contains
 
    end subroutine jac
 
-   pure subroutine root(neq, t, y, ydot, nroots, rval, data)
+   pure subroutine root(neq, t, y, ydot, nroots, rval, ierr, data)
      !! Roots routine.
 
       integer, intent(in) :: neq
@@ -83,6 +83,7 @@ contains
       real(dp), intent(in) :: ydot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
       rval(1) = y(1)
@@ -117,7 +118,7 @@ program test_krdem2
 !! If the errors are too large, or other difficulty occurs, a warning message is printed.
 !! To run the demonstration problem with full printing, set `iprint = 3`.
 
-   use iso_fortran_env, only: stdout => output_unit, real64
+   use iso_fortran_env, only: int64, stdout => output_unit, real64
    use daskr, only: daskr_config, daskr_solver, daskr_statistics, dense_solver, &
                     daskr_status, DASKR_ROOT_FOUND
    use krdem2_m, only: res, root, jac, neq, nrt
@@ -127,7 +128,8 @@ program test_krdem2
    real(dp), parameter :: one = 1.0_dp
    real(dp), parameter :: two = 2.0_dp
 
-   integer :: iout, jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst, kroot
+   integer :: iout, jtype, iprint, lout, nerr, kroot
+   integer(int64) :: nre, nrea, nrte, nje, nst
    integer :: jroot(nrt)
    real(dp) :: errt, t, tout, tzero
    real(dp) :: y(neq), ydot(neq)

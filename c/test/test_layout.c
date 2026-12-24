@@ -10,6 +10,7 @@
 
 /* The members of the structures, in the order of the header */
 #define CONFIG_MEMBERS(X) \
+    X(size) \
     X(ntol) \
     X(rtol) \
     X(atol) \

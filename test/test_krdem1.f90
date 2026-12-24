@@ -51,7 +51,7 @@ contains
 
    end subroutine f
 
-   pure subroutine root(neq, t, y, ydot, nroots, rval, data)
+   pure subroutine root(neq, t, y, ydot, nroots, rval, ierr, data)
      !! Roots routine.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
@@ -59,6 +59,7 @@ contains
       real(dp), intent(in) :: ydot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
       rval(1) = ydot(1)
@@ -92,7 +93,7 @@ program test_krdem1
 !! If the errors are too large, or other difficulty occurs, a warning message is printed.
 !! To run the demonstration problem with full printing, set `iprint = 3`.
 
-   use iso_fortran_env, only: stdout => output_unit, real64
+   use iso_fortran_env, only: int64, stdout => output_unit, real64
    use daskr, only: daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, DASKR_ROOT_FOUND
    use krdem1_m, only: res, root, neq, nrt
@@ -102,7 +103,8 @@ program test_krdem1
    real(dp), parameter :: one = 1.0_dp
    real(dp), parameter :: two = 2.0_dp
 
-   integer :: iout, jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst
+   integer :: iout, jtype, iprint, lout, nerr
+   integer(int64) :: nre, nrea, nrte, nje, nst
    integer :: jroot(nrt)
    real(dp) :: er, ero, errt, t, tout, yt
    real(dp) :: y(neq), ydot(neq)

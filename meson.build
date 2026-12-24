@@ -71,10 +71,15 @@ if get_option('build_shared')
     export_kwargs = {'vs_module_defs': files('export/daskr.def')[0]}
   endif
 
+  abi_version = import('fs').read('c/include/daskr/daskr.h')
+  abi_version = abi_version.split('#define DASKR_ABI_VERSION ')[1].split('\n')[0].strip()
+
   daskr_lib = shared_library(
     meson.project_name(),
     sources: daskr_source,
     version: meson.project_version(),
+    # Programs keep working with a new version of the library that has the same ABI version
+    soversion: abi_version,
     link_args: export_args,
     link_depends: export_files,
     install: true,

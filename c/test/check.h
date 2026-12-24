@@ -63,8 +63,8 @@ static inline int robertson_jac(int neq, double t, const double *y, const double
 }
 
 /* Root functions: y1 = 0.98 and y3 = 1e-3. */
-static inline void robertson_roots(int neq, double t, const double *y, const double *ydot,
-                            int nroots, double *rval, void *data)
+static inline int robertson_roots(int neq, double t, const double *y, const double *ydot,
+                           int nroots, double *rval, void *data)
 {
     (void)neq;
     (void)t;
@@ -73,6 +73,7 @@ static inline void robertson_roots(int neq, double t, const double *y, const dou
     (void)data;
     rval[0] = y[0] - 0.98;
     rval[1] = y[2] - 1.0e-3;
+    return 0;
 }
 
 #endif /* DASKR_TEST_CHECK_H */

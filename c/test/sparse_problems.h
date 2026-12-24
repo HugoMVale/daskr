@@ -192,7 +192,7 @@ static int grid_integrate(grid *g, const daskr_linear_solver *ls, double tol, do
 
     grid_initial(g, y, ydot);
     for (k = 0; k < neq; k++) algebraic[k] = grid_algebraic(g, k);
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;
@@ -205,7 +205,7 @@ static int grid_integrate(grid *g, const daskr_linear_solver *ls, double tol, do
     code = daskr_initialize(s, grid_res, neq, &config, NULL, 0, ls, g);
     if (code == 0) code = daskr_start(s, 0.0, y, ydot);
     if (code == 0) code = daskr_solve(s, tend, NULL, &t, y, ydot, NULL);
-    if (code > 0) CHECK(daskr_get_statistics(s, st) == DASKR_SUCCESS);
+    if (code > 0) CHECK(daskr_get_statistics(s, st, sizeof *st) == DASKR_SUCCESS);
     if (code == DASKR_ILLEGAL_INPUT) code = -1000 - daskr_status_detail(s);
     daskr_destroy(s);
     free(ydot);

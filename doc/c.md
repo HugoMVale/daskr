@@ -28,7 +28,7 @@ int main(void)
     int code;
 
     if (s == NULL) return 1;
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;

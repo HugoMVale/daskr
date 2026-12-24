@@ -134,7 +134,8 @@ contains
          !!   very close to `t0`.
          !! * `1`: a legitimate root was found (`job = 2` or `3`). On return, `t0` is the
          !!   root location, and `y` is the corresponding solution vector.
-         !! * `-3`: a root function is a NaN.
+         !! * `-3`: a root function is a NaN, or returned `ierr > 0`.
+         !! * `-4`: a root function returned `ierr < 0`.
       real(dp), intent(in) :: uround
          !! Unit roundoff.
 
@@ -280,18 +281,22 @@ contains
    contains
 
       impure subroutine evaluate(at, r, valid)
-      !! Evaluates the root functions at `at`, with `y` and `yp`. If one is a NaN, `valid` is
-      !! false, and `irt = -3`.
+      !! Evaluates the root functions at `at`, with `y` and `yp`. After a failure, `valid` is
+      !! false, and `irt` is `-3` or `-4`.
          real(dp), intent(in) :: at
          real(dp), intent(inout) :: r(:)
          logical, intent(out) :: valid
 
-         call problem%roots(at, y(1:neq), yp(1:neq), r)
+         integer :: ierr
+
+         ierr = 0
+         call problem%roots(at, y(1:neq), yp(1:neq), r, ierr)
          stats%nrte = stats%nrte + 1
-         valid = all(abs(r(1:nrt)) >= zero) ! (not true for a NaN)
+         valid = ierr == 0 .and. all(abs(r(1:nrt)) >= zero) ! (not true for a NaN)
          if (valid) return
          jroot(1:nrt) = 0
          irt = -3
+         if (ierr < 0) irt = -4
       end subroutine evaluate
 
    end subroutine root_check

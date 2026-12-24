@@ -51,8 +51,8 @@ static int res(int neq, double t, const double *u, const double *udot, double cj
 }
 
 /* Root functions: max(u) - 0.1 and max(u) - 0.01. */
-static void roots(int neq, double t, const double *u, const double *udot, int nroots,
-                  double *rval, void *data)
+static int roots(int neq, double t, const double *u, const double *udot, int nroots,
+                 double *rval, void *data)
 {
     double umax = u[0];
     int i;
@@ -62,6 +62,7 @@ static void roots(int neq, double t, const double *u, const double *udot, int nr
         if (u[i] > umax) umax = u[i];
     rval[0] = umax - 0.1;
     rval[1] = umax - 0.01;
+    return 0;
 }
 
 int main(void)
@@ -96,7 +97,7 @@ int main(void)
     for (i = 0; i < NEQ; i++) udot[i] = 0.0;
 
     /* Options of the solver */
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1; /* scalar tolerances */
     config.rtol = &rtol;
     config.atol = &atol;
@@ -139,10 +140,10 @@ int main(void)
             umax = 0.0;
             for (i = 0; i < NEQ; i++)
                 if (fabs(u[i]) > umax) umax = fabs(u[i]);
-            code = daskr_get_statistics(solver, &stats);
+            code = daskr_get_statistics(solver, &stats, sizeof stats);
             if (code < 0) goto fail;
-            printf("%-11.5e %-11.4e %3d %-12.3e %6d %6d %6d\n", t, umax, stats.order_last,
-                   stats.h_last, stats.nst, stats.nni, stats.nli);
+            printf("%-11.5e %-11.4e %3d %-12.3e %6ld %6ld %6ld\n", t, umax, stats.order_last,
+                   stats.h_last, (long)stats.nst, (long)stats.nni, (long)stats.nli);
             if (solved == DASKR_ROOT_FOUND) {
                 /* A root was found before tout: report it and call again. */
                 printf("%14s*****   Root found, JROOT = %2d %2d\n", "", jroot[0], jroot[1]);
@@ -154,16 +155,16 @@ int main(void)
        NLI/NNI is the average dimension of the Krylov subspace. */
     avdim = stats.nni != 0 ? (double)stats.nli / (double)stats.nni : 0.0;
     printf("\nFinal statistics for this run:\n");
-    printf("Number of time steps ................ = %5d\n", stats.nst);
-    printf("Number of residual evaluations ...... = %5d\n", stats.nre + stats.nre_precond);
-    printf("Number of root function evaluations . = %5d\n", stats.nrte);
-    printf("Number of preconditioner evaluations   = %5d\n", stats.nje);
-    printf("Number of preconditioner solves ..... = %5d\n", stats.nps);
-    printf("Number of nonlinear iterations ...... = %5d\n", stats.nni);
-    printf("Number of linear iterations ......... = %5d\n", stats.nli);
+    printf("Number of time steps ................ = %5ld\n", (long)stats.nst);
+    printf("Number of residual evaluations ...... = %5ld\n", (long)(stats.nre + stats.nre_precond));
+    printf("Number of root function evaluations . = %5ld\n", (long)stats.nrte);
+    printf("Number of preconditioner evaluations   = %5ld\n", (long)stats.nje);
+    printf("Number of preconditioner solves ..... = %5ld\n", (long)stats.nps);
+    printf("Number of nonlinear iterations ...... = %5ld\n", (long)stats.nni);
+    printf("Number of linear iterations ......... = %5ld\n", (long)stats.nli);
     printf("Average Krylov subspace dimension ... = %8.4f\n", avdim);
-    printf(" %5d nonlinear conv. failures, %5d linear conv. failures\n", stats.ncfn,
-           stats.ncfl);
+    printf(" %5ld nonlinear conv. failures, %5ld linear conv. failures\n", (long)stats.ncfn,
+           (long)stats.ncfl);
 
     daskr_destroy(solver);
     /* The solution decays exponentially: at t = 10.24 it is below the lowest root level. */

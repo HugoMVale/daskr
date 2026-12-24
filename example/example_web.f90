@@ -450,7 +450,7 @@ contains
 
    end function c1_average
 
-   pure subroutine root(neq, t, c, cdot, nroots, rval, data)
+   pure subroutine root(neq, t, c, cdot, nroots, rval, ierr, data)
    !! Roots routine: the average of \(c_1\) minus 20.
 
       integer, intent(in) :: neq
@@ -459,6 +459,7 @@ contains
       real(dp), intent(in) :: cdot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
       rval(1) = c1_average(c) - 20.0_dp
@@ -569,7 +570,7 @@ program example_web
 !!    UCRL-JC-122175, August 1995; SIAM J. Sci. Comput., 19 (1998), pp. 1495 - 1512.
 
    use iso_c_binding, only: c_loc
-   use iso_fortran_env, only: real64
+   use iso_fortran_env, only: int64, real64
    use daskr, only: banded_solver, daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, krylov_solver, rbd_preconditioner, &
                     rbg_preconditioner, DASKR_IC_ALGEBRAIC, DASKR_ROOT_FOUND
@@ -582,7 +583,8 @@ program example_web
    real(dp), parameter :: one = 1.0_dp
 
    integer, parameter :: nout = 18
-   integer :: iout, jroot(nrt), ldout, lcout, meth, ng, nli_prev, nni_prev, nxg, nyg
+   integer :: iout, jroot(nrt), ldout, lcout, meth, ng, nxg, nyg
+   integer(int64) :: nli_prev, nni_prev
    real(dp) :: c(neq), cdot(neq), pred_ic, t, tout
    type(web_data), target :: d
    type(web_preconditioner) :: preconditioner
@@ -803,8 +805,8 @@ contains
    pure function average_krylov_dimension(nli, nni) result(avdim)
    !! Ratio of the number of linear to nonlinear iterations (0 if there are none).
 
-      integer, intent(in) :: nli
-      integer, intent(in) :: nni
+      integer(int64), intent(in) :: nli
+      integer(int64), intent(in) :: nni
       real(dp) :: avdim
 
       avdim = zero

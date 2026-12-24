@@ -49,6 +49,8 @@ status = solver%initialize(my_res, neq, config, &
 | `config%krylov_max_dimension` | `krylov_solver(max_dimension=)` |
 | `config%krylov_orthogonalization` | `krylov_solver(orthogonalization=)` |
 | `config%krylov_max_restarts` | `krylov_solver(max_restarts=)` |
+| `roots(neq, t, y, ydot, nroots, rval, data)` | `roots(neq, t, y, ydot, nroots, rval, ierr, data)` |
+| counters of `statistics()`, `integer` | `integer(int64)` |
 | `config%krylov_tolerance` | `krylov_solver(tolerance=)` |
 | interfaces `psetup_t`, `psolve_t` | the procedures of `base_preconditioner` |
 
@@ -107,6 +109,10 @@ daskr_linear_solver_destroy(ls);
 | 0.2.0 | Now |
 | ----- | --- |
 | `daskr_callbacks` | arguments of `daskr_initialize` |
+| `daskr_config_defaults(&config)` | `daskr_config_defaults(&config, sizeof config)` |
+| `daskr_get_statistics(s, &stats)` | `daskr_get_statistics(s, &stats, sizeof stats)` |
+| `int` counters in `daskr_statistics` | `int64_t` |
+| `void roots(...)` | `int roots(...)`: return 0 for success |
 | `cb.jac` | `daskr_dense_solver(jac)` or `daskr_banded_solver(ml, mu, jac)` |
 | `cb.psetup`, `cb.psolve` | `daskr_user_preconditioner(&functions, data)`, with a `daskr_user_preconditioner_functions` |
 | `config.linear_solver = DASKR_DENSE` | `daskr_dense_solver(NULL)`, or `NULL` |
@@ -183,7 +189,7 @@ The arguments of the routines, too, are different: `neq` is first and the user d
 | ----- | ----- |
 | `RES(T, Y, YPRIME, CJ, DELTA, IRES, RPAR, IPAR)` | `res(neq, t, y, ydot, cj, delta, ierr, data)` |
 | `JAC(T, Y, YPRIME, PD, CJ, RPAR, IPAR)` | `jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)` |
-| `RT(NEQ, T, Y, YP, NRT, RVAL, RPAR, IPAR)` | `roots(neq, t, y, ydot, nroots, rval, data)` |
+| `RT(NEQ, T, Y, YP, NRT, RVAL, RPAR, IPAR)` | `roots(neq, t, y, ydot, nroots, rval, ierr, data)` |
 | `JAC(RES, IRES, NEQ, T, Y, YPRIME, ..., IER, RPAR, IPAR)` of a preconditioner | `setup(self, system, ierr)` |
 | `PSOL(NEQ, T, Y, YPRIME, SAVR, ..., B, EPLIN, IER, RPAR, IPAR)` | `solve(self, system, b, ierr)` |
 
