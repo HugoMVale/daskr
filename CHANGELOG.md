@@ -102,6 +102,8 @@ change.
   next call could go backwards.
 - After an error between two steps, `y` could be that of the last output, not that of `t`.
 - `tstop` equal to the initial `t` gave NaN; it is illegal input.
+- Root search: after a root, the next call could return illegal input (reason 31), although the root
+  function had only one simple root. A root of another function very close to it could be lost.
 - NaN: `solve` could return success with a solution of NaN. Now a NaN or an overflow in a step
   is a recoverable failure, like one of `res`: the solver tries a smaller step.
 - A NaN or an infinite number in the configuration, the initial values or `tout` is illegal
@@ -122,6 +124,12 @@ change.
   is returned at `tout`. DASKR returns at `tstop`.
 - If `tout` and `tstop` are the same, the status is always `DASKR_TSTOP_REACHED`. DASKR returns
   "tout reached" if the last step of a previous call was already there.
+- After a root, DASKR looks at the root functions a small increment later, and ends with the error
+  "zeros at two very close values of t" if one is still zero there. This happens for one simple
+  root, if the change of the solution is lost by rounding, as after a root at a small `t`. The library
+  takes the sign after the root from points farther away, and goes on. A function that stays zero
+  has no more roots until it is nonzero again. The counter `nrte` can be larger. Reason 31 is only
+  returned for a function that is zero at the start.
 - After an error, `t`, `y` and `ydot` belong together.
 - An error weight that is not positive after the calculation of the initial values is a failure
   (`DASKR_ZERO_WEIGHT`), not illegal input, because `y` has changed.

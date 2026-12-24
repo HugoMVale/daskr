@@ -81,7 +81,7 @@ that test them, are in `status%detail` (in C, `daskr_status_detail`; the names a
 | 26 | an element of `constraints` is not in -2..2 |
 | 27 | the initial `y` violates the constraints |
 | 30 | `nroots < 0` |
-| 31 | the root functions have zeros at two very close values of `t` |
+| 31 | a root function is zero at the start of the integration, and also just after it |
 | 40 | the solver was not initialized, or its initialization failed |
 | 41 | no integration was started (`start`) |
 | 42 | a required procedure is not given |

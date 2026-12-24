@@ -117,7 +117,7 @@ module daskr_status_codes
    integer, parameter, public :: illegal_nrt = 30
       !! the number of root functions is negative
    integer, parameter, public :: illegal_roots_too_close = 31
-      !! the root functions have zeros at two very close values of `t`
+      !! a root function is zero at the start of the integration, and also just after it
 
    ! Reasons of illegal input that only the Fortran API has
    integer, parameter, public :: illegal_not_initialized = 40
@@ -338,7 +338,7 @@ contains
       case (illegal_nrt)
          text = 'the number of root functions is negative'
       case (illegal_roots_too_close)
-         text = 'the root functions have zeros at two very close values of t'
+         text = 'a root function is zero at the start and just after it'
       case (illegal_not_initialized)
          text = 'the solver is not initialized'
       case (illegal_not_started)

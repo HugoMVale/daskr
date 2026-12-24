@@ -692,9 +692,6 @@ contains
             call roots_failed(state, irt, tn, y, ydot, h, t, idid)
             finished = .true.
             return
-         else if (irt < 0) then
-            ierr = illegal_roots_too_close
-            return
          end if
          if (irt == 1) then
             call root_found(state, t, idid)

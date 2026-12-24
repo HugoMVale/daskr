@@ -216,7 +216,17 @@ if (status%code == DASKR_ROOT_FOUND) then
 
 `found(i)` is 1 if function `i` has a zero here and increases in the direction of integration, -1
 if it decreases, and 0 if it has no zero. To go on, call `solve` again with the same `tout`.
-Only changes of sign are found. A function that is zero at the start is not reported there.
+
+What the search finds:
+
+- Only changes of sign, or a function that is exactly zero where a step or the search ends. If a
+  function has two roots in one step, both can be missed; `hmax` limits the steps.
+- A function that is zero at the start is not reported there. If it is still zero a tenth of the
+  first step later, the call is illegal input (reason 31).
+- A root is reported once. After it, a function that stays zero has no more roots, until it is
+  nonzero and changes its sign again.
+- Two functions with roots closer than about 100 rounding errors of `t` are reported in one return
+  (both elements of `roots` are nonzero), or in two returns one after the other.
 
 ## Statistics
 

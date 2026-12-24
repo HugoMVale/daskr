@@ -181,7 +181,7 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_Y_CONSTRAINTS = 27,
     /** `nroots < 0`. */
     DASKR_ILLEGAL_NROOTS = 30,
-    /** The root functions have zeros at two very close values of `t`. */
+    /** A root function is zero at the start of the integration, and also just after it. */
     DASKR_ILLEGAL_ROOTS_TOO_CLOSE = 31,
     /** The handle was not initialized, or its initialization failed. */
     DASKR_ILLEGAL_NOT_INITIALIZED = 40,
