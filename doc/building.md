@@ -36,7 +36,8 @@ solvers of `daskr_lapack`, from some hundred equations. Version 0.3.33 works.
 
 Installation puts the libraries in the library directory of meson, the header in
 `include/daskr/daskr.h`, the Fortran module files in `include/daskr`, and the licenses in
-`share/licenses/daskr`. The library directory is `lib`, `lib64`, or, on Debian and Ubuntu,
+`share/licenses/daskr` (MIT, BSD, and LGPL for the SPARSKIT part; if you distribute a program with
+`daskr`, see [`NOTICE.md`](https://github.com/HugoMVale/daskr/blob/main/NOTICE.md)). The library directory is `lib`, `lib64`, or, on Debian and Ubuntu,
 `lib/x86_64-linux-gnu` (with the name of the architecture). `--libdir=lib` in `meson setup` makes it
 `lib` everywhere.
 

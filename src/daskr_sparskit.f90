@@ -1,3 +1,23 @@
+! SPDX-License-Identifier: LGPL-2.1-or-later
+!
+! This file is a modified part of SPARSKIT, a basic tool kit for sparse matrix
+! computations. Copyright (C) 2005 the Regents of the University of Minnesota. Author:
+! Yousef Saad.
+!
+! The routines are those of SPARSKIT 2, version of June 2019 (`atob` came with DASKR).
+! Modified by HugoMVale in December 2026: translated to a Fortran 2018 module, and
+! reduced to the routines and arguments that daskr needs. `ilut` and `ilutp` call
+! `qsplit` for the U part only if it has elements, as in DASKR, so that `w` needs `n`
+! elements, not `n + 1`.
+!
+! It is free software: you can redistribute it and/or modify it under the terms of the
+! GNU Lesser General Public License as published by the Free Software Foundation, either
+! version 2.1 of the License, or (at your option) any later version. It is distributed
+! in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+! warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the file
+! LICENSE-SPARSKIT for the license, and NOTICE.md for the licenses of the other parts of
+! daskr.
+
 module daskr_sparskit
 !! # Sparse Matrix Utilities (SPARSKIT subset)
 !!
@@ -12,6 +32,11 @@ module daskr_sparskit
 !!
 !! The incomplete factors are stored in modified sparse row (MSR) format, in the arrays
 !! `alu`, `jlu` and `ju`: see [[ilut]].
+!!
+!! ## License
+!!
+!! Unlike the rest of the library, this file has the license LGPL 2.1 or later (see
+!! `NOTICE.md`).
 !!
 !! ## Reference
 !!
