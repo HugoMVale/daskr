@@ -1812,7 +1812,7 @@ contains
       call expect(s%correct_initial(1.0_dp, y=y, ydot=yd), DASKR_INITIAL_CONDITIONS, 0, &
                   'twice: first')
       a = s%statistics()
-      nre_first = a%nre
+      nre_first = int(a%nre)
       if (nre_first < 2 .or. a%nst /= 0) call fail('twice: counters of the first')
       if (abs(sum(y) - 1.0_dp) > 1.0e-6_dp) call fail('twice: y(3) not corrected')
       call expect(s%correct_initial(1.0_dp, y=y2, ydot=yd2), &

@@ -30,6 +30,10 @@ The options (`meson configure builddir` lists them all):
 
 The libraries `daskr_lapack` and `daskr_klu` are static, and need a static `daskr`.
 
+**Do not use OpenBLAS 0.3.34 on Windows.** Its matrix product can crash on processors AMD Zen 4 and
+Zen 5 ([OpenBLAS issue 6013](https://github.com/OpenMathLib/OpenBLAS/issues/6013)), and with it the
+solvers of `daskr_lapack`, from some hundred equations. Version 0.3.33 works.
+
 Installation puts the libraries in the library directory of meson, the header in
 `include/daskr/daskr.h`, the Fortran module files in `include/daskr`, and the licenses in
 `share/licenses/daskr`. The library directory is `lib`, `lib64`, or, on Debian and Ubuntu,

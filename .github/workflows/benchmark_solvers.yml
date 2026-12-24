@@ -23,7 +23,8 @@ jobs:
           compiler: gfortran
           compiler-version: 14
           platform: ${{ matrix.os }}
-          extra-packages: "pkg-config openblas suitesparse"
+          # (OpenBLAS 0.3.34 crashes on Windows with AMD Zen 4 and 5: OpenBLAS issue 6013)
+          extra-packages: "pkg-config ${{ matrix.os == 'windows-latest' && 'openblas=0.3.33' || 'openblas' }} suitesparse"
 
       - name: Run
         run: python benchmark/linear_solvers/run.py --name github-${{ runner.os }}

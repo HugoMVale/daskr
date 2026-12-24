@@ -49,7 +49,8 @@ jobs:
           compiler: ${{ matrix.compiler }}
           compiler-version: ${{ matrix.compiler-version }}
           platform: ${{ matrix.os }}
-          extra-packages: "pkg-config openblas suitesparse"
+          # (OpenBLAS 0.3.34 crashes on Windows with AMD Zen 4 and 5: OpenBLAS issue 6013)
+          extra-packages: "pkg-config ${{ matrix.os == 'windows-latest' && 'openblas=0.3.33' || 'openblas' }} suitesparse"
 
       # With the optional libraries: LAPACK (OpenBLAS; Accelerate on macOS) and KLU
       - name: Test Debug
