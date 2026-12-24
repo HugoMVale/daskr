@@ -4,9 +4,11 @@
 ! computations. Copyright (C) 2005 the Regents of the University of Minnesota. Author:
 ! Yousef Saad.
 !
-! Modified by HugoMVale from May 2025 on: translated to a Fortran 2018 module, reduced
-! to the routines that daskr needs, without input and output (the history is in the git
-! repository).
+! The routines are those of SPARSKIT 2, version of June 2019 (`atob` came with DASKR).
+! Modified by HugoMVale in December 2026: translated to a Fortran 2018 module, and
+! reduced to the routines and arguments that daskr needs. `ilut` and `ilutp` call
+! `qsplit` for the U part only if it has elements, as in DASKR, so that `w` needs `n`
+! elements, not `n + 1`.
 !
 ! It is free software: you can redistribute it and/or modify it under the terms of the
 ! GNU Lesser General Public License as published by the Free Software Foundation, either
