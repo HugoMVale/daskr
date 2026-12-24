@@ -1,7 +1,7 @@
 project(
   'daskr',
   ['fortran', 'c'],
-  version: '0.2.0',
+  version: '0.3.0',
   meson_version: '>=1.1',
   license: 'MIT AND BSD-3-Clause AND LGPL-2.1-or-later',
   license_files: ['LICENSE', 'original/LICENSE', 'LICENSE-SPARSKIT', 'NOTICE.md'],
