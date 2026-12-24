@@ -94,7 +94,7 @@ To use `daskr` in another fpm project:
 
 ```toml
 [dependencies]
-daskr = { git = "https://github.com/HugoMVale/daskr" }
+daskr = { git = "https://github.com/HugoMVale/daskr", tag = "v0.3.0" }
 ```
 
 fpm does not build `daskr_lapack` and `daskr_klu`.
