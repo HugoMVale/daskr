@@ -37,8 +37,10 @@ The Fortran methods return a `daskr_status` (`status%code`, `status%detail`,
 `step` again to go on. After any other failure of the integration, the solver refuses the next
 calls (`DASKR_ILLEGAL_INPUT`, reason 48) until `start`, with the values from which the
 integration should begin again. `statistics` still works. Illegal input changes nothing: correct
-the argument and call again. In the calculation of the initial values, every failure gives
-`DASKR_INITIAL_CONDITIONS_FAILED`, also one of a callback.
+the argument and call again. (Only `initialize` is different: after any failure of it, the solver
+is not initialized.) In the calculation of the initial values, almost every
+failure gives `DASKR_INITIAL_CONDITIONS_FAILED`, also one of a callback. The exceptions are
+`DASKR_PRECONDITIONER_SPACE` and `DASKR_ZERO_WEIGHT`.
 
 Running out of memory is a status, not a stop: `initialize` and `start` return
 `DASKR_OUT_OF_MEMORY`, and then the solver is not initialized, or not started, but it stays

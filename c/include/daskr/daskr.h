@@ -13,8 +13,9 @@
  * - All functions that take a handle return a status code (enum daskr_status_code): success
  *   if it is not negative. When memory runs out, the function returns DASKR_OUT_OF_MEMORY
  *   (daskr_create() and the constructors: NULL). All arrays whose size depends on the
- *   problem are checked. The compiler itself allocates some blocks of a few bytes; if even
- *   these fail, the program can stop.
+ *   problem are checked. The compiler itself allocates some blocks of a few bytes (flang
+ *   without optimization also temporary arrays in each step); if even these fail, the
+ *   program can stop.
  * - Arrays: indices start at 0; matrices are stored by columns (column-major).
  * - Booleans are `int`: 0 is false, any other value is true.
  * - The solver copies everything that it receives (configuration, linear solver, initial
@@ -76,7 +77,8 @@ enum daskr_status_code {
     /** The tolerances are too small for the machine precision; the solver increased them
      *  (see daskr_get_tolerances()), and the integration can be continued. */
     DASKR_TOO_MUCH_ACCURACY = -2,
-    /** An error weight became zero (a zero `atol` and a zero solution component). */
+    /** An error weight became zero (a zero `atol` and a zero solution component), also after
+     *  the calculation of the initial values. */
     DASKR_ZERO_WEIGHT = -3,
     /** Repeated failures of the preconditioner setup. */
     DASKR_PRECONDITIONER_FAILED = -5,
@@ -189,7 +191,9 @@ enum daskr_illegal_reason {
      *  table of functions: daskr_user_solver_functions, daskr_matrix_functions, ...), or a
      *  table has `destroy` without `initialize`. */
     DASKR_ILLEGAL_CALLBACK = 42,
-    /** An array has a wrong size (`ntol` is not 1 or `neq`). */
+    /** An array has a wrong size (`ntol` is not 1 or `neq`), or `size` of the configuration is
+     *  wrong: daskr_config_defaults() was not called, or the program uses an option that this
+     *  version of the library does not have. */
     DASKR_ILLEGAL_SIZE = 43,
     /** A member of the configuration has an illegal value. */
     DASKR_ILLEGAL_OPTION = 44,
@@ -621,9 +625,8 @@ DASKR_EXTERN int daskr_abi_version(void);
 /** @brief Creates a handle; NULL if memory runs out. */
 DASKR_EXTERN daskr_solver *daskr_create(void);
 
-/** @brief Releases a handle and all its memory. NULL is ignored, and so is a handle whose
- *         daskr_solve(), daskr_step() or daskr_correct_initial() is running (a callback
- *         cannot destroy its own handle). */
+/** @brief Releases a handle and all its memory. NULL is ignored, and so is a handle that is
+ *         in use: a callback cannot destroy its own handle. */
 DASKR_EXTERN void daskr_destroy(daskr_solver *s);
 
 /**

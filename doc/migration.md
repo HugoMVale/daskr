@@ -200,4 +200,7 @@ positive `ierr`, and `IRES = -2` (stop) a negative one, as in all the procedures
 smaller step. Now only a positive `ierr` of `setup` does, and a negative one stops the
 integration. `IER` of `PSOL` has kept its signs.
 
+**`TSTOP` after `TOUT`.** If a step reaches `TSTOP` and passes `TOUT`, DASKR returned at `TSTOP`; now
+`solve` returns at `tout`, and reaches `tstop` in the next call.
+
 **After a failure, call `start`.** DASKR allowed to go on after some of them.

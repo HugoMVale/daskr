@@ -379,6 +379,11 @@ static void test_limits(void)
         CHECK(strstr(daskr_message(s), "lenpfac") != NULL);
         CHECK(strcmp(daskr_status_string(DASKR_PRECONDITIONER_SPACE),
                      "DASKR_PRECONDITIONER_SPACE") == 0);
+        /* Also in the calculation of the initial values */
+        config.initial_conditions = DASKR_IC_Y;
+        CHECK(daskr_initialize(s, res, N, &config, NULL, 0, ls, NULL) == 0);
+        CHECK(daskr_start(s, 0.0, u, udot) == 0);
+        CHECK(daskr_correct_initial(s, 1.0, NULL, NULL, NULL) == DASKR_PRECONDITIONER_SPACE);
         daskr_linear_solver_destroy(ls);
         daskr_preconditioner_destroy(p);
     }

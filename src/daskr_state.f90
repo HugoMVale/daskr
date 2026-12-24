@@ -127,6 +127,8 @@ module daskr_state
          !! Current value of the independent variable.
       real(dp) :: h = zero
          !! Step size of the next step.
+      real(dp) :: h_phi = zero
+         !! Before the first step: the step size of `phi(:, 2) = h*ydot`.
       real(dp) :: uround = zero
          !! Unit roundoff.
       real(dp) :: epcon = zero
@@ -409,8 +411,7 @@ contains
       if (state%config%ic_mode /= 0) then
 
          call compute_initial_conditions(state, solver, problem, tdist, tn, y, ydot, &
-                                         rtol, atol, idid, h0, ierr)
-         if (ierr /= 0) return
+                                         rtol, atol, idid, h0)
          if (idid < 0) then
             ! `h` is still zero, as in the original.
             call failure_return(state, tn, h, t)
@@ -431,7 +432,10 @@ contains
          ! Update the `wt` and `vt` arrays one more time, with the new `y`.
          call set_weights(state, rtol, atol, y, .true., ier)
          if (ier /= 0) then
-            ierr = illegal_weight
+            ! (A failure, not illegal input: `y` has changed)
+            idid = idid_zero_weight
+            call failure_return(state, tn, h, t)
+            finished = .true.
             return
          end if
 
@@ -446,6 +450,7 @@ contains
       ! Load `y` and `h*ydot` into `phi(*,1)` and `phi(*,2)`.
       state%bdf%phi(:, 1) = y(1:state%neq)
       state%bdf%phi(:, 2) = h*ydot(1:state%neq)
+      state%h_phi = h
 
       ! Initialize `t0`; check for a zero of `r` near the initial `t`.
       state%roots%t0 = t
@@ -454,6 +459,7 @@ contains
       state%bdf%psi(2) = 2.0_dp*h
       state%bdf%kold = 1
       if (state%nrt /= 0) then
+         state%newton%delta = ydot(1:state%neq) ! only as a work array
          call root_check(1, problem, state%stats, state%nrt, state%neq, t, tout, y, &
                          ydot, state%bdf, state%roots, jroot, irt, state%uround)
          if (irt <= -3) then
@@ -462,6 +468,10 @@ contains
          else if (irt < 0) then
             ierr = illegal_roots_too_close
          end if
+         ! `root_check` changes `y` and `ydot`, but they must still be those of `t`: this call
+         ! can return before a step, and after illegal input it is repeated.
+         y(1:state%neq) = state%bdf%phi(:, 1)
+         ydot(1:state%neq) = state%newton%delta
       end if
    end subroutine start_first_call
 
@@ -500,8 +510,11 @@ contains
             ierr = illegal_tstop_behind_t
             return
          end if
+         if ((tstop - tout)*h0 < zero) then ! (also if `tstop = t`)
+            ierr = illegal_tstop_behind_tout
+            return
+         end if
          if ((t + h0 - tstop)*h0 > zero) h0 = tstop - t
-         if ((tstop - tout)*h0 < zero) ierr = illegal_tstop_behind_tout
       end if
    end subroutine check_first_stepsize
 
@@ -581,11 +594,11 @@ contains
    end subroutine set_weights
 
    impure subroutine compute_initial_conditions(state, solver, problem, tdist, tn, y, &
-                                                ydot, rtol, atol, idid, h0, ierr)
+                                                ydot, rtol, atol, idid, h0)
    !! Computes the unknown components of the initial `y` and `ydot` with `ic_solve`,
    !! depending on `ic_mode`. The first time, the weights are those of the given `y`;
    !! then they are updated with the computed `y`, and `ic_solve` is called again.
-   !! `idid < 0` if `ic_solve` fails; `ierr /= 0` if an error weight is not positive.
+   !! `idid < 0` if `ic_solve` fails, or if an error weight is then not positive.
       type(solver_state), intent(inout) :: state
       type(linear_solver), intent(inout) :: solver
       class(dae_problem), intent(inout) :: problem
@@ -594,12 +607,10 @@ contains
       real(dp), intent(in) :: rtol(:), atol(:)
       integer, intent(inout) :: idid
       real(dp), intent(inout) :: h0
-      integer, intent(out) :: ierr
 
       integer :: ier, nwt
       real(dp) :: epconi, tscale
 
-      ierr = 0
       nwt = 1
       epconi = state%config%epin*state%epcon
       ! For use in stopping tests, pass `tscale = tdist` if `index = 0`.
@@ -616,7 +627,7 @@ contains
          nwt = 2
          call set_weights(state, rtol, atol, y, .false., ier)
          if (ier /= 0) then
-            ierr = illegal_weight
+            idid = idid_zero_weight
             return
          end if
       end do
@@ -740,6 +751,7 @@ contains
          ! Check for too many steps.
          if ((state%stats%nst - state%nstl) >= state%config%max_steps) then
             idid = idid_too_many_steps
+            call solution_at_tn(state, tn, y, ydot)
             call failure_return(state, tn, h, t)
             return
          end if
@@ -748,6 +760,7 @@ contains
          call set_weights(state, rtol, atol, state%bdf%phi(:, 1), .true., ier)
          if (ier /= 0) then
             idid = idid_zero_weight
+            call solution_at_tn(state, tn, y, ydot)
             call failure_return(state, tn, h, t)
             return
          end if
@@ -756,6 +769,7 @@ contains
          call check_accuracy(state, rtol, atol, ok)
          if (.not. ok) then
             idid = idid_too_much_accuracy
+            call solution_at_tn(state, tn, y, ydot)
             call failure_return(state, tn, h, t)
             return
          end if
@@ -838,14 +852,15 @@ contains
       ! steps as on the first call. DASKR documents this continuation after `idid = -2`
       ! on the first call, but there uses `k = 0` as order, and reads and writes outside
       ! of the arrays of the step. The first step expects `phi(:, 2) = h*ydot`; the
-      ! first call computed it with the step size that it stored, `state%h`, and this
+      ! first call computed it with the step size `state%h_phi`, and this
       ! call can have changed `h` (`hmax`, `tstop`): rescale it, as `bdf_step` does
       ! when it retries the first step.
       jstart = state%jstart
       if (jstart /= 0 .and. state%bdf%k < 1) then
          jstart = 0
-         if (h /= state%h .and. state%h /= zero) then
-            state%bdf%phi(:, 2) = state%bdf%phi(:, 2)*(h/state%h)
+         if (h /= state%h_phi) then
+            state%bdf%phi(:, 2) = state%bdf%phi(:, 2)*(h/state%h_phi)
+            state%h_phi = h
          end if
       end if
 
@@ -873,10 +888,12 @@ contains
       logical, intent(out) :: done
       integer, intent(out) :: ierr
 
+      integer :: code
       real(dp) :: tnext
 
       ierr = 0
       done = .false.
+      code = idid_tout_reached
 
       if (state%config%use_tstop) then
          tstop = state%config%tstop
@@ -888,18 +905,20 @@ contains
             ierr = illegal_tstop_behind_tout
             return
          end if
+         ! (As after a step. DASKR returns another code here)
+         if (tstop == tout) code = idid_tstop_reached
       end if
 
       if (.not. state%config%intermediate_output) then
          ! Interval-output mode.
          if ((tn - tout)*h >= zero) then
-            call interpolate_output(state, tout, idid_tout_reached, tn, y, ydot, t, idid)
+            call interpolate_output(state, tout, code, tn, y, ydot, t, idid)
             done = .true.
          end if
       else if ((tn - t)*h > zero) then
          ! Intermediate-output mode.
          if ((tn - tout)*h >= zero) then
-            call interpolate_output(state, tout, idid_tout_reached, tn, y, ydot, t, idid)
+            call interpolate_output(state, tout, code, tn, y, ydot, t, idid)
          else
             call interpolate_output(state, tn, idid_step_taken, tn, y, ydot, t, idid)
          end if
@@ -912,8 +931,7 @@ contains
          tnext = tn + h
          if ((tnext - tstop)*h > zero) then
             h = tstop - tn
-            ! Before the first step, `take_step` needs the step size of `phi(:, 2)`
-            if (state%bdf%k >= 1) state%h = h
+            state%h = h
          end if
       else
          call interpolate_output(state, tstop, idid_tstop_reached, tn, y, ydot, t, idid)
@@ -924,7 +942,8 @@ contains
    pure subroutine stop_tests_after_step(state, tout, tn, tstop, y, ydot, t, h, idid, &
                                          done)
    !! Checks the stop conditions after a successful step: `tstop` (if used), then `tout`,
-   !! then the intermediate-output mode. If one is met, interpolates, sets `t` and `idid`,
+   !! then the intermediate-output mode. (DASKR returns at `tstop` also if the step passed a
+   !! `tout` before it; then the next call can go backwards.) If one is met, interpolates, sets `t` and `idid`,
    !! and `done`. Otherwise, it adjusts `h` not to step over `tstop`.
       type(solver_state), intent(in) :: state
       real(dp), intent(in) :: tout, tn, tstop
@@ -936,7 +955,8 @@ contains
       real(dp) :: tnext
 
       done = .true.
-      if (state%config%use_tstop) then
+      if (state%config%use_tstop .and. .not. ((tstop - tout)*h > zero &
+                                              .and. (tn - tout)*h >= zero)) then
          if (abs(tn - tstop) <= 100.0_dp*state%uround*(abs(tn) + abs(h))) then
             call interpolate_output(state, tstop, idid_tstop_reached, tn, y, ydot, t, &
                                     idid)
@@ -988,6 +1008,19 @@ contains
       idid = idid_root_found
       t = state%roots%t0
    end subroutine root_found
+
+   pure subroutine solution_at_tn(state, tn, y, ydot)
+   !! For an unsuccessful return between two steps: `y` and `ydot` at `tn`. They can be those of
+   !! the last output, if there was no step in this call, or of a point of the root search.
+      type(solver_state), intent(in) :: state
+      real(dp), intent(in) :: tn
+      real(dp), intent(inout) :: y(:), ydot(:)
+
+      if (state%bdf%k < 1) return ! no step yet
+      if (state%stats%nst > state%nstl .and. state%nrt == 0) return
+      call bdf_interpolate(tn, tn, y, ydot, state%neq, state%bdf%kold, state%bdf%phi, &
+                           state%bdf%psi)
+   end subroutine solution_at_tn
 
    pure subroutine roots_failed(state, irt, tn, y, ydot, h, t, idid)
    !! A root function failed: unsuccessful return, with the solution at `tn`. `irt` is that of

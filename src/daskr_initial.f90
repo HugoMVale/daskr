@@ -2,6 +2,7 @@ module daskr_initial
 !! Calculation of consistent initial conditions.
 
    use daskr_kinds, only: dp, zero, one
+   use daskr_status_codes, only: idid_preconditioner_space
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_norms, only: check_constraints, weighted_rms_norm
@@ -151,8 +152,9 @@ contains
          stats%ncfn = stats%ncfn + 1
          jskip = 0
 
-         if (iernls == -1 .or. icopt == 2 .or. nh == mxnh) then
+         if (iernls < 0 .or. icopt == 2 .or. nh == mxnh) then
             idid = -12
+            if (iernls == -3) idid = idid_preconditioner_space
             return
          end if
 
@@ -314,6 +316,7 @@ contains
          !! `1`: retry with current (y,y').
          !! `2`: retry with original (y,y').
          !! `-1`: unrecoverable error in nonlinear solver.
+         !! `-3`: the arrays of the preconditioner are too small.
 
       integer :: ierj, iernew, ires, nj
       real(dp) :: epslin
@@ -393,6 +396,7 @@ contains
       if (failed) then
          iernls = 2
          if (ires <= -2) iernls = -1
+         if (ires == -3) iernls = -3
          return
       end if
 
