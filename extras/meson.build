@@ -1,6 +1,7 @@
 # Linear solvers that need other libraries. Each one is a library of its own, so that `daskr`
 # has no dependencies. Static libraries, for Fortran and C.
 extras = {}
+extra_libs = {}
 
 if get_option('build_shared')
   error('The libraries of `extras` need the static library: use -Dbuild_shared=false.')
@@ -39,6 +40,7 @@ foreach name, extra : extras
     link_with: daskr_lib,
     install: true,
   )
+  extra_libs += {name: extra_lib}
   # Programs of C
   extra_c = {
     'dependencies': [extra[1], cc.find_library('m', required: false)],
@@ -83,3 +85,20 @@ foreach name, extra : extras
     test('example_klu', exe, suite: 'example')
   endif
 endforeach
+
+# The benchmark of the linear solvers (benchmark/linear_solvers/run.py). Only on demand:
+# meson compile -C builddir bench-linear-solvers
+if 'lapack' in extras and 'klu' in extras
+  executable(
+    'bench-linear-solvers',
+    sources: files('../benchmark/linear_solvers/bench_linear_solvers.c'),
+    include_directories: include_directories(
+      '../c/include', 'lapack/include', 'klu/include',
+    ),
+    dependencies: [extras['lapack'][1], extras['klu'][1], cc.find_library('m', required: false)],
+    link_with: [extra_libs['lapack'], extra_libs['klu'], daskr_lib],
+    link_language: 'fortran',
+    c_args: ['-std=c11'],
+    build_by_default: false,
+  )
+endif

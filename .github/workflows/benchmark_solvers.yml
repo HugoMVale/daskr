@@ -1,0 +1,35 @@
+name: Benchmark of the linear solvers
+
+# On demand, and when a pull request changes the benchmark. The machines are shared, so that
+# the times are only approximate; the comparison of the solvers is what counts.
+on:
+  pull_request:
+    paths:
+      - "benchmark/linear_solvers/*"
+      - ".github/workflows/benchmark_solvers.yml"
+  workflow_dispatch:
+
+jobs:
+  benchmark:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Set up Fortran
+        uses: gha3mi/setup-fortran-conda@latest
+        with:
+          compiler: gfortran
+          compiler-version: 14
+          platform: ${{ matrix.os }}
+          extra-packages: "pkg-config openblas suitesparse"
+
+      - name: Run
+        run: python benchmark/linear_solvers/run.py --name github-${{ runner.os }}
+
+      - name: Save the results
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ runner.os }}
+          path: benchmark/linear_solvers/results
