@@ -90,13 +90,14 @@ module daskr_status_codes
    integer, parameter, public :: illegal_tout_too_close = 14
       !! `tout` is too close to `t` to start the integration
    integer, parameter, public :: illegal_tstop_behind_t = 15
-      !! `tstop` is behind `t`
+      !! `tstop` is behind the point that the solver has reached internally (`tn` of the
+      !! statistics), which can be after `t`
    integer, parameter, public :: illegal_ml = 17
       !! `ml` is negative or not smaller than `neq` (banded matrix)
    integer, parameter, public :: illegal_mu = 18
       !! `mu` is negative or not smaller than `neq` (banded matrix)
    integer, parameter, public :: illegal_tout_equal_t = 19
-      !! `tout = t` at the start of the integration
+      !! `tout = t` (allowed only after a root exactly at `tout`)
    integer, parameter, public :: illegal_maxl = 20
       !! the maximum dimension of the Krylov subspace is not in `1:neq`
    integer, parameter, public :: illegal_kmp = 21
@@ -117,7 +118,7 @@ module daskr_status_codes
    integer, parameter, public :: illegal_nrt = 30
       !! the number of root functions is negative
    integer, parameter, public :: illegal_roots_too_close = 31
-      !! the root functions have zeros at two very close values of `t`
+      !! a root function is zero at the start of the integration, and also just after it
 
    ! Reasons of illegal input that only the Fortran API has
    integer, parameter, public :: illegal_not_initialized = 40
@@ -143,6 +144,10 @@ module daskr_status_codes
    integer, parameter, public :: illegal_reentrant_call = 52
       !! a procedure of the user called a method of the solver that is calling it
       !! (the value is that of the C API)
+
+   integer, parameter, public :: illegal_order_change = 54
+      !! `set_max_order`: the order is below that of the next step, or above the value of
+      !! `initialize`
 
    ! Codes of the Fortran API
    integer, parameter, public :: DASKR_SUCCESS = 0
@@ -312,13 +317,14 @@ contains
       case (illegal_tout_too_close)
          text = 'tout is too close to t to start the integration'
       case (illegal_tstop_behind_t)
-         text = 'tstop is behind t'
+         text = 'tstop is behind the point that the solver has reached (tn, which '// &
+                'can be after t)'
       case (illegal_ml)
          text = 'ml is not in 0:neq-1'
       case (illegal_mu)
          text = 'mu is not in 0:neq-1'
       case (illegal_tout_equal_t)
-         text = 'tout = t'
+         text = 'tout = t: there is nothing to integrate'
       case (illegal_maxl)
          text = 'the maximum dimension of the Krylov subspace is not in 1:neq'
       case (illegal_kmp)
@@ -338,7 +344,7 @@ contains
       case (illegal_nrt)
          text = 'the number of root functions is negative'
       case (illegal_roots_too_close)
-         text = 'the root functions have zeros at two very close values of t'
+         text = 'a root function is zero at the start and just after it'
       case (illegal_not_initialized)
          text = 'the solver is not initialized'
       case (illegal_not_started)
@@ -357,6 +363,8 @@ contains
          text = 'the last call failed, and the integration cannot go on: call start'
       case (illegal_not_finite)
          text = 'an initial value, tout or tstop is not a finite number'
+      case (illegal_order_change)
+         text = 'the maximum order is below the order in use, or above that of initialize'
       case (illegal_reentrant_call)
          text = 'a callback called a method of the solver that is calling it'
       case (illegal_preconditioner)

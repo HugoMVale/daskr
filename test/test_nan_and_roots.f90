@@ -209,7 +209,7 @@ program test_nan_and_roots
 !! DASKR.
 
    use daskr, only: DASKR_CALLBACK_STOP, DASKR_CONVERGENCE_FAILED, DASKR_IC_ALGEBRAIC, DASKR_ILLEGAL_INPUT, &
-      DASKR_ROOT_FOUND, DASKR_ROOTS_FAILED, DASKR_TOO_MANY_STEPS, &
+      DASKR_ROOT_FOUND, DASKR_ROOTS_FAILED, DASKR_STEP_TAKEN, DASKR_TOO_MANY_STEPS, &
       DASKR_TOO_MUCH_ACCURACY, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, &
       daskr_config, daskr_solver, daskr_statistics, daskr_status, krylov_solver
    use daskr_norms, only: weighted_rms_norm
@@ -235,6 +235,7 @@ program test_nan_and_roots
    call test_start_at_root()
    call test_before_first_step()
    call test_returned_point()
+   call test_large_start()
    call test_root_values()
    call finish('test_nan_and_roots')
 
@@ -510,6 +511,45 @@ contains
          if (status%ok()) tout = tout + 0.0037_dp
       end do
    end subroutine test_returned_point
+
+   impure subroutine test_large_start()
+   !! `t0` is so large that `t0 + h` can be `t0`, but every step must change `t`. In
+   !! DASKR, the first steps do not, with the automatic first step size.
+      type(daskr_solver) :: s
+      type(daskr_status) :: status
+      type(daskr_config) :: config
+      real(dp) :: t, t_before, y(1), ydot(1)
+      real(dp), parameter :: starts(4) = [1.7e9_dp, -2.0_dp**30, 2.0_dp**30, 1.0e6_dp]
+      real(dp), parameter :: h0(4) = [0.0_dp, 1.0e-12_dp, 1.0e-7_dp, 1.0e-3_dp]
+      integer :: i, j, k
+
+      do i = 1, size(starts)
+         do k = 1, size(h0)
+            do j = -1, 1, 2 ! backward, forward
+               config%rtol = [1.0e-8_dp]
+               config%atol = [1.0e-8_dp]
+               config%h0 = j*h0(k)
+               status = s%initialize(fast_decay, 1, config)
+               call check(status%ok(), 'large t0: initialize')
+               ! (`y' = -1000*y`, so that backward it grows, until t0 - 0.01)
+               status = s%start(starts(i), [1.0_dp], [-1000.0_dp])
+               t_before = starts(i)
+               do
+                  status = s%step(starts(i) + 0.01_dp*j, t, y, ydot)
+                  if (status%code < 0) exit
+                  call check((t - t_before)*j > 0, 'large t0: t')
+                  t_before = t
+                  if (status%code /= DASKR_STEP_TAKEN) exit
+               end do
+               ! With 1.7e9, y' times the distance of two numbers is 2.4e-4
+               if (i == 4) then
+                  call check(status%code == DASKR_TOUT_REACHED, 'large t0: status')
+                  call check(abs(y(1)*exp(10.0_dp*j) - 1) < 1.0e-3_dp, 'large t0: y')
+               end if
+            end do
+         end do
+      end do
+   end subroutine test_large_start
 
    impure subroutine check_code(status, code, name)
       type(daskr_status), intent(in) :: status

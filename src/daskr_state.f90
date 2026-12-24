@@ -141,6 +141,8 @@ module daskr_state
          !! Number of steps taken at the start of the current call.
       integer :: jstart = 0
          !! `0` before the first step, `1` after it, `-1` after a failure.
+      logical :: root_returned = .false.
+         !! The last call returned at a root.
    contains
       procedure :: run => solver_state_run
    end type solver_state
@@ -329,10 +331,12 @@ contains
          call start_continuation(state, problem, t, tout, y, ydot, idid, jroot, tn, h, &
                                  tstop, ierr, finished)
       end if
-      if (ierr /= 0 .or. finished) return
-
-      call integrate(state, solver, problem, t, tout, y, ydot, rtol, atol, idid, jroot, &
-                     tn, h, tstop)
+      if (ierr /= 0) return
+      if (.not. finished) then
+         call integrate(state, solver, problem, t, tout, y, ydot, rtol, atol, idid, &
+                        jroot, tn, h, tstop)
+      end if
+      state%root_returned = idid == idid_root_found
 
    end subroutine run_steps
 
@@ -499,6 +503,7 @@ contains
       else
          h0 = default_stepsize(state, t, tout, tdist, ydot)
       end if
+      call limit_first_stepsize(t, h0)
 
       ! Adjust `h0` if necessary to meet the `hmax` bound.
       if (state%config%use_hmax) call apply_hmax(state%config%hmax, h0)
@@ -533,6 +538,7 @@ contains
       else
          h0 = default_stepsize(state, t, tout, tdist, ydot)
       end if
+      call limit_first_stepsize(t, h0)
 
       if (state%config%use_hmax) call apply_hmax(state%config%hmax, h0)
 
@@ -560,6 +566,18 @@ contains
       if (ypnorm > 0.5_dp/h0) h0 = 0.5_dp/ypnorm
       h0 = sign(h0, tout - t)
    end function default_stepsize
+
+   pure subroutine limit_first_stepsize(t, h0)
+   !! Increases `abs(h0)`, if it is so small that `t + h0` could be `t`. DASKR does not
+   !! check this: `t` can stay the same for several steps, while `y` changes. (Not `hmin`,
+   !! which is 4 to 8 times larger and also depends on `tout`: the error test of the first
+   !! step would fail more often, and a smaller step is not tried. Later steps are safe:
+   !! after a failure, `bdf_step` accepts no step below `hmin`.)
+      real(dp), intent(in) :: t
+      real(dp), intent(inout) :: h0
+
+      if (abs(h0) < spacing(t)) h0 = sign(spacing(t), h0)
+   end subroutine limit_first_stepsize
 
    pure subroutine apply_hmax(hmax, h)
    !! Reduces `abs(h)` to `hmax`, if it is larger.
@@ -692,9 +710,6 @@ contains
             call roots_failed(state, irt, tn, y, ydot, h, t, idid)
             finished = .true.
             return
-         else if (irt < 0) then
-            ierr = illegal_roots_too_close
-            return
          end if
          if (irt == 1) then
             call root_found(state, t, idid)
@@ -705,7 +720,7 @@ contains
       end if
 
       if (state%config%use_hmax) call apply_hmax(state%config%hmax, h)
-      if (t == tout) then
+      if (t == tout .and. .not. state%root_returned) then
          ierr = illegal_tout_equal_t
          return
       end if
@@ -909,8 +924,8 @@ contains
          if (tstop == tout) code = idid_tstop_reached
       end if
 
-      if (.not. state%config%intermediate_output) then
-         ! Interval-output mode.
+      if (.not. state%config%intermediate_output .or. t == tout) then
+         ! Interval-output mode, or a root was at `tout`.
          if ((tn - tout)*h >= zero) then
             call interpolate_output(state, tout, code, tn, y, ydot, t, idid)
             done = .true.

@@ -106,7 +106,8 @@ daskr_destroy(s);
    at the first call. It returns `DASKR_INITIAL_CONDITIONS`.
 5. `daskr_solve` integrates to `tout` and returns `DASKR_TOUT_REACHED`, or `DASKR_ROOT_FOUND`
    (see below). The optional `tstop` is a point that the solver must not pass, not even
-   internally: use it if the equations change there. It must not be before `tout`. If both are the
+   internally: use it if the equations change there. Give it from the first call on; without it,
+   the solver can already be after `tstop` when a later call brings it (reason 15). It must not be before `tout`. If both are the
    same, the function returns `DASKR_TSTOP_REACHED`; to go on, give a later `tstop`, or `NULL`. `daskr_step` does the same, but returns after every step with
    `DASKR_STEP_TAKEN`. The solution is `y` and `ydot` at the returned `t`. To go on, call it
    again, with a new `tout` after a `tout` or `tstop` return.
@@ -189,7 +190,10 @@ the calls are refused with the reason `DASKR_ILLEGAL_AFTER_FAILURE`.
   `daskr_solve` returns `DASKR_ROOT_FOUND`, `t`, `y` and `ydot` are at the root, and the
   optional `roots` array (`nroots` elements) tells which function has a zero: 1 if it
   increases in the direction of integration, -1 if it decreases, 0 if it has no zero. To continue towards the same
-  `tout`, call `daskr_solve` again.
+  `tout`, call `daskr_solve` again, also if the root is exactly at `tout`: then it returns
+  `DASKR_TOUT_REACHED` (or `DASKR_TSTOP_REACHED`) with the same `t`. A root is reported once; a function that stays zero after it has
+  no more roots until it is nonzero and changes its sign again. The
+  [Fortran guide](https://hugomvale.github.io/daskr/page/fortran.html) says what the search finds and what it can miss.
 - **Versions.** `DASKR_ABI_VERSION` changes when a program or a binding made for the old version
   would not work any more. Bindings that mirror the declarations should compare it with
   `daskr_abi_version()`. The shared library has the number in its name (`libdaskr.so.2`), so that

@@ -157,6 +157,10 @@ Livermore National Laboratory (University of California). `daskr` is a derived w
 * The original DASKR code is covered by this [license](./original/LICENSE) (BSD-type),
   which is installed with the library as `LICENSE-DASKR`.
   The modifications introduced in this project are covered by the [MIT license](./LICENSE).
+* The incomplete LU preconditioner uses a subset of SPARSKIT, by Yousef Saad (University of
+  Minnesota): the file [`daskr_sparskit.f90`](./src/daskr_sparskit.f90), under the
+  [LGPL](./LICENSE-SPARSKIT), version 2.1 or later. It is part of every build of the library.
+  [`NOTICE.md`](./NOTICE.md) says what this means if you distribute a program with `daskr`.
 
 [API documentation]: https://hugomvale.github.io/daskr/
 

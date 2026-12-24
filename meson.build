@@ -3,7 +3,8 @@ project(
   ['fortran', 'c'],
   version: '0.3.0',
   meson_version: '>=1.1',
-  license: 'MIT',
+  license: 'MIT AND BSD-3-Clause AND LGPL-2.1-or-later',
+  license_files: ['LICENSE', 'original/LICENSE', 'LICENSE-SPARSKIT', 'NOTICE.md'],
   default_options: [
   'buildtype=release',
   'fortran_std=none'
@@ -94,7 +95,11 @@ else
 endif
 
 install_headers('c/include/daskr/daskr.h', subdir: 'daskr')
-install_data('LICENSE', install_dir: get_option('datadir') / 'licenses' / 'daskr')
+# The LGPL asks for its text and a notice with each copy (`src/daskr_sparskit.f90`)
+install_data(
+  ['LICENSE', 'LICENSE-SPARSKIT', 'NOTICE.md'],
+  install_dir: get_option('datadir') / 'licenses' / 'daskr',
+)
 # Clause 2 of the license of DASKR: binary distributions reproduce its notice
 install_data(
   'original/LICENSE',

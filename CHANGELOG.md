@@ -27,8 +27,9 @@ many of them inherited from DASKR, which are corrected here. The interfaces have
 - `get_linear_solver` gives access to the solver object in use (Fortran).
 - Status codes `DASKR_PRECONDITIONER_SPACE` (-16: the ILU preconditioner needs more space) and
   `DASKR_ROOTS_FAILED` (-17: a root function failed, or returned a NaN).
-- Reasons of illegal input 12 (`h0`), 46 (linear solver), 48 (call after a failure) and 49 (a value
-  that is not finite).
+- Reasons of illegal input 12 (`h0`), 46 (linear solver), 48 (call after a failure), 49 (a value
+  that is not finite) and 54 (`set_max_order`: the order is below the one in use, or above that of
+  `initialize`; it was reason 3).
 - `nre_precond` in the Fortran `daskr_statistics`: residual evaluations of the preconditioner.
 - Files for `pkg-config`, and meson dependencies with the same names, for projects that use the
   library as a subproject.
@@ -97,6 +98,10 @@ Root functions:
   function was zero at the start and the root came soon after it.
 - A call refused because a root function stays zero at the start changed the initial values: a
   second call could succeed with a wrong result.
+- After a root, the next call could return illegal input (reason 31), although the function had only
+  one simple root. A root of another function very close to it could be lost.
+- After a root exactly at `tout`, a new call with the same `tout` was illegal input (reason 19). Now
+  it returns `DASKR_TOUT_REACHED` or `DASKR_TSTOP_REACHED`.
 - `roots` could be nonzero if no root was found.
 
 Other:
@@ -104,9 +109,21 @@ Other:
 - With `tstop` after `tout`, `solve` could pass `tout` and return at `tstop`; the next call could go
   backwards.
 - `tstop` equal to the initial `t` gave NaN; it is illegal input.
+- With a large `t0`, such as seconds since 1970, `step` could return the same `t` several times at the
+  start, with different `y`.
+- The message of reason 15 said that `tstop` is behind `t`; it is compared with the point that the
+  solver has reached internally.
 - A first step that `tstop` shortens in a continuation was tried about 20 times.
 - Half-bandwidths of the ILU preconditioner far above `neq` overflowed.
 - Not all the residuals in the calculation of the initial values were counted.
+
+### License
+
+- The routines of SPARSKIT, which the incomplete LU preconditioner uses (`src/daskr_sparskit.f90`),
+  are under the LGPL, version 2.1 or later, and now say so. Version 0.2.0 has the same routines, but did not
+  mention this license. The rest of the library stays under the MIT license, and the parts of
+  DASKR under its own. `NOTICE.md` lists the parts, and what to do if you distribute a
+  program with `daskr`. The license files are installed with the library.
 
 ### Differences from DASKR
 
@@ -123,6 +140,19 @@ of DASKR (with the Krylov method, up to rounding errors).
   is returned at `tout`. DASKR returns at `tstop`.
 - If `tout` and `tstop` are the same, the status is always `DASKR_TSTOP_REACHED`. DASKR returns
   "tout reached" if the last step of a previous call was already there.
+- After a root, DASKR looks at the root functions a small increment later, and ends with the error
+  "zeros at two very close values of t" if one is still zero there. This happens for one simple
+  root, if the change of the solution is lost by rounding, as after a root at a small `t`. The library
+  takes the sign after the root from points farther away, and goes on. A function that stays zero
+  has no more roots until it is nonzero again. The counter `nrte` can be larger. Reason 31 is only
+  returned for a function that is zero at the start.
+- The first step is at least the distance from `t0` to the next number, also if `h0` is smaller. In
+  DASKR, `t + h` can be `t`, for example with `t0 = 1.7e9` (seconds since 1970): then `step`
+  returns the same `t` several times, with different `y`. If the tolerances need a smaller first
+  step, the integration now ends with `DASKR_ERROR_TEST_FAILED`; DASKR goes on, with errors far
+  above the tolerances. Nothing changes if `t0` is zero.
+- After a root exactly at `tout`, a new call with the same `tout` returns "tout reached" (or "tstop
+  reached"). In DASKR this is illegal input.
 - After an error, `t`, `y` and `ydot` belong together.
 - An error weight that is not positive after the calculation of the initial values is a failure
   (`DASKR_ZERO_WEIGHT`), not illegal input, because `y` has changed.

@@ -150,7 +150,7 @@ int main(void)
         CHECK(fabs(t - 1.0) < 1.0e-12);
         CHECK(daskr_set_max_step(s2, 0.1) == DASKR_SUCCESS);
         /* The order cannot be lowered below the order of the next step: 3 is legal after
-           a step of order 3 or less, else it is the reason DASKR_ILLEGAL_MAX_ORDER */
+           a step of order 3 or less, else it is the reason DASKR_ILLEGAL_ORDER_CHANGE */
         {
             daskr_statistics st;
             CHECK(daskr_get_statistics(s2, &st, sizeof st) == DASKR_SUCCESS);
@@ -158,7 +158,7 @@ int main(void)
                 CHECK_STATUS(s2, DASKR_SUCCESS, daskr_set_max_order(s2, 3), 0, "success");
             } else {
                 CHECK_STATUS(s2, DASKR_ILLEGAL_INPUT, daskr_set_max_order(s2, 3),
-                             DASKR_ILLEGAL_MAX_ORDER, "illegal input");
+                             DASKR_ILLEGAL_ORDER_CHANGE, "illegal input");
             }
             CHECK_STATUS(s2, DASKR_ILLEGAL_INPUT, daskr_set_max_order(s2, 6),
                          DASKR_ILLEGAL_MAX_ORDER, "illegal input");
