@@ -85,10 +85,16 @@ web problem with the reaction-based preconditioners ([[example_web]]) or the inc
 
 There is nothing to release: the memory goes with the variable.
 
+**Large `t0`.** Prefer a time that begins near zero. Numbers near `t = 1.7e9` (seconds since 1970) are
+2.4e-7 apart: the solver cannot take smaller steps, and the solution cannot be more accurate than its
+change in that time. If the tolerances ask for more, the integration ends with
+`DASKR_ERROR_TEST_FAILED`.
+
 **`tstop`.** `solve`, `step` and `correct_initial` have the optional argument `tstop`: a point
 that the solver must not pass, not even internally. (Without it, the solver usually steps beyond
 `tout`, and interpolates.) Use it if the equations change there, or do not exist beyond. `tstop`
-must not be before `tout`. If both are the same, `solve` returns `DASKR_TSTOP_REACHED`; to go on, give
+must not be before `tout`. Give it from the first call on: without it, the solver can already be
+after `tstop` when a later call brings it (illegal input, reason 15). If both are the same, `solve` returns `DASKR_TSTOP_REACHED`; to go on, give
 a later `tstop`, or none.
 
 ```fortran
@@ -165,7 +171,7 @@ The components of `daskr_config`. Only `rtol` and `atol` are required.
 | Component | Default | Meaning |
 | --------- | ------- | ------- |
 | `rtol`, `atol` | | relative and absolute tolerance: arrays of 1 or `neq` elements |
-| `hmax`, `h0` | automatic | maximum step size; first step size, with the sign of the direction |
+| `hmax`, `h0` | automatic | maximum step size; first step size, with the sign of the direction (at least the distance from `t0` to the next number) |
 | `max_order` | 5 | maximum order of the method, 1 to 5 |
 | `max_steps` | 500 | maximum number of steps in one call |
 | `nonnegative` | `.false.` | no component of the solution may be negative |
@@ -216,7 +222,19 @@ if (status%code == DASKR_ROOT_FOUND) then
 
 `found(i)` is 1 if function `i` has a zero here and increases in the direction of integration, -1
 if it decreases, and 0 if it has no zero. To go on, call `solve` again with the same `tout`.
-Only changes of sign are found. A function that is zero at the start is not reported there.
+If the root is exactly at `tout`, this call returns `DASKR_TOUT_REACHED` (or `DASKR_TSTOP_REACHED`)
+with the same `t`; so a loop needs no special case.
+
+What the search finds:
+
+- Only changes of sign, or a function that is exactly zero where a step or the search ends. If a
+  function has two roots in one step, both can be missed; `hmax` limits the steps.
+- A function that is zero at the start is not reported there. If it is still zero a tenth of the
+  first step later, the call is illegal input (reason 31).
+- A root is reported once. After it, a function that stays zero has no more roots, until it is
+  nonzero and changes its sign again.
+- Two functions with roots closer than about 100 rounding errors of `t` are reported in one return
+  (both elements of `roots` are nonzero), or in two returns one after the other.
 
 ## Statistics
 

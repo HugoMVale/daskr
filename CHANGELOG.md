@@ -102,6 +102,15 @@ change.
   next call could go backwards.
 - After an error between two steps, `y` could be that of the last output, not that of `t`.
 - `tstop` equal to the initial `t` gave NaN; it is illegal input.
+- Root search: after a root, the next call could return illegal input (reason 31), although the root
+  function had only one simple root. A root of another function very close to it could be lost.
+- `step` could return the same `t` several times at the start, with different `y`, if `t0` was large.
+- The message of reason 15 said that `tstop` is behind `t`; the solver compares it with the point
+  that it has reached internally. `set_max_order` has its own reason, 54 (`DASKR_ILLEGAL_ORDER_CHANGE`
+  in C), for an order in 1..5 that is below the order in use or above that of `initialize`; it was
+  reason 3, "not in 1:5".
+- After a root exactly at `tout`, a new call with the same `tout`, as the documentation says, was
+  illegal input (reason 19). Now it returns `DASKR_TOUT_REACHED`, or `DASKR_TSTOP_REACHED`.
 - NaN: `solve` could return success with a solution of NaN. Now a NaN or an overflow in a step
   is a recoverable failure, like one of `res`: the solver tries a smaller step.
 - A NaN or an infinite number in the configuration, the initial values or `tout` is illegal
@@ -122,6 +131,19 @@ change.
   is returned at `tout`. DASKR returns at `tstop`.
 - If `tout` and `tstop` are the same, the status is always `DASKR_TSTOP_REACHED`. DASKR returns
   "tout reached" if the last step of a previous call was already there.
+- After a root, DASKR looks at the root functions a small increment later, and ends with the error
+  "zeros at two very close values of t" if one is still zero there. This happens for one simple
+  root, if the change of the solution is lost by rounding, as after a root at a small `t`. The library
+  takes the sign after the root from points farther away, and goes on. A function that stays zero
+  has no more roots until it is nonzero again. The counter `nrte` can be larger. Reason 31 is only
+  returned for a function that is zero at the start.
+- The first step is at least the distance from `t0` to the next number, also if `h0` is smaller. In
+  DASKR, `t + h` can be `t`, for example with `t0 = 1.7e9` (seconds since 1970): then `step`
+  returns the same `t` several times, with different `y`. If the tolerances need a smaller first
+  step, the integration now ends with `DASKR_ERROR_TEST_FAILED`; DASKR goes on, with errors far
+  above the tolerances. Nothing changes if `t0` is zero.
+- After a root exactly at `tout`, a new call with the same `tout` returns "tout reached" (or "tstop
+  reached"). In DASKR this is illegal input.
 - After an error, `t`, `y` and `ydot` belong together.
 - An error weight that is not positive after the calculation of the initial values is a failure
   (`DASKR_ZERO_WEIGHT`), not illegal input, because `y` has changed.

@@ -6,6 +6,7 @@ tests = [
   'continue_before_step',
   'failures',
   'nan_and_roots',
+  'after_root',
   'direct_solver',
   'krylov_solver',
   'preconditioners',
