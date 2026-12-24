@@ -42,7 +42,8 @@ jobs:
           compiler: flang
           compiler-version: 22
           platform: ubuntu-latest
-          extra-packages: "clang pkg-config meson=1.12.1 openblas"
+          # (OpenBLAS 0.3.34 crashes on Windows with AMD Zen 4 and 5: OpenBLAS issue 6013)
+          extra-packages: "clang pkg-config meson=1.12.1 ${{ matrix.os == 'windows-latest' && 'openblas=0.3.33' || 'openblas' }}"
 
       - name: Test Debug
         run: |
