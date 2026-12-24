@@ -123,6 +123,7 @@ end program decay
 More in the [documentation](https://hugomvale.github.io/daskr/):
 [use from Fortran](https://hugomvale.github.io/daskr/page/fortran.html) (with the Krylov
 method, preconditioners, root finding), [use from C](https://hugomvale.github.io/daskr/page/c.html),
+[choosing a linear solver](https://hugomvale.github.io/daskr/page/linear-solvers.html),
 [thread safety](https://hugomvale.github.io/daskr/page/thread-safety.html) and the
 [status codes](https://hugomvale.github.io/daskr/page/status-codes.html). Complete programs are in
 [`example/`](example) and [`c/example/`](c/example).

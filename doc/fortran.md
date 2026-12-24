@@ -93,7 +93,8 @@ At each step, the solver needs the solution of linear systems with the iteration
 | `lapack_dense_solver()`, `lapack_banded_solver(ml, mu)` | as above, with LAPACK (`daskr_lapack`) |
 | `klu_solver(colptr, rowind)` | sparse, with KLU (`daskr_klu`) |
 
-The last ones are in separate libraries: see [Building and installing](building.html). The
+[Choosing a linear solver](linear-solvers.html) says which one suits which problem. The last
+ones are in separate libraries: see [Building and installing](building.html). The
 solvers with a matrix approximate it by finite differences, unless they receive a routine:
 `dense_solver(my_jac)`, `banded_solver(ml, mu, my_jac)`, with the interface `jac_t`, and
 `klu_solver(colptr, rowind, my_jac)`, with `sparse_jac_t`.

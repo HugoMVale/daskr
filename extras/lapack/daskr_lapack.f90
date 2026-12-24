@@ -1,7 +1,7 @@
 module daskr_lapack
 !! Dense and banded linear solvers with the LU factorization of LAPACK. A separate library:
 !! `daskr` itself does not need LAPACK. Faster than the solvers of `daskr` for full
-!! matrices from about 50 equations, with an optimized LAPACK; slower for matrices with
+!! matrices from about 100 equations, with an optimized LAPACK; slower for matrices with
 !! many zeros, which LINPACK skips.
 !!
 !! The functions `daskr_lapack_*` are those of the C header `daskr/daskr_lapack.h`. They

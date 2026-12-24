@@ -39,5 +39,5 @@ The Fortran API is the module [[daskr]]: a [[daskr_solver]] configured with a
 C API is described in [Use from C](page/c.html).
 
 Guides: [Building and installing](page/building.html), [Use from Fortran](page/fortran.html),
-[Use from C](page/c.html), [Thread safety](page/thread-safety.html) and
+[Use from C](page/c.html), [Choosing a linear solver](page/linear-solvers.html), [Thread safety](page/thread-safety.html) and
 [Status codes](page/status-codes.html).
