@@ -459,7 +459,7 @@ contains
          b = cos([(real(i, dp), i=1, neq)])
          bref = b
          call reference_solve(a, piv, neq, banded, ml, mu, bref)
-         call ds%precondition(p, 0.1_dp, y, yd, s, cj, wt, b, 0.05_dp, ierr)
+         call ds%precondition(p, st, 0.1_dp, y, yd, s, cj, wt, b, 0.05_dp, ires, ierr)
          call check(ierr == 0, name//': '//'precondition ierr')
          call check(all(b == bref), name//': '//'precondition')
       end if

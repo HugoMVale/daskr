@@ -165,13 +165,15 @@ contains
       end if
    end subroutine linear_solver_solve
 
-   impure subroutine linear_solver_precondition(self, problem, t, y, ydot, savr, cj, wt, r, &
-                                                epslin, ierr)
+   impure subroutine linear_solver_precondition(self, problem, stats, t, y, ydot, savr, &
+                                                cj, wt, r, epslin, ires, ierr)
    !! Apply the inverse of the iteration matrix (direct method) or of the left
    !! preconditioner (Krylov method) to `r`. Used by the line search of the initial
-   !! condition calculation. Counts nothing.
+   !! condition calculation. Counts the residuals and the iterations of the linear solver;
+   !! the caller counts the call of the preconditioner (`stats%nps`).
       class(linear_solver), intent(inout) :: self
       class(dae_problem), intent(inout), target :: problem
+      type(daskr_statistics), intent(inout) :: stats
       real(dp), intent(in) :: t
       real(dp), intent(in), target :: y(self%neq)
       real(dp), intent(in), target :: ydot(self%neq)
@@ -183,10 +185,13 @@ contains
       real(dp), intent(inout) :: r(self%neq)
          !! On entry, the vector; on exit, the result.
       real(dp), intent(in) :: epslin
+      integer, intent(inout) :: ires
+         !! Error flag of the procedures of the user: negative if one failed.
       integer, intent(out) :: ierr
-         !! `0`: success; nonzero: failure.
+         !! `0`: success; `1`: recoverable failure; `-1`: stop the integration.
 
       type(newton_system) :: system
+      integer :: ires_user, nre, nre_precond
 
       call open_system(system, problem, t, y, ydot, cj, wt)
       if (self%iterative) then
@@ -194,6 +199,11 @@ contains
          system%tolerance = epslin
       end if
       call self%solver%precondition(system, r, ierr)
+      call close_system(system, nre, nre_precond, ires_user)
+      stats%nre = stats%nre + nre
+      stats%nre_precond = stats%nre_precond + nre_precond
+      stats%nli = stats%nli + system%iterations
+      call translate(ires_user, ires, ierr)
    end subroutine linear_solver_precondition
 
    pure subroutine translate(ires_user, ires, ierr)

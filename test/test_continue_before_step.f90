@@ -35,7 +35,8 @@ program test_continue_before_step
 !!   (with the legacy driver, on an order left in `iwork(7)` by an earlier problem; the
 !!   solver of the Fortran API has no such work array, and `start` resets its state);
 !! * with a smaller `hmax` in the continuation, the first step must not fail the error
-!!   test because `phi(:, 2)` still holds `h*ydot` of the first call.
+!!   test because `phi(:, 2)` still holds `h*ydot` of the first call; the same if `tstop`
+!!   makes the first step smaller.
 
    use iso_fortran_env, only: real64
    use daskr, only: daskr_config, daskr_solver, daskr_statistics, &
@@ -88,6 +89,15 @@ program test_continue_before_step
       error stop 1
    end if
 
+   ! With a `tstop` that is nearer than `h0`
+   call init(fresh, config)
+   call run(fresh, 0.0_dp, nst_a, netf, y_a, tstop=1.0e-8_dp)
+   print '(a, i0)', 'with tstop: error test failures of the first step: ', netf
+   if (netf /= 0) then
+      print '(a)', 'with tstop: the first step failed the error test'
+      error stop 1
+   end if
+
 contains
 
    impure subroutine need(status, what)
@@ -122,7 +132,7 @@ contains
       end if
    end subroutine integrate_before
 
-   impure subroutine run(solver, hmax, nst, netf, y_end)
+   impure subroutine run(solver, hmax, nst, netf, y_end, tstop)
    !! First call with too small tolerances, then the continuation, with `hmax` if it is
    !! positive (the first call has then `h0 = 10*hmax`, set in the configuration of the
    !! solver). The solver is started here, after whatever it did before.
@@ -130,6 +140,8 @@ contains
       real(dp), intent(in) :: hmax
       integer, intent(out) :: nst, netf
       real(dp), intent(out) :: y_end
+      real(dp), intent(in), optional :: tstop
+         !! For the continuation, with one step.
 
       real(dp) :: t, tout, y(neq), ydot(neq)
       type(daskr_status) :: status
@@ -157,6 +169,15 @@ contains
             print '(a, i0)', 'with hmax: expected DASKR_STEP_TAKEN, got ', status%code
             error stop 1
          end if
+         stats = solver%statistics()
+         nst = stats%nst
+         netf = stats%netf
+         y_end = y(1)
+         return
+      end if
+      if (present(tstop)) then
+         status = solver%step(tstop, t, y, ydot, tstop=tstop)
+         call need(status, 'step with tstop')
          stats = solver%statistics()
          nst = stats%nst
          netf = stats%netf

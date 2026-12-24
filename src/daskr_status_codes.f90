@@ -52,6 +52,8 @@ module daskr_status_codes
       !! `psol` returned a negative error flag
    integer, parameter, public :: idid_krylov_failed = -14
       !! the Krylov solver could not converge
+   integer, parameter, public :: idid_preconditioner_space = -16
+      !! the arrays of a preconditioner of the library are too small (not in DASKR)
    integer, parameter, public :: idid_illegal_input = -33
       !! illegal input; the reason is one of the codes `illegal_*`
 
@@ -132,6 +134,11 @@ module daskr_status_codes
       !! the linear solver has an illegal option, or does not fit the problem
    integer, parameter, public :: illegal_preconditioner = 47
       !! the preconditioner has an illegal option, or does not fit the problem
+   integer, parameter, public :: illegal_after_failure = 48
+      !! the last call failed, and the integration cannot go on: call `start`
+   integer, parameter, public :: illegal_reentrant_call = 52
+      !! a procedure of the user called a method of the solver that is calling it
+      !! (the value is that of the C API)
 
    ! Codes of the Fortran API
    integer, parameter, public :: DASKR_SUCCESS = 0
@@ -175,7 +182,10 @@ module daskr_status_codes
    integer, parameter, public :: DASKR_PSOLVE_FAILED = idid_psol_failed
       !! the iterative linear solver, or its preconditioner, returned `ierr < 0`
    integer, parameter, public :: DASKR_KRYLOV_FAILED = idid_krylov_failed
-      !! the Krylov iteration did not converge
+      !! the Krylov iteration did not converge, or `solve` of a user-written linear solver
+      !! returned `ierr > 0` repeatedly
+   integer, parameter, public :: DASKR_PRECONDITIONER_SPACE = idid_preconditioner_space
+      !! the ILU preconditioner needs more space: increase `lenpfac` or `lenplufac`
    integer, parameter, public :: DASKR_ILLEGAL_INPUT = idid_illegal_input
       !! illegal input; the reason is in `detail`
    integer, parameter, public :: DASKR_OUT_OF_MEMORY = -20
@@ -249,7 +259,9 @@ contains
       case (DASKR_PSOLVE_FAILED)
          text = 'the linear solver or the preconditioner returned ierr < 0'
       case (DASKR_KRYLOV_FAILED)
-         text = 'the Krylov iteration did not converge'
+         text = 'the linear solver did not converge, or returned ierr > 0'
+      case (DASKR_PRECONDITIONER_SPACE)
+         text = 'the ILU preconditioner needs more space: increase lenpfac or lenplufac'
       case (DASKR_ILLEGAL_INPUT)
          text = 'illegal input: '//trim(illegal_text(self%detail))
       case (DASKR_OUT_OF_MEMORY)
@@ -333,6 +345,10 @@ contains
          text = 'the initial conditions can only be corrected before the first step'
       case (illegal_linear_solver)
          text = 'the linear solver has an illegal option, or does not fit the problem'
+      case (illegal_after_failure)
+         text = 'the last call failed, and the integration cannot go on: call start'
+      case (illegal_reentrant_call)
+         text = 'a callback called a method of the solver that is calling it'
       case (illegal_preconditioner)
          text = 'the preconditioner has an illegal option, or does not fit the problem'
       case default

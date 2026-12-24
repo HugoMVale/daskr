@@ -58,6 +58,22 @@ change.
   zero multipliers again, which makes the dense solver much faster for matrices with many
   zeros. Step and evaluation counts do not change.
 
+### Fixed
+
+- `solve` after a failure of the integration could write outside of the arrays, if the first
+  matrix was not factorized. Now all the calls after a failure are refused until `start`
+  (reason 48), except after `DASKR_TOO_MANY_STEPS` and `DASKR_TOO_MUCH_ACCURACY`.
+- A method that a residual called on its own solver was not refused in Fortran, and spoiled the
+  integration. Now it returns illegal input, as in C. In C, the same holds for `initialize` and
+  `destroy` of a user-written solver.
+- A failure of a user-written linear solver in the calculation of the initial values was ignored,
+  or tried again although the solver asked to stop.
+- `roots` could be nonzero if no root was found.
+- ILU preconditioner: too little space has its own status, `DASKR_PRECONDITIONER_SPACE`;
+  half-bandwidths far above `neq` no longer overflow.
+- A first step that `tstop` shortens in a continuation was tried about 20 times.
+- The residuals in the calculation of the initial values are all counted.
+
 ## [0.2.0] - 2026-12-21
 
 First release of the modernized library. `daskr` is now a Fortran 2018 library with a Fortran

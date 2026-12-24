@@ -1,0 +1,410 @@
+/* What happens after failures: calls after a fatal status, calls of the API from the functions
+   of a linear solver, failures of a user-written solver in the calculation of the initial
+   values, wrong return values, and sizes at the limits. */
+
+#include "check.h"
+
+#include <limits.h>
+#include <stdlib.h>
+
+/* y1' = -y1 + y2 - 4, 0 = y2 - 4 - y1: consistent with y1 = 1: y2 = 5, y1' = 0 */
+typedef struct {
+    int ncalls, fail_at, code;
+} control;
+
+static int res(int neq, double t, const double *y, const double *ydot, double cj, double *delta,
+               void *data)
+{
+    control *c = data;
+    int i;
+
+    (void)t;
+    (void)cj;
+    if (c != NULL && ++c->ncalls == c->fail_at) return c->code;
+    if (neq == 1) {
+        delta[0] = ydot[0] + y[0];
+        return 0;
+    }
+    delta[0] = ydot[0] + y[0] - y[1] + 4.0;
+    delta[1] = y[1] - 4.0 - y[0];
+    for (i = 2; i < neq; i++)
+        delta[i] = ydot[i] + y[i] - 0.1 * y[i - 1] - (i > 3 ? 0.05 * y[i - 2] : 0.0);
+    return 0;
+}
+
+static void set_config(daskr_config *config)
+{
+    static const double tol = 1.0e-6;
+
+    daskr_config_defaults(config);
+    config->ntol = 1;
+    config->rtol = &tol;
+    config->atol = &tol;
+}
+
+/* A fatal status: the next calls are refused until daskr_start(). (They solved with a matrix
+   that was never factorized, and wrote outside of the arrays.) */
+static void test_after_failure(void)
+{
+    int kind, code;
+
+    for (kind = 0; kind < 4; kind++) {
+        control c = {0, 2, 0};
+        daskr_solver *s = daskr_create();
+        daskr_preconditioner *p = daskr_banded_preconditioner(1, 1);
+        daskr_linear_solver *ls = kind == 0   ? NULL
+                                  : kind == 1 ? daskr_banded_solver(1, 1, NULL)
+                                              : daskr_krylov_solver(kind == 2 ? NULL : p, NULL);
+        daskr_config config;
+        daskr_statistics st;
+        double y[2] = {1.0, 5.0}, ydot[2] = {0.0, 0.0}, t = -1.0;
+        int k;
+
+        c.code = -3;
+        set_config(&config);
+        CHECK(daskr_initialize(s, res, 2, &config, NULL, 0, ls, &c) == 0);
+        CHECK(daskr_start(s, 0.0, y, ydot) == 0);
+        code = daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL);
+        CHECK(code == DASKR_CALLBACK_STOP);
+        for (k = 0; k < 3; k++) {
+            t = -1.0;
+            code = k == 0   ? daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL)
+                   : k == 1 ? daskr_step(s, 1.0, NULL, &t, y, ydot, NULL)
+                            : daskr_set_max_step(s, 1.0);
+            CHECK(code == DASKR_ILLEGAL_INPUT && t == -1.0);
+            CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_AFTER_FAILURE);
+        }
+        CHECK(strstr(daskr_message(s), "call start") != NULL);
+        CHECK(daskr_get_statistics(s, &st) == 0 && st.nst < 2);
+        y[0] = 1.0;
+        y[1] = 5.0;
+        ydot[0] = ydot[1] = 0.0;
+        CHECK(daskr_start(s, 0.0, y, ydot) == 0);
+        CHECK(daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL) == DASKR_TOUT_REACHED);
+        CHECK(fabs(y[1] - 5.0) < 1.0e-5);
+        daskr_linear_solver_destroy(ls);
+        daskr_preconditioner_destroy(p);
+        daskr_destroy(s);
+    }
+}
+
+/* ---- A user-written solver -------------------------------------------------------------- */
+
+typedef struct {
+    daskr_solver *s; /* the handle for the reentrant calls, or NULL */
+    int ncalls, ninitialize, ndestroy;
+    int initialize_code, at; /* `at`: number of the call of `initialize` that returns it */
+    int solve_code, precondition_code;
+    double cj;
+} diagonal;
+
+/* Every function must be refused */
+static void call_everything(diagonal *d)
+{
+    double y[2] = {1.0, 5.0}, ydot[2] = {0.0, 0.0}, t;
+    daskr_config config;
+    daskr_statistics st;
+
+    if (d->s == NULL) return;
+    set_config(&config);
+    d->ncalls++;
+    CHECK(daskr_initialize(d->s, res, 2, &config, NULL, 0, NULL, NULL) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_status_detail(d->s) == DASKR_ILLEGAL_REENTRANT_CALL);
+    CHECK(daskr_start(d->s, 0.0, y, ydot) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_correct_initial(d->s, 1.0, NULL, y, ydot) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_solve(d->s, 1.0, NULL, &t, y, ydot, NULL) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_step(d->s, 1.0, NULL, &t, y, ydot, NULL) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_get_statistics(d->s, &st) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_status_detail(d->s) == DASKR_ILLEGAL_REENTRANT_CALL);
+    daskr_destroy(d->s); /* ignored */
+}
+
+static int diagonal_initialize(int neq, void *data, void **memory)
+{
+    diagonal *d = data;
+
+    (void)neq;
+    d->ninitialize++;
+    call_everything(d);
+    *memory = d;
+    return d->ninitialize == d->at ? d->initialize_code : 0;
+}
+
+static void diagonal_destroy(void *memory)
+{
+    diagonal *d = memory;
+
+    d->ndestroy++;
+    call_everything(d);
+}
+
+static int diagonal_setup(daskr_newton_system *system, void *memory)
+{
+    ((diagonal *)memory)->cj = system->cj;
+    return 0;
+}
+
+/* The matrix is (cj + 1, -1; -1, 1) */
+static int diagonal_solve(daskr_newton_system *system, double *b, void *memory)
+{
+    const diagonal *d = memory;
+    double r[8];
+
+    if (d->solve_code != 0) {
+        b[0] = b[1] = 0.0; /* must not be taken for a solution */
+        return d->solve_code;
+    }
+    CHECK(daskr_eval_residual(system, system->y, system->ydot, r) == 0);
+    b[0] = (b[0] + b[1]) / d->cj;
+    b[1] += b[0];
+    return 0;
+}
+
+static int diagonal_precondition(daskr_newton_system *system, double *b, void *memory)
+{
+    diagonal *d = memory;
+
+    if (d->precondition_code != 0) return d->precondition_code;
+    return diagonal_solve(system, b, memory);
+}
+
+static daskr_linear_solver *make(diagonal *d, int iterative)
+{
+    daskr_user_solver_functions f = {0};
+
+    f.iterative = iterative;
+    f.initialize = diagonal_initialize;
+    f.setup = diagonal_setup;
+    f.solve = diagonal_solve;
+    f.precondition = diagonal_precondition;
+    f.destroy = diagonal_destroy;
+    return daskr_user_solver(&f, d);
+}
+
+/* `initialize` and `destroy` run in daskr_initialize(), daskr_start() and daskr_destroy() */
+static void test_reentrant(void)
+{
+    diagonal d = {0};
+    daskr_linear_solver *ls = make(&d, 0);
+    daskr_solver *s = daskr_create();
+    daskr_config config;
+    double y[2] = {1.0, 5.0}, ydot[2] = {0.0, 0.0}, t;
+    int k;
+
+    d.s = s;
+    set_config(&config);
+    for (k = 0; k < 2; k++) {
+        CHECK(daskr_initialize(s, res, 2, &config, NULL, 0, ls, NULL) == 0);
+        CHECK(daskr_start(s, 0.0, y, ydot) == 0);
+        CHECK(daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL) == DASKR_TOUT_REACHED);
+    }
+    daskr_destroy(s);
+    daskr_linear_solver_destroy(ls);
+    CHECK(d.ninitialize == 4 && d.ndestroy == 4 && d.ncalls == 8);
+}
+
+/* Return values of `initialize` */
+static void test_initialize_codes(void)
+{
+    static const int codes[4] = {INT_MIN, -2, 1, INT_MAX};
+    int k, at;
+
+    for (k = 0; k < 4; k++) {
+        for (at = 1; at <= 2; at++) { /* in daskr_initialize(), in daskr_start() */
+            diagonal d = {0};
+            daskr_linear_solver *ls = make(&d, 0);
+            daskr_solver *s = daskr_create();
+            daskr_config config;
+            double y[2] = {1.0, 5.0}, ydot[2] = {0.0, 0.0};
+            int code;
+
+            d.initialize_code = codes[k];
+            d.at = at;
+            set_config(&config);
+            code = daskr_initialize(s, res, 2, &config, NULL, 0, ls, NULL);
+            if (at == 2) {
+                CHECK(code == 0);
+                code = daskr_start(s, 0.0, y, ydot);
+            }
+            if (codes[k] > 0) {
+                CHECK(code == DASKR_OUT_OF_MEMORY);
+            } else {
+                CHECK(code == DASKR_ILLEGAL_INPUT);
+                CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_LINEAR_SOLVER);
+            }
+            daskr_destroy(s);
+            daskr_linear_solver_destroy(ls);
+        }
+    }
+}
+
+/* Failures in the calculation of the initial values: never a success with wrong values */
+static void test_initial_values(void)
+{
+    static const int algebraic[2] = {0, 1};
+    int iterative, k;
+
+    for (iterative = 0; iterative < 2; iterative++) {
+        for (k = 0; k < 5; k++) {
+            diagonal d = {0};
+            control c = {0, 0, 0};
+            daskr_linear_solver *ls = make(&d, iterative);
+            daskr_solver *s = daskr_create();
+            daskr_config config;
+            daskr_statistics st;
+            double y[2] = {1.0, 0.0}, ydot[2] = {0.0, 0.0};
+            int code;
+
+            if (k == 1) d.solve_code = -1;
+            if (k == 2) d.solve_code = 1;
+            if (k == 3) d.precondition_code = -1;
+            if (k == 4) d.precondition_code = 1;
+            set_config(&config);
+            config.initial_conditions = DASKR_IC_ALGEBRAIC;
+            config.algebraic = algebraic;
+            CHECK(daskr_initialize(s, res, 2, &config, NULL, 0, ls, &c) == 0);
+            CHECK(daskr_start(s, 0.0, y, ydot) == 0);
+            code = daskr_correct_initial(s, 1.0, NULL, y, ydot);
+            if (k == 0) {
+                CHECK(code == DASKR_INITIAL_CONDITIONS);
+                CHECK(fabs(y[1] - 5.0) < 1.0e-4 && fabs(ydot[0]) < 1.0e-4);
+                /* Every residual is counted, also those of daskr_eval_residual() */
+                CHECK(daskr_get_statistics(s, &st) == 0);
+                CHECK(st.nre == c.ncalls);
+            } else {
+                CHECK(code == DASKR_INITIAL_CONDITIONS_FAILED);
+            }
+            daskr_destroy(s);
+            daskr_linear_solver_destroy(ls);
+        }
+    }
+}
+
+/* ---- Limits ----------------------------------------------------------------------------- */
+
+static int precond_initialize(int neq, void *data, void **memory)
+{
+    int *n = data;
+    (void)neq;
+    *memory = data;
+    return ++*n == 2 ? -1 : 0;
+}
+
+static int precond_solve(daskr_newton_system *system, double *b, void *memory)
+{
+    (void)system;
+    (void)b;
+    (void)memory;
+    return 0;
+}
+
+static void test_limits(void)
+{
+    daskr_solver *s = daskr_create();
+    daskr_config config;
+    daskr_ilu_options ilu;
+    daskr_preconditioner *p;
+    daskr_linear_solver *ls;
+    double y[4] = {1.0, 5.0, 0.0, 0.0}, ydot[4] = {0.0}, t;
+    int n = 0, k;
+    const int rowind[4] = {0, 1, 2, 3};
+    const int big[5] = {0, 1, 2, 3, 100000000}, falling[5] = {0, 3, 1, 3, 4};
+    const int large[5] = {INT_MAX, INT_MIN, 0, 0, 4};
+
+    set_config(&config);
+
+    /* The largest integer */
+    CHECK(daskr_initialize(s, res, INT_MAX, &config, NULL, 0, NULL, NULL) ==
+          DASKR_OUT_OF_MEMORY);
+
+    /* A preconditioner that fails in daskr_start(): the reason of the C interface */
+    {
+        daskr_user_preconditioner_functions f = {0};
+        f.initialize = precond_initialize;
+        f.solve = precond_solve;
+        p = daskr_user_preconditioner(&f, &n);
+        ls = daskr_krylov_solver(p, NULL);
+        CHECK(daskr_initialize(s, res, 2, &config, NULL, 0, ls, NULL) == 0);
+        CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_ILLEGAL_INPUT);
+        CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_PRECONDITIONER);
+        daskr_linear_solver_destroy(ls);
+        daskr_preconditioner_destroy(p);
+    }
+
+    /* ILU: large half-bandwidths mean the full width; too little space has its own status */
+    for (k = 0; k < 4; k++) {
+        const int width = k == 0 ? 4 : INT_MAX - (k - 1);
+        daskr_ilu_options_defaults(&ilu);
+        ilu.ml = width;
+        ilu.mu = k == 1 ? 1 : width;
+        ilu.lenpfac = 4;
+        ilu.lenplufac = 4;
+        ilu.lfil = 4;
+        p = daskr_ilu_preconditioner(&ilu);
+        ls = daskr_krylov_solver(p, NULL);
+        y[0] = 1.0;
+        y[1] = 5.0;
+        y[2] = y[3] = ydot[0] = ydot[1] = ydot[3] = 0.0;
+        ydot[2] = 0.5;
+        CHECK(daskr_initialize(s, res, 4, &config, NULL, 0, ls, NULL) == 0);
+        CHECK(daskr_start(s, 0.0, y, ydot) == 0);
+        CHECK(daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL) == DASKR_TOUT_REACHED);
+        daskr_linear_solver_destroy(ls);
+        daskr_preconditioner_destroy(p);
+    }
+    {
+        enum { N = 30 };
+        double u[N], udot[N];
+
+        daskr_ilu_options_defaults(&ilu);
+        ilu.ml = ilu.mu = 2;
+        ilu.lenpfac = 2; /* there are almost 3 elements in each row */
+        ilu.lenplufac = 2;
+        ilu.lfil = 5;
+        p = daskr_ilu_preconditioner(&ilu);
+        ls = daskr_krylov_solver(p, NULL);
+        for (k = 0; k < N; k++) {
+            u[k] = 1.0;
+            udot[k] = k > 3 ? -0.85 : -0.9;
+        }
+        u[1] = 5.0;
+        udot[0] = udot[1] = 0.0;
+        udot[2] = -0.5;
+        CHECK(daskr_initialize(s, res, N, &config, NULL, 0, ls, NULL) == 0);
+        CHECK(daskr_start(s, 0.0, u, udot) == 0);
+        k = daskr_solve(s, 1.0, NULL, &t, u, udot, NULL);
+        CHECK(k == DASKR_PRECONDITIONER_SPACE);
+        CHECK(strstr(daskr_message(s), "lenpfac") != NULL);
+        CHECK(strcmp(daskr_status_string(DASKR_PRECONDITIONER_SPACE),
+                     "DASKR_PRECONDITIONER_SPACE") == 0);
+        daskr_linear_solver_destroy(ls);
+        daskr_preconditioner_destroy(p);
+    }
+
+    /* Column pointers that would read outside of `rowind` */
+    for (k = 0; k < 3; k++) {
+        daskr_sparse_solver_functions f = {0};
+        f.factorize = (int (*)(const daskr_sparse_matrix *, void *))NULL;
+        ls = daskr_sparse_solver(4, k == 0 ? big : k == 1 ? falling : large, rowind, NULL, &f,
+                                 NULL);
+        CHECK(ls != NULL);
+        daskr_linear_solver_destroy(ls);
+    }
+    daskr_destroy(s);
+}
+
+int main(void)
+{
+    test_after_failure();
+    test_reentrant();
+    test_initialize_codes();
+    test_initial_values();
+    test_limits();
+
+    if (nfail != 0) {
+        printf("test_failures: %d FAILED\n", nfail);
+        return 1;
+    }
+    printf("test_failures: all passed\n");
+    return 0;
+}

@@ -22,7 +22,10 @@ module daskr_api
       illegal_id, illegal_linear_solver, illegal_maxord, illegal_neq, &
       illegal_not_initialized, illegal_not_started, illegal_nrt, illegal_option, &
       illegal_rtol, illegal_size, illegal_tol_zero, illegal_tout_equal_t, &
-      illegal_y_constraints
+      illegal_y_constraints, illegal_after_failure, illegal_reentrant_call, illegal_ml, &
+      illegal_mu, illegal_maxl, illegal_kmp, illegal_nrmax, illegal_epli, &
+      illegal_preconditioner, DASKR_ROOT_FOUND, DASKR_TOO_MANY_STEPS, &
+      DASKR_TOO_MUCH_ACCURACY
    use daskr_krylov, only: release_linear_solver
    use daskr_linear_solver, only: linear_solver_holder => linear_solver
    use daskr_solver_types, only: base_linear_solver, dense_solver
@@ -110,6 +113,10 @@ module daskr_api
       private
       logical :: initialized = .false.
       logical :: started = .false.
+      logical :: failed = .false.
+         !! The last call failed, and the integration cannot go on.
+      logical :: busy = .false.
+         !! A procedure of the user can be running: its calls of the methods are refused.
       logical :: first_call = .true.
          !! The next call of the solver is a first call (not a continuation).
       logical :: ic_done = .false.
@@ -204,13 +211,22 @@ contains
 
       integer :: ierr, nrt
 
+      if (self%busy) then
+         status = illegal(illegal_reentrant_call)
+         return
+      end if
       self%initialized = .false.
       self%started = .false.
+      self%failed = .false.
       nrt = 0
       if (present(nroots)) nrt = nroots
 
       if (neq <= 0) then
          status = illegal(illegal_neq)
+         return
+      end if
+      if (neq == huge(0)) then ! `neq + 1` elements are needed
+         status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
          return
       end if
       if (nrt < 0) then
@@ -240,6 +256,8 @@ contains
       if (present(roots)) self%problem%root_functions => roots
       self%problem%data = c_null_ptr
       if (present(data)) self%problem%data = data
+      ! (Procedures of the linear solver run from here on)
+      self%busy = .true.
       call release_linear_solver(self%linear_solver)
       if (present(linear_solver)) then
          allocate (self%linear_solver, source=linear_solver, stat=ierr)
@@ -257,12 +275,14 @@ contains
       if (ierr == 0) call build_state(self, ierr)
       if (ierr /= 0) then
          call release_solver(self)
+         self%busy = .false.
          status = solver_failure(ierr)
          return
       end if
       self%t = zero
       self%first_call = .true.
       self%initialized = .true.
+      self%busy = .false.
       status = daskr_status()
    end function daskr_solver_initialize
 
@@ -275,11 +295,15 @@ contains
 
       if (ierr > 0) then
          status = daskr_status(DASKR_OUT_OF_MEMORY, 0)
-      else if (ierr == -1) then
-         status = illegal(illegal_linear_solver)
-      else
-         status = illegal(-ierr)
+         return
       end if
+      select case (ierr)
+      case (-illegal_ml, -illegal_mu, -illegal_maxl, -illegal_kmp, -illegal_nrmax, &
+            -illegal_epli, -illegal_preconditioner)
+         status = illegal(-ierr)
+      case default
+         status = illegal(illegal_linear_solver)
+      end select
    end function solver_failure
 
    impure subroutine set_vectors(self, config, ierr)
@@ -541,6 +565,10 @@ contains
 
       integer :: ierr
 
+      if (self%busy) then
+         status = illegal(illegal_reentrant_call)
+         return
+      end if
       if (.not. self%initialized) then
          status = illegal(illegal_not_initialized)
          return
@@ -550,7 +578,10 @@ contains
          return
       end if
       self%started = .false.
+      self%failed = .false.
+      self%busy = .true.
       call self%current%init(self%neq, self%linear_solver, ierr)
+      self%busy = .false.
       if (ierr == 0) call build_state(self, ierr)
       if (ierr /= 0) then
          status = solver_failure(ierr)
@@ -617,6 +648,10 @@ contains
    !! Integrates towards `tout`, and returns at `tout`, at `tstop`, or when a root is
    !! found (see the code of the status). On `DASKR_ILLEGAL_INPUT`, `t` is `0`, and `y`,
    !! `ydot` and `roots` are unchanged.
+   !!
+   !! To go on, call it again; after `DASKR_TOO_MANY_STEPS` and `DASKR_TOO_MUCH_ACCURACY`
+   !! too. After any other failure, the integration has ended, and the next call returns
+   !! illegal input until `start` is called.
       class(daskr_solver), intent(inout) :: self
       real(dp), intent(in) :: tout
          !! Point where the solution is wanted.
@@ -629,7 +664,9 @@ contains
       real(dp), intent(in), optional :: tstop
          !! The integration must not pass this point.
       integer, intent(inout), optional :: roots(:)
-         !! The roots found (`jroot`), `nroots` elements.
+         !! The roots found, `nroots` elements: `1` if the function increases in the
+         !! direction of integration, `-1` if it decreases, `0` if it has no root here. All
+         !! `0` if the code is not `DASKR_ROOT_FOUND`.
       type(daskr_status) :: status
 
       status = run_call(self, .false., tout, t, y, ydot, tstop, roots)
@@ -650,22 +687,29 @@ contains
       real(dp), intent(in), optional :: tstop
          !! The integration must not pass this point.
       integer, intent(inout), optional :: roots(:)
-         !! The roots found (`jroot`), `nroots` elements.
+         !! The roots found, `nroots` elements: `1` if the function increases in the
+         !! direction of integration, `-1` if it decreases, `0` if it has no root here. All
+         !! `0` if the code is not `DASKR_ROOT_FOUND`.
       type(daskr_status) :: status
 
       status = run_call(self, .true., tout, t, y, ydot, tstop, roots)
    end function daskr_solver_step
 
    pure function check_ready(self) result(status)
-   !! Illegal input if the solver is not initialized or not started; else `code = 0`.
+   !! Illegal input if the solver is running, not initialized or not started, or if the
+   !! last call failed; else `code = 0`.
       type(daskr_solver), intent(in) :: self
       type(daskr_status) :: status
 
       status = daskr_status()
-      if (.not. self%initialized) then
+      if (self%busy) then
+         status = illegal(illegal_reentrant_call)
+      else if (.not. self%initialized) then
          status = illegal(illegal_not_initialized)
       else if (.not. self%started) then
          status = illegal(illegal_not_started)
+      else if (self%failed) then
+         status = illegal(illegal_after_failure)
       end if
    end function check_ready
 
@@ -700,7 +744,10 @@ contains
       t = self%t
       y = self%y
       ydot = self%ydot
-      if (present(roots)) roots = self%jroot
+      if (present(roots)) then
+         roots = 0
+         if (status%code == DASKR_ROOT_FOUND) roots = self%jroot
+      end if
    end function run_call
 
    impure function advance(self, tout, use_tstop, tstop, intermediate, ic_only) &
@@ -753,8 +800,10 @@ contains
          s%nstl = s%stats%nst
 
          idid = 1
+         self%busy = .true.
          call s%run(self%problem, self%t, tout, self%y, self%ydot, self%rtol, &
                     self%atol, self%jroot, idid, ierr, self%current)
+         self%busy = .false.
       end associate
 
       if (ierr /= 0) then
@@ -762,16 +811,14 @@ contains
          return
       end if
       status = daskr_status(idid, 0)
-      ! After the initial conditions, the next call is a first call; else a continuation,
-      ! also after a failure, except a failure of the initial condition calculation of a
-      ! first call: the steps were never set up (`h = 0`), so the next call starts again
-      ! (as DASKR called again with `info(1) = 0`).
-      if (self%first_call .and. idid < 0 .and. self%state%h == zero) then
-         self%ic_done = .false.
-      else
-         self%first_call = idid == DASKR_INITIAL_CONDITIONS
-         self%ic_done = self%first_call
-      end if
+      ! After the initial conditions, the next call is a first call; else a continuation.
+      ! After a failure, only `start` can follow: the state is not one from which the
+      ! method can go on. (DASKR leaves this to the caller.) The exceptions are the two
+      ! codes that mean "call again".
+      self%failed = idid < 0 .and. idid /= DASKR_TOO_MANY_STEPS &
+                    .and. idid /= DASKR_TOO_MUCH_ACCURACY
+      self%first_call = idid == DASKR_INITIAL_CONDITIONS
+      self%ic_done = self%first_call
    end function advance
 
    impure function daskr_solver_set_max_step(self, hmax) result(status)

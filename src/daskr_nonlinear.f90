@@ -7,6 +7,7 @@ module daskr_nonlinear
    use daskr_stats, only: daskr_statistics
    use daskr_norms, only: weighted_rms_norm
    use daskr_linear_solver, only: linear_solver
+   use daskr_status_codes, only: idid_preconditioner_space
    implicit none
    private
 
@@ -275,6 +276,7 @@ contains
       if ((ires <= -2) .or. (iersl < 0)) then
          iernls = -1
          if (ires <= -2) idid = -11
+         if (ires == -3) idid = idid_preconditioner_space
          if (iersl < 0) idid = -13
       else
          iernls = 1

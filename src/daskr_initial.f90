@@ -503,16 +503,23 @@ contains
          ! Save residual in SAVR. Compute norm of (P-inverse)*(residual).
          savr = delta
          call ic_residual_norm(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, &
-                               problem, ires, 1, ierr, fnorm, epslin)
+                               problem, stats, ires, 1, ierr, fnorm, epslin)
          stats%nps = stats%nps + 1
-         if (ierr /= 0) then
+         if (ires /= 0 .or. ierr /= 0) then
             iernew = 3
+            if (ires <= -2 .or. ierr < 0) iernew = -1
             return
          end if
       else
          ! Compute a new step vector DELTA by back-substitution. Get norm of DELTA.
          call solver%solve(problem, stats, t, y, ydot, savr, delta, wt, cj, epslin, &
                            ires, iersl)
+         if (ires /= 0 .or. iersl /= 0) then
+            ! (LINPACK does not fail here; a solver of the user can.)
+            iernew = 3
+            if (ires <= -2 .or. iersl < 0) iernew = -1
+            return
+         end if
          deltanorm = weighted_rms_norm(neq, delta, wt)
          fnorm = deltanorm
          if (tscale > zero) fnorm = fnorm*tscale*abs(cj)
@@ -728,12 +735,13 @@ contains
       do
          call ic_update(neq, y, ydot, cj, rl, p, icopt, idy, ynew, ydotnew)
          call ic_residual_norm(neq, ynew, t, ydotnew, savr, r, cj, tscale, wt, solver, &
-                               problem, ires, 0, ierr, fnormp, epslin)
+                               problem, stats, ires, 0, ierr, fnormp, epslin)
          stats%nre = stats%nre + 1
          ! Krylov: the preconditioner solve was done if the residual succeeded.
          if (solver%iterative .and. ires >= 0) stats%nps = stats%nps + 1
          if (ires /= 0 .or. ierr /= 0) then
             iret = 2
+            if (ierr < 0) ires = -2
             return
          end if
 
@@ -764,7 +772,7 @@ contains
    end subroutine ic_line_search
 
    impure subroutine ic_residual_norm(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, &
-                                      problem, ires, irin, ierr, rnorm, epslin)
+                                      problem, stats, ires, irin, ierr, rnorm, epslin)
    !! This routine calculates the scaled preconditioned norm of the residual
    !! \(G(t,y,\dot{y})\), for the line search of the initial condition calculation. It is
    !! the one routine for the direct and the Krylov linear solvers (formerly `dfnrmd` and
@@ -799,13 +807,15 @@ contains
          !! Linear solver of the Newton iterations.
       class(dae_problem), intent(inout) :: problem
          !! The problem: residual and preconditioner routines.
+      type(daskr_statistics), intent(inout) :: stats
+         !! Counters.
       integer, intent(inout) :: ires
-         !! Error flag of the residual: negative if it failed.
+         !! Error flag of the procedures of the user: negative if one failed.
       integer, intent(in) :: irin
          !! Krylov method: `1` if `savr` holds the residual on entry, `0` to evaluate it.
          !! A direct method always evaluates it.
       integer, intent(out) :: ierr
-         !! Error flag of the preconditioner (`0` for a direct method).
+         !! Error flag of the linear solver or preconditioner: `1` recoverable, `-1` not.
       real(dp), intent(out) :: rnorm
          !! Weighted root mean square norm of the preconditioned residual.
       real(dp), intent(in) :: epslin
@@ -831,8 +841,9 @@ contains
 
       ! Apply inverse of the Jacobian (direct) or of the left preconditioner (Krylov) to
       ! vector R. The calls of the preconditioner are counted by the callers.
-      call solver%precondition(problem, t, y, ydot, savr, cj, wt, r, epslin, ierr)
-      if (ierr /= 0) return
+      call solver%precondition(problem, stats, t, y, ydot, savr, cj, wt, r, epslin, ires, &
+                               ierr)
+      if (ires /= 0 .or. ierr /= 0) return
 
       ! Calculate norm of R.
       rnorm = weighted_rms_norm(neq, r, wt)

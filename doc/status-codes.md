@@ -24,12 +24,20 @@ The Fortran methods return a `daskr_status` (`status%code`, `status%detail`,
 | `DASKR_SINGULAR_MATRIX`              |  -8   | the iteration matrix is singular |
 | `DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED` | -9 | Newton failures after error test failures |
 | `DASKR_CALLBACK_RECOVERABLE`         |  -10  | a callback returned a positive error flag repeatedly |
-| `DASKR_CALLBACK_STOP`                |  -11  | a callback returned a negative error flag |
+| `DASKR_CALLBACK_STOP`                |  -11  | a callback, or `setup` of a linear solver or preconditioner, returned a negative error flag |
 | `DASKR_INITIAL_CONDITIONS_FAILED`    |  -12  | the calculation of the initial values failed |
 | `DASKR_PSOLVE_FAILED`                |  -13  | the iterative linear solver, or its preconditioner (`solve`), returned a negative error flag |
-| `DASKR_KRYLOV_FAILED`                |  -14  | the Krylov iteration did not converge |
+| `DASKR_KRYLOV_FAILED`                |  -14  | the Krylov iteration did not converge, or `solve` of a user-written linear solver returned a positive error flag repeatedly |
+| `DASKR_PRECONDITIONER_SPACE`         |  -16  | the ILU preconditioner needs more space: increase `lenpfac` or `lenplufac` (not a value of DASKR) |
 | `DASKR_OUT_OF_MEMORY`                |  -20  | an allocation failed (see below) |
 | `DASKR_ILLEGAL_INPUT`                |  -33  | an argument or option is wrong; `detail` says which |
+
+**After a failure.** After `DASKR_TOO_MANY_STEPS` and `DASKR_TOO_MUCH_ACCURACY`, call `solve` or
+`step` again to go on. After any other failure of the integration, the solver refuses the next
+calls (`DASKR_ILLEGAL_INPUT`, reason 48) until `start`, with the values from which the
+integration should begin again. `statistics` still works. Illegal input changes nothing: correct
+the argument and call again. In the calculation of the initial values, every failure gives
+`DASKR_INITIAL_CONDITIONS_FAILED`, also one of a callback.
 
 Running out of memory is a status, not a stop: `initialize` and `start` return
 `DASKR_OUT_OF_MEMORY`, and then the solver is not initialized, or not started, but it stays

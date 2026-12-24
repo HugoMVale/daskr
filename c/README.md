@@ -142,9 +142,10 @@ if (code < 0) {
 
 After `DASKR_TOO_MANY_STEPS` (`config.max_steps`, default 500, steps were taken in the call) and
 `DASKR_TOO_MUCH_ACCURACY` (the solver increased the tolerances; see `daskr_get_tolerances`),
-the integration can be continued by calling `daskr_solve` again. After the other negative
-codes the integration has failed: do not continue it, but fix the cause and call
-`daskr_start` again.
+the integration can be continued by calling `daskr_solve` again. After
+`DASKR_ILLEGAL_INPUT` nothing has changed: correct the argument and call again. After the other
+negative codes the integration has failed: fix the cause and call `daskr_start`. Until then,
+the calls are refused with the reason `DASKR_ILLEGAL_AFTER_FAILURE`.
 
 ## Conventions
 
