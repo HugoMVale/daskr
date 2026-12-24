@@ -5,6 +5,7 @@ tests = [
   'interleaved',
   'continue_before_step',
   'failures',
+  'nan_and_roots',
   'direct_solver',
   'krylov_solver',
   'preconditioners',

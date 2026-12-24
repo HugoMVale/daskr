@@ -1582,7 +1582,7 @@ contains
       call try_cfg(3, c, cb, 0, 'cfg: constraints -2, 2')
       c = g
       c%hmax = -1.0e-300_dp
-      call try_cfg(3, c, cb, illegal_hmax, 'cfg: hmax < 0')
+      call try_cfg(3, c, cb, illegal_hmax, 'cfg: hmax is negative or a NaN')
       c%hmax = 0
       call try_cfg(3, c, cb, 0, 'cfg: hmax 0')
       c%hmax = 1.0e-300_dp
@@ -1841,7 +1841,7 @@ contains
       call text_is(daskr_status(DASKR_PSOLVE_FAILED, 0), 'the linear solver or the preconditioner returned ierr < 0', &
                    'message: psolve')
       call text_is(daskr_status(DASKR_ILLEGAL_INPUT, illegal_hmax), &
-                   'illegal input: hmax < 0', 'message: hmax')
+                   'illegal input: hmax is negative or a NaN', 'message: hmax')
       call text_is(daskr_status(DASKR_ILLEGAL_INPUT, illegal_neq), &
                    'illegal input: neq <= 0', 'message: neq')
       call text_is(daskr_status(DASKR_ILLEGAL_INPUT, illegal_ic_after_step), &

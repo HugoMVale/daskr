@@ -73,6 +73,28 @@ change.
   half-bandwidths far above `neq` no longer overflow.
 - A first step that `tstop` shortens in a continuation was tried about 20 times.
 - The residuals in the calculation of the initial values are all counted.
+- Root search: if a root function is zero at the start, and the first step is much smaller than
+  planned, `solve` could return a root that does not exist, far after the point reached, or
+  never return.
+- NaN: `solve` could return success with a solution of NaN. Now a NaN or an overflow in a step
+  is a recoverable failure, like one of `res`: the solver tries a smaller step.
+- A NaN or an infinite number in the configuration, the initial values or `tout` is illegal
+  input (reason 49 for the arguments of `start`, `solve` and `step`). `tstop` and `hmax` can
+  be infinite (no limit).
+- A root function that returns a NaN ends the integration with `DASKR_ROOTS_FAILED` (-17). It
+  was taken for a root. Infinite values are allowed.
+
+### Differences from DASKR
+
+- The norm of a vector of NaN is NaN, not zero. DASKR accepts a step whose correction is NaN in
+  all the components.
+- If a root function is zero at the start, the search of the roots begins a tenth of the first
+  step later. DASKR chooses this point with the size of the first attempt, and searches
+  backwards if the step taken ends before it. The library chooses it again. Some roots near the
+  start, which DASKR does not see, are found; the counter `nrte` is larger by 1.
+- An error weight that is subnormal, infinite or NaN is refused like a weight of zero.
+- After a failure of the integration, a new call needs `start`; DASKR leaves this to the caller.
+- The status codes -16 and -17 are new.
 
 ## [0.2.0] - 2026-12-21
 

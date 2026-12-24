@@ -54,6 +54,8 @@ module daskr_status_codes
       !! the Krylov solver could not converge
    integer, parameter, public :: idid_preconditioner_space = -16
       !! the arrays of a preconditioner of the library are too small (not in DASKR)
+   integer, parameter, public :: idid_roots_failed = -17
+      !! a root function is a NaN (not in DASKR)
    integer, parameter, public :: idid_illegal_input = -33
       !! illegal input; the reason is one of the codes `illegal_*`
 
@@ -69,20 +71,20 @@ module daskr_status_codes
    integer, parameter, public :: illegal_liw = 5
       !! not used: the integer work array of DASKR is too short
    integer, parameter, public :: illegal_rtol = 6
-      !! some element of `rtol` is negative
+      !! some element of `rtol` is negative, infinite or a NaN
    integer, parameter, public :: illegal_atol = 7
-      !! some element of `atol` is negative
+      !! some element of `atol` is negative, infinite or a NaN
    integer, parameter, public :: illegal_tol_zero = 8
       !! all elements of `rtol` and `atol` are zero
    integer, parameter, public :: illegal_tstop_behind_tout = 9
       !! `tstop` is behind `tout`
    integer, parameter, public :: illegal_hmax = 10
-      !! `hmax < 0`
+      !! `hmax` is negative or a NaN
    integer, parameter, public :: illegal_tout_behind_t = 11
       !! `tout` is behind `t` (in the direction of integration), or `h0` has the wrong
       !! sign
    integer, parameter, public :: illegal_h0 = 12
-      !! not used: an initial step size of 0 in DASKR (here, `h0 = 0` means automatic)
+      !! `h0` is infinite or a NaN (in DASKR: zero; here, `h0 = 0` means automatic)
    integer, parameter, public :: illegal_weight = 13
       !! some error weight is not positive at the start of the problem
    integer, parameter, public :: illegal_tout_too_close = 14
@@ -136,6 +138,8 @@ module daskr_status_codes
       !! the preconditioner has an illegal option, or does not fit the problem
    integer, parameter, public :: illegal_after_failure = 48
       !! the last call failed, and the integration cannot go on: call `start`
+   integer, parameter, public :: illegal_not_finite = 49
+      !! `t0`, `y0`, `ydot0`, `tout` or `tstop` is a NaN (or infinite, except `tstop`)
    integer, parameter, public :: illegal_reentrant_call = 52
       !! a procedure of the user called a method of the solver that is calling it
       !! (the value is that of the C API)
@@ -186,6 +190,8 @@ module daskr_status_codes
       !! returned `ierr > 0` repeatedly
    integer, parameter, public :: DASKR_PRECONDITIONER_SPACE = idid_preconditioner_space
       !! the ILU preconditioner needs more space: increase `lenpfac` or `lenplufac`
+   integer, parameter, public :: DASKR_ROOTS_FAILED = idid_roots_failed
+      !! a root function is a NaN
    integer, parameter, public :: DASKR_ILLEGAL_INPUT = idid_illegal_input
       !! illegal input; the reason is in `detail`
    integer, parameter, public :: DASKR_OUT_OF_MEMORY = -20
@@ -262,6 +268,8 @@ contains
          text = 'the linear solver did not converge, or returned ierr > 0'
       case (DASKR_PRECONDITIONER_SPACE)
          text = 'the ILU preconditioner needs more space: increase lenpfac or lenplufac'
+      case (DASKR_ROOTS_FAILED)
+         text = 'a root function is not a number (NaN)'
       case (DASKR_ILLEGAL_INPUT)
          text = 'illegal input: '//trim(illegal_text(self%detail))
       case (DASKR_OUT_OF_MEMORY)
@@ -286,19 +294,19 @@ contains
       case (illegal_lrw, illegal_liw)
          text = 'a work array is too short'
       case (illegal_rtol)
-         text = 'an element of rtol is negative'
+         text = 'an element of rtol is negative or not finite'
       case (illegal_atol)
-         text = 'an element of atol is negative'
+         text = 'an element of atol is negative or not finite'
       case (illegal_tol_zero)
          text = 'all elements of rtol and atol are zero'
       case (illegal_tstop_behind_tout)
          text = 'tstop is behind tout'
       case (illegal_hmax)
-         text = 'hmax < 0'
+         text = 'hmax is negative or a NaN'
       case (illegal_tout_behind_t)
          text = 'tout is behind t, or h0 has the wrong sign'
       case (illegal_h0)
-         text = 'h0 = 0'
+         text = 'h0 is not a finite number'
       case (illegal_weight)
          text = 'an error weight is not positive at the start'
       case (illegal_tout_too_close)
@@ -347,6 +355,8 @@ contains
          text = 'the linear solver has an illegal option, or does not fit the problem'
       case (illegal_after_failure)
          text = 'the last call failed, and the integration cannot go on: call start'
+      case (illegal_not_finite)
+         text = 'an initial value, tout or tstop is not a finite number'
       case (illegal_reentrant_call)
          text = 'a callback called a method of the solver that is calling it'
       case (illegal_preconditioner)

@@ -26,7 +26,8 @@ module daskr_capi
       DASKR_ERROR_TEST_FAILED, DASKR_CONVERGENCE_FAILED, DASKR_SINGULAR_MATRIX, &
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
       DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
-      DASKR_KRYLOV_FAILED, DASKR_PRECONDITIONER_SPACE, DASKR_ILLEGAL_INPUT, &
+      DASKR_KRYLOV_FAILED, DASKR_PRECONDITIONER_SPACE, DASKR_ROOTS_FAILED, &
+      DASKR_ILLEGAL_INPUT, &
       DASKR_OUT_OF_MEMORY, illegal_callback, illegal_reentrant_call, &
       illegal_neq, illegal_not_initialized, illegal_nrt, illegal_size, &
       illegal_fortran_preconditioner => illegal_preconditioner
@@ -477,7 +478,7 @@ module daskr_capi
    ! never written, so that all threads can read them without a race (a function that
    ! builds a text at each call would need a buffer, and `write` is forbidden in `src/`).
    integer, parameter :: NAME_LEN = 48
-   integer, parameter :: NCODES = 22
+   integer, parameter :: NCODES = 23
    integer, parameter :: CODES(NCODES) = [DASKR_SUCCESS, DASKR_STEP_TAKEN, &
       DASKR_TSTOP_REACHED, DASKR_TOUT_REACHED, DASKR_INITIAL_CONDITIONS, &
       DASKR_ROOT_FOUND, DASKR_TOO_MANY_STEPS, DASKR_TOO_MUCH_ACCURACY, &
@@ -485,7 +486,8 @@ module daskr_capi
       DASKR_CONVERGENCE_FAILED, DASKR_SINGULAR_MATRIX, &
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
       DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
-      DASKR_KRYLOV_FAILED, DASKR_PRECONDITIONER_SPACE, DASKR_ILLEGAL_INPUT, &
+      DASKR_KRYLOV_FAILED, DASKR_PRECONDITIONER_SPACE, DASKR_ROOTS_FAILED, &
+      DASKR_ILLEGAL_INPUT, &
       DASKR_OUT_OF_MEMORY]
    character(kind=c_char, len=NAME_LEN), target :: status_names(NCODES) = &
       [character(kind=c_char, len=NAME_LEN) :: &
@@ -501,6 +503,7 @@ module daskr_capi
        'DASKR_INITIAL_CONDITIONS_FAILED'//c_null_char, &
        'DASKR_PSOLVE_FAILED'//c_null_char, 'DASKR_KRYLOV_FAILED'//c_null_char, &
        'DASKR_PRECONDITIONER_SPACE'//c_null_char, &
+       'DASKR_ROOTS_FAILED'//c_null_char, &
        'DASKR_ILLEGAL_INPUT'//c_null_char, 'DASKR_OUT_OF_MEMORY'//c_null_char]
    character(kind=c_char, len=8), target :: unknown_name = 'unknown'//c_null_char
       !! Result of `daskr_status_string` for a value that is not a code. Read-only.
@@ -674,7 +677,10 @@ contains
 
       self%iterative = self%functions%iterative /= 0
       self%has_setup = c_associated(self%functions%setup)
-      if (abs(self%functions%tolerance) > 0) self%tolerance = self%functions%tolerance
+      ! (A NaN is copied, too: it is illegal)
+      if (.not. abs(self%functions%tolerance) <= 0) then
+         self%tolerance = self%functions%tolerance
+      end if
       call self%memory%create(self%functions%initialize, self%functions%destroy, neq, ierr)
    end subroutine c_linear_solver_initialize
 

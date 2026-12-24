@@ -381,6 +381,7 @@ contains
 
          ! Test for convergence of the iteration.
          deltanorm = weighted_rms_norm(neq, newton%delta, wt)
+         if (.not. (deltanorm <= huge(one))) exit ! NaN: a recoverable failure
          if (m == 0) then
             oldnorm = deltanorm
             if (deltanorm <= tolnew) then

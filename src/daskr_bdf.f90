@@ -280,7 +280,7 @@ contains
 
             ! Error test with the local error of this step
             err = ck*enorm
-            if (.not. (err > one)) exit
+            if (err <= one) exit ! (not if it is a NaN)
 
          end if
 
@@ -327,6 +327,7 @@ contains
                temp2 = real(bdf%k + 1, dp)
                r = 0.9_dp*(2*est + 1e-4_dp)**(-1/temp2)
                r = max(0.25_dp, min(0.9_dp, r))
+               if (.not. (est <= huge(one))) r = 0.25_dp
             else if (nef == 2) then
                bdf%k = knew
                r = 0.25_dp

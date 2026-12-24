@@ -29,6 +29,7 @@ The Fortran methods return a `daskr_status` (`status%code`, `status%detail`,
 | `DASKR_PSOLVE_FAILED`                |  -13  | the iterative linear solver, or its preconditioner (`solve`), returned a negative error flag |
 | `DASKR_KRYLOV_FAILED`                |  -14  | the Krylov iteration did not converge, or `solve` of a user-written linear solver returned a positive error flag repeatedly |
 | `DASKR_PRECONDITIONER_SPACE`         |  -16  | the ILU preconditioner needs more space: increase `lenpfac` or `lenplufac` (not a value of DASKR) |
+| `DASKR_ROOTS_FAILED`                 |  -17  | a root function is a NaN (not a value of DASKR) |
 | `DASKR_OUT_OF_MEMORY`                |  -20  | an allocation failed (see below) |
 | `DASKR_ILLEGAL_INPUT`                |  -33  | an argument or option is wrong; `detail` says which |
 

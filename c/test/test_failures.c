@@ -95,7 +95,7 @@ typedef struct {
     int ncalls, ninitialize, ndestroy;
     int initialize_code, at; /* `at`: number of the call of `initialize` that returns it */
     int solve_code, precondition_code;
-    double cj;
+    double cj, tolerance;
 } diagonal;
 
 /* Every function must be refused */
@@ -173,6 +173,7 @@ static daskr_linear_solver *make(diagonal *d, int iterative)
     daskr_user_solver_functions f = {0};
 
     f.iterative = iterative;
+    f.tolerance = d->tolerance;
     f.initialize = diagonal_initialize;
     f.setup = diagonal_setup;
     f.solve = diagonal_solve;
@@ -393,6 +394,48 @@ static void test_limits(void)
     daskr_destroy(s);
 }
 
+static void nan_root(int neq, double t, const double *y, const double *ydot, int nroots,
+                     double *rval, void *data)
+{
+    (void)neq;
+    (void)t;
+    (void)ydot;
+    (void)nroots;
+    (void)data;
+    rval[0] = y[0] > 0.9 ? 1.0 : (double)NAN;
+}
+
+/* NaN: never a success (see also test/test_nan_and_roots.f90). */
+static void test_nan(void)
+{
+    diagonal d = {0};
+    daskr_solver *s = daskr_create();
+    daskr_linear_solver *ls;
+    daskr_config config;
+    double y = 1.0, ydot = -1.0, t, bad = (double)NAN;
+
+    set_config(&config);
+    config.rtol = &bad;
+    CHECK(daskr_initialize(s, res, 1, &config, NULL, 0, NULL, NULL) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_RTOL);
+
+    set_config(&config);
+    CHECK(daskr_initialize(s, res, 1, &config, nan_root, 1, NULL, NULL) == 0);
+    CHECK(daskr_start(s, 0.0, &bad, &ydot) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_NOT_FINITE);
+    CHECK(daskr_start(s, 0.0, &y, &ydot) == 0);
+    CHECK(daskr_solve(s, 1.0, NULL, &t, &y, &ydot, NULL) == DASKR_ROOTS_FAILED);
+    CHECK(strcmp(daskr_status_string(DASKR_ROOTS_FAILED), "DASKR_ROOTS_FAILED") == 0);
+    CHECK(fabs(y - exp(-t)) < 1.0e-4);
+
+    d.tolerance = bad;
+    ls = make(&d, 1);
+    CHECK(daskr_initialize(s, res, 1, &config, NULL, 0, ls, NULL) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_KRYLOV_TOLERANCE);
+    daskr_linear_solver_destroy(ls);
+    daskr_destroy(s);
+}
+
 int main(void)
 {
     test_after_failure();
@@ -400,6 +443,7 @@ int main(void)
     test_initialize_codes();
     test_initial_values();
     test_limits();
+    test_nan();
 
     if (nfail != 0) {
         printf("test_failures: %d FAILED\n", nfail);

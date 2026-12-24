@@ -1,0 +1,343 @@
+module nan_and_roots_m
+!! Problems for [[test_nan_and_roots]].
+
+   use iso_c_binding, only: c_ptr
+   use iso_fortran_env, only: real64
+   implicit none
+   integer, parameter :: dp = real64
+   private
+
+   public :: decay, square_root, sine, roots_sine, roots_level, roots_bad, roots_log, &
+      level, nroot_calls
+
+   real(dp) :: level = 0
+   integer :: nroot_calls = 0
+
+contains
+
+   pure subroutine decay(neq, t, y, ydot, cj, delta, ierr, data)
+   !! `y' = -y`
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+
+      delta = ydot + y
+   end subroutine decay
+
+   pure subroutine square_root(neq, t, y, ydot, cj, delta, ierr, data)
+   !! `y' = -sqrt(y)`, `y = (1 - t/2)**2`: not a number if `y < 0`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+
+      delta = ydot + sqrt(y)
+   end subroutine square_root
+
+   pure subroutine sine(neq, t, y, ydot, cj, delta, ierr, data)
+   !! `y' = 1e6*(sin(1e4*t) - y)`: `y` is about `sin(1e4*t - 0.01)`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+
+      delta = ydot - 1.0e6_dp*(sin(1.0e4_dp*t) - y)
+   end subroutine sine
+
+   impure subroutine roots_sine(neq, t, y, ydot, nroots, rval, data)
+   !! `t`, which is zero at the start, and `y - 1e-12`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      type(c_ptr), value :: data
+
+      nroot_calls = nroot_calls + 1
+      if (nroot_calls > 100000) error stop 'test_nan_and_roots: endless root search'
+      rval(1) = t
+      rval(2) = y(1) - 1.0e-12_dp
+   end subroutine roots_sine
+
+   pure subroutine roots_level(neq, t, y, ydot, nroots, rval, data)
+   !! `y - 1`, which is zero at the start, and `y - level`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      type(c_ptr), value :: data
+
+      rval(1) = y(1) - 1
+      rval(2) = y(1) - level
+   end subroutine roots_level
+
+   pure subroutine roots_bad(neq, t, y, ydot, nroots, rval, data)
+   !! Not a number for `t >= level`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      type(c_ptr), value :: data
+
+      rval(1) = 1
+      if (t >= level) rval(1) = sqrt(-y(1))
+      rval(2) = 1
+   end subroutine roots_bad
+
+   pure subroutine roots_log(neq, t, y, ydot, nroots, rval, data)
+   !! Infinite values, with a change of sign at `t = level`.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      type(c_ptr), value :: data
+      real(dp) :: big
+
+      big = huge(big)
+      rval(1) = sign(big, t - level)*10
+      rval(2) = 1
+   end subroutine roots_log
+
+end module nan_and_roots_m
+
+program test_nan_and_roots
+!! NaN and infinite numbers are never a result or a success, and the search of the roots is
+!! right if a root function is zero at the start. In both cases the library differs from
+!! DASKR.
+
+   use daskr, only: DASKR_CONVERGENCE_FAILED, DASKR_IC_ALGEBRAIC, DASKR_ILLEGAL_INPUT, &
+      DASKR_ROOT_FOUND, DASKR_ROOTS_FAILED, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, &
+      daskr_config, daskr_solver, daskr_statistics, daskr_status, krylov_solver
+   use daskr_norms, only: weighted_rms_norm
+   use daskr_problem, only: res_t, roots_t
+   use daskr_status_codes, only: illegal_atol, illegal_epli, illegal_h0, illegal_hmax, &
+      illegal_ic_controls, illegal_not_finite, illegal_rtol
+   use ieee_arithmetic, only: ieee_is_finite, ieee_positive_inf, ieee_quiet_nan, &
+      ieee_value
+   use iso_fortran_env, only: real64
+   use nan_and_roots_m
+   use test_utils, only: check, finish
+   implicit none
+   integer, parameter :: dp = real64
+   real(dp) :: nan, inf
+
+   nan = ieee_value(nan, ieee_quiet_nan)
+   inf = ieee_value(inf, ieee_positive_inf)
+
+   call test_norm()
+   call test_solution()
+   call test_illegal_input()
+   call test_first_step()
+   call test_start_at_root()
+   call test_root_values()
+   call finish('test_nan_and_roots')
+
+contains
+
+   impure subroutine begin(s, res, y0, ydot0, roots, h0, krylov)
+      type(daskr_solver), intent(inout) :: s
+      procedure(res_t) :: res
+      real(dp), intent(in) :: y0, ydot0
+      procedure(roots_t), optional :: roots
+      real(dp), intent(in), optional :: h0
+      logical, intent(in), optional :: krylov
+      type(daskr_config) :: config
+      type(daskr_status) :: status
+
+      config%rtol = [1.0e-6_dp]
+      config%atol = [1.0e-8_dp]
+      if (present(h0)) config%h0 = h0
+      nroot_calls = 0
+      if (present(roots)) then
+         status = s%initialize(res, 1, config, roots, 2)
+      else if (present(krylov)) then
+         status = s%initialize(res, 1, config, linear_solver=krylov_solver())
+      else
+         status = s%initialize(res, 1, config)
+      end if
+      call check(status%ok(), 'initialize')
+      status = s%start(0.0_dp, [y0], [ydot0])
+      call check(status%ok(), 'start')
+   end subroutine begin
+
+   impure subroutine test_norm()
+      real(dp) :: one(3)
+
+      one = 1
+      call check(.not. (weighted_rms_norm(3, [nan, nan, nan], one) <= huge(nan)), 'norm 1')
+      call check(.not. (weighted_rms_norm(3, [nan, 0.0_dp, 0.0_dp], one) <= huge(nan)), &
+                 'norm 2')
+      call check(.not. (weighted_rms_norm(3, [1.0_dp, nan, 2.0_dp], one) <= huge(nan)), &
+                 'norm 3')
+      call check(.not. (weighted_rms_norm(3, [1.0_dp, inf, 2.0_dp], one) <= huge(nan)), &
+                 'norm 4')
+      call check(abs(weighted_rms_norm(3, one, one) - 1) < 1.0e-15_dp, 'norm 5')
+      call check(abs(weighted_rms_norm(3, 0*one, one)) <= 0, 'norm 6')
+   end subroutine test_norm
+
+   impure subroutine test_solution()
+   !! The solution ends at `t = 2`. DASKR returned "tout reached" with `y = NaN`.
+      type(daskr_solver) :: s
+      type(daskr_status) :: status
+      real(dp) :: t, y(1), ydot(1)
+      integer :: k
+
+      do k = 1, 2
+         if (k == 1) call begin(s, square_root, 1.0_dp, -1.0_dp)
+         if (k == 2) call begin(s, square_root, 1.0_dp, -1.0_dp, krylov=.true.)
+         status = s%solve(1.0_dp, t, y, ydot)
+         call check(status%code == DASKR_TOUT_REACHED, 'sqrt: first part')
+         status = s%solve(3.0_dp, t, y, ydot)
+         call check(.not. status%ok(), 'sqrt: failure')
+         call check(ieee_is_finite(y(1)) .and. ieee_is_finite(ydot(1)), 'sqrt: finite')
+         call check(t > 1.9_dp .and. t < 2.1_dp, 'sqrt: t')
+      end do
+   end subroutine test_solution
+
+   impure subroutine test_illegal_input()
+      type(daskr_solver) :: s
+      type(daskr_config) :: good, c
+      type(daskr_status) :: status
+      real(dp) :: t, y(1), ydot(1), bad(2)
+      integer :: k
+
+      good%rtol = [1.0e-6_dp]
+      good%atol = [1.0e-8_dp]
+      bad = [nan, inf]
+      do k = 1, 2
+         c = good
+         c%rtol = bad(k)
+         call refused(s%initialize(decay, 1, c), illegal_rtol, 'rtol')
+         c = good
+         c%atol = bad(k)
+         call refused(s%initialize(decay, 1, c), illegal_atol, 'atol')
+         c = good
+         c%h0 = bad(k)
+         call refused(s%initialize(decay, 1, c), illegal_h0, 'h0')
+         c = good
+         c%initial_conditions = DASKR_IC_ALGEBRAIC
+         c%algebraic = [.false.]
+         c%initial_newton_factor = bad(k)
+         call refused(s%initialize(decay, 1, c), illegal_ic_controls, 'newton factor')
+         c%initial_newton_factor = 0
+         c%initial_step_tolerance = bad(k)
+         call refused(s%initialize(decay, 1, c), illegal_ic_controls, 'step tolerance')
+      end do
+      c = good
+      c%hmax = nan
+      call refused(s%initialize(decay, 1, c), illegal_hmax, 'hmax')
+      call refused(s%initialize(decay, 1, good, &
+                                linear_solver=krylov_solver(tolerance=nan)), &
+                   illegal_epli, 'krylov tolerance')
+
+      status = s%initialize(decay, 1, good)
+      call check(status%ok(), 'good')
+      call refused(s%start(nan, [1.0_dp], [-1.0_dp]), illegal_not_finite, 't0')
+      call refused(s%start(0.0_dp, [nan], [-1.0_dp]), illegal_not_finite, 'y0')
+      call refused(s%start(0.0_dp, [1.0_dp], [inf]), illegal_not_finite, 'ydot0')
+      status = s%start(0.0_dp, [1.0_dp], [-1.0_dp])
+      call refused(s%solve(nan, t, y, ydot), illegal_not_finite, 'tout')
+      call refused(s%solve(inf, t, y, ydot), illegal_not_finite, 'infinite tout')
+      call refused(s%step(1.0_dp, t, y, ydot, tstop=nan), illegal_not_finite, 'tstop')
+      call refused(s%set_max_step(nan), illegal_hmax, 'set_max_step')
+      ! These are not limits
+      status = s%set_max_step(inf)
+      call check(status%ok(), 'infinite hmax')
+      status = s%solve(1.0_dp, t, y, ydot, tstop=inf)
+      call check(status%code == DASKR_TOUT_REACHED, 'infinite tstop')
+      call check(abs(y(1) - exp(-1.0_dp)) < 1.0e-5_dp, 'infinite tstop: y')
+   end subroutine test_illegal_input
+
+   impure subroutine refused(status, reason, name)
+      type(daskr_status), intent(in) :: status
+      integer, intent(in) :: reason
+      character(len=*), intent(in) :: name
+
+      call check(status%code == DASKR_ILLEGAL_INPUT .and. status%detail == reason, name)
+   end subroutine refused
+
+   impure subroutine test_first_step()
+   !! A root function is zero at the start, and the first step is much smaller than planned.
+   !! DASKR returns a root at `t = 1`, or does not return, depending on `tout`.
+      type(daskr_solver) :: s
+      type(daskr_status) :: status
+      type(daskr_statistics) :: st
+      real(dp) :: t, t_before, y(1), ydot(1)
+      integer :: found(2), i, k
+
+      do k = 0, 4, 2
+         call begin(s, sine, 0.0_dp, 0.0_dp, roots_sine)
+         t_before = 0
+         do i = 1, 3
+            status = s%solve(10.0_dp**k, t, y, ydot, roots=found)
+            st = s%statistics()
+            call check(status%code == DASKR_ROOT_FOUND, 'first step: status')
+            call check(all(found == [0, merge(1, -1, mod(i, 2) == 0)]), &
+                       'first step: roots')
+            call check(t > t_before .and. t <= st%tn, 'first step: t')
+            ! Zeros of sin(1e4*t - 0.01), except the first one
+            call check(abs(1.0e4_dp*t - 0.01_dp - i*acos(-1.0_dp)) < 1.0e-3_dp, &
+                       'first step: zero')
+            t_before = t
+         end do
+      end do
+   end subroutine test_first_step
+
+   impure subroutine test_start_at_root()
+   !! The first step is so small that `y - 1` stays zero: no root is reported for it, and
+   !! those of the other function are found.
+      type(daskr_solver) :: s
+      type(daskr_status) :: status
+      real(dp) :: t, y(1), ydot(1)
+      integer :: found(2), k
+      real(dp), parameter :: h0(3) = [1.0e-3_dp, 1.0e-15_dp, 1.0e-17_dp]
+
+      level = 0.5_dp
+      do k = 1, size(h0)
+         call begin(s, decay, 1.0_dp, -1.0_dp, roots_level, h0=h0(k))
+         status = s%solve(2.0_dp, t, y, ydot, roots=found)
+         if (k == 3) then
+            ! `y - 1` is zero also a tenth of the first step later: illegal, as in DASKR
+            call check(status%code == DASKR_ILLEGAL_INPUT, 'start at a root: zero')
+            cycle
+         end if
+         call check(status%code == DASKR_ROOT_FOUND, 'start at a root: status')
+         call check(all(found == [0, -1]), 'start at a root: roots')
+         call check(abs(t - log(2.0_dp)) < 1.0e-5_dp, 'start at a root: t')
+         status = s%solve(2.0_dp, t, y, ydot, roots=found)
+         call check(status%code == DASKR_TOUT_REACHED, 'start at a root: end')
+      end do
+   end subroutine test_start_at_root
+
+   impure subroutine test_root_values()
+      type(daskr_solver) :: s
+      type(daskr_status) :: status
+      real(dp) :: t, y(1), ydot(1)
+      integer :: found(2), k
+
+      ! NaN at the start, or later
+      do k = 0, 1
+         level = 0.5_dp*k
+         call begin(s, decay, 1.0_dp, -1.0_dp, roots_bad)
+         found = 7
+         status = s%solve(2.0_dp, t, y, ydot, roots=found)
+         call check(status%code == DASKR_ROOTS_FAILED, 'NaN root: status')
+         call check(all(found == 0), 'NaN root: roots')
+         call check(t >= level .and. t < level + 0.2_dp, 'NaN root: t')
+         call check(abs(y(1) - exp(-t)) < 1.0e-5_dp, 'NaN root: y')
+         call check(abs(ydot(1) + exp(-t)) < 1.0e-3_dp, 'NaN root: ydot')
+      end do
+
+      ! Infinite values: only the sign matters
+      level = 0.5_dp
+      call begin(s, decay, 1.0_dp, -1.0_dp, roots_log)
+      status = s%solve(2.0_dp, t, y, ydot, roots=found)
+      call check(status%code == DASKR_ROOT_FOUND, 'infinite root: status')
+      call check(all(found == [1, 0]), 'infinite root: roots')
+      call check(abs(t - level) < 1.0e-12_dp, 'infinite root: t')
+   end subroutine test_root_values
+
+end program test_nan_and_roots
