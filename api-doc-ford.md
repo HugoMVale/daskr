@@ -3,6 +3,7 @@ project: daskr
 license: mit
 summary: daskr is a differential-algebraic system solver with rootfinding
 src_dir: src
+         extras
          example
          test
 page_dir: doc
@@ -29,7 +30,7 @@ predocmark_alt: <
 md_extensions: markdown.extensions.toc
 ---
 `daskr` solves systems of differential-algebraic equations
-\(G(t, y, \dot{y}) = 0\) with variable-order BDF methods, direct (dense, banded) or
+\(G(t, y, \dot{y}) = 0\) with variable-order BDF methods, direct (dense, banded, sparse) or
 Krylov linear solvers, and root finding. It is a modernization of the Fortran 77 code
 DASKR.
 
@@ -39,5 +40,6 @@ The Fortran API is the module [[daskr]]: a [[daskr_solver]] configured with a
 C API is described in [Use from C](page/c.html).
 
 Guides: [Building and installing](page/building.html), [Use from Fortran](page/fortran.html),
-[Use from C](page/c.html), [Choosing a linear solver](page/linear-solvers.html), [Thread safety](page/thread-safety.html) and
+[Use from C](page/c.html), [Choosing a linear solver](page/linear-solvers.html),
+[Migration](page/migration.html), [Thread safety](page/thread-safety.html) and
 [Status codes](page/status-codes.html).

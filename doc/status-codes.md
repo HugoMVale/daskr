@@ -46,3 +46,51 @@ valid (in C, `daskr_create` returns `NULL`). A size that needs an array of more 
 `huge(0)` elements gives the same status. This covers all the arrays whose size depends on the
 problem. The compiler itself allocates some blocks of a few bytes (flang without optimization
 also temporary arrays in each step); if even these fail, the program can stop.
+
+## Reasons of illegal input
+
+`status%message()` (in C, `daskr_message`) says in words what is wrong. The numbers, for programs
+that test them, are in `status%detail` (in C, `daskr_status_detail`; the names are in
+[`daskr.h`](https://github.com/HugoMVale/daskr/blob/main/c/include/daskr/daskr.h)):
+
+| Value | Meaning |
+|------:|---------|
+| 2 | `neq <= 0` |
+| 3 | `max_order` is not in 1..5 |
+| 6 | some element of `rtol` is negative, infinite or a NaN |
+| 7 | some element of `atol` is negative, infinite or a NaN |
+| 8 | all elements of `rtol` and `atol` are zero |
+| 9 | `tstop` is behind `tout` |
+| 10 | `hmax` is negative or a NaN |
+| 11 | `tout` is behind `t`, or `h0` has the wrong sign |
+| 12 | `h0` is infinite or a NaN |
+| 13 | some error weight is not positive at the start of the problem |
+| 14 | `tout` is too close to `t` to start the integration |
+| 15 | `tstop` is behind `t` |
+| 17 | `ml` is negative or not smaller than `neq` |
+| 18 | `mu` is negative or not smaller than `neq` |
+| 19 | `tout = t` on the first call |
+| 20 | `max_dimension` of the Krylov method is not in 1..neq |
+| 21 | `orthogonalization` of the Krylov method is not in 1..max_dimension |
+| 22 | `max_restarts` of the Krylov method is negative |
+| 23 | `tolerance` of the Krylov method, or of an iterative user-written solver, is not in the open interval (0, 1) |
+| 24 | `algebraic` is not given, but `initial_conditions` is DASKR_IC_ALGEBRAIC or `exclude_algebraic` is set |
+| 25 | a control of the initial conditions (`initial_*`) is illegal |
+| 26 | an element of `constraints` is not in -2..2 |
+| 27 | the initial `y` violates the constraints |
+| 30 | `nroots < 0` |
+| 31 | the root functions have zeros at two very close values of `t` |
+| 40 | the solver was not initialized, or its initialization failed |
+| 41 | no integration was started (`start`) |
+| 42 | a required procedure is not given |
+| 43 | an array has a wrong size (in C: `ntol` is not 1 or `neq`) |
+| 44 | a member of the configuration has an illegal value |
+| 45 | the initial conditions can only be corrected before the first step |
+| 46 | the linear solver has an illegal option or pattern, or does not fit the problem |
+| 47 | the preconditioner has an illegal option, or does not fit the problem (in C: 53) |
+| 48 | the last call failed, and the integration cannot go on: call `start` |
+| 49 | `t0`, `y0`, `ydot0`, `tout` or `tstop` is a NaN (or infinite, except `tstop`) |
+| 50 | the handle is NULL (C) |
+| 51 | a required pointer argument, or a required pointer of the configuration, is NULL (C) |
+| 52 | a procedure of the problem called the solver that was calling it |
+| 53 | an option of the preconditioner is illegal; the message names it (C) |

@@ -671,8 +671,8 @@ contains
    end function daskr_solver_correct_initial
 
    impure function daskr_solver_solve(self, tout, t, y, ydot, tstop, roots) result(status)
-   !! Integrates towards `tout`, and returns at `tout`, at `tstop`, or when a root is
-   !! found (see the code of the status). On `DASKR_ILLEGAL_INPUT`, `t` is `0`, and `y`,
+   !! Integrates to `tout`, and returns there, or when a root is found (see the code of the
+   !! status). On `DASKR_ILLEGAL_INPUT`, `t` is `0`, and `y`,
    !! `ydot` and `roots` are unchanged.
    !!
    !! To go on, call it again; after `DASKR_TOO_MANY_STEPS` and `DASKR_TOO_MUCH_ACCURACY`
@@ -688,7 +688,9 @@ contains
       real(dp), intent(inout) :: ydot(:)
          !! Derivative at `t`, `neq` elements (unchanged on illegal input).
       real(dp), intent(in), optional :: tstop
-         !! The integration must not pass this point.
+         !! The solver must not pass this point, not even internally. It must not be before
+         !! `tout`. If both are the same, the code is `DASKR_TSTOP_REACHED`; to go on, give a
+         !! later `tstop`, or none.
       integer, intent(inout), optional :: roots(:)
          !! The roots found, `nroots` elements: `1` if the function increases in the
          !! direction of integration, `-1` if it decreases, `0` if it has no root here. All
@@ -711,7 +713,9 @@ contains
       real(dp), intent(inout) :: ydot(:)
          !! Derivative at `t`, `neq` elements (unchanged on illegal input).
       real(dp), intent(in), optional :: tstop
-         !! The integration must not pass this point.
+         !! The solver must not pass this point, not even internally. It must not be before
+         !! `tout`. If both are the same, the code is `DASKR_TSTOP_REACHED`; to go on, give a
+         !! later `tstop`, or none.
       integer, intent(inout), optional :: roots(:)
          !! The roots found, `nroots` elements: `1` if the function increases in the
          !! direction of integration, `-1` if it decreases, `0` if it has no root here. All

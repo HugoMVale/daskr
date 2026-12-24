@@ -2,8 +2,17 @@
 title: Migration
 ---
 
-How to change a program that uses version 0.2.0, or the original DASKR (Fortran 77). What a
-table does not list has not changed.
+How to change a program that uses version 0.2.0, or the original DASKR (Fortran 77).
+
+## Behavior that has changed since 0.2.0
+
+- After a failure of the integration, `solve` and `step` are refused until the next `start`. The
+  exceptions are `DASKR_TOO_MANY_STEPS` and `DASKR_TOO_MUCH_ACCURACY`: call again.
+- A NaN or an infinite number in the options, the initial values or `tout` is illegal input.
+- With the Krylov method, results change by rounding errors, and the numbers of steps and
+  iterations can differ. With the direct methods, nothing changes.
+
+The [changelog](https://github.com/HugoMVale/daskr/blob/main/CHANGELOG.md) has the complete list.
 
 ## From 0.2.0, in Fortran
 
@@ -41,6 +50,7 @@ status = solver%initialize(my_res, neq, config, &
 | `config%krylov_orthogonalization` | `krylov_solver(orthogonalization=)` |
 | `config%krylov_max_restarts` | `krylov_solver(max_restarts=)` |
 | `config%krylov_tolerance` | `krylov_solver(tolerance=)` |
+| interfaces `psetup_t`, `psolve_t` | the procedures of `base_preconditioner` |
 
 ### Preconditioners of the library
 
@@ -70,6 +80,11 @@ components of `system`:
 | `epslin` | `system%tolerance` |
 
 `ierr` was `0` on entry; now the procedure must always set it.
+
+If your preconditioner uses one of the library, make it a component, and call its procedures with the
+same `system`: `call self%rbd%setup(system, ierr)`, instead of the long list of arguments of 0.2.0.
+For the reaction-based ones, `factorize` replaces `setup` if you have the reaction terms already:
+[[example_web]] shows it.
 
 ## From 0.2.0, in C
 
@@ -103,6 +118,9 @@ daskr_linear_solver_destroy(ls);
 | `config.preconditioner = DASKR_PRECOND_ILU` | `daskr_ilu_preconditioner(&options)` |
 | `config.precond_ml`, `config.precond_mu`, `config.ilu_*` | members of `daskr_ilu_options`, without the prefix |
 
+The types `daskr_psetup_fn` and `daskr_psolve_fn` are removed. `daskr_linear_solver` and
+`daskr_preconditioner` were enumerations; now they are the types of the objects.
+
 The functions of a preconditioner receive a `daskr_newton_system`, with the members that the
 table for Fortran lists: see
 [c/README.md](https://github.com/HugoMVale/daskr/blob/main/c/README.md#writing-a-preconditioner).
@@ -123,6 +141,7 @@ arguments of the methods. The names below are those of Fortran; those of C are t
 | DASKR | daskr |
 | ----- | ----- |
 | `INFO(1) = 0`, first call | `start(t0, y0, ydot0)` |
+| `INFO(1) = 1`, continuation | nothing to set: call `solve` or `step` again |
 | `INFO(2)`, scalar or vector tolerances | the size of `rtol` and `atol` in `daskr_config` (in C: `ntol`) |
 | `INFO(3) = 0`, solution at `TOUT` | `solve` |
 | `INFO(3) = 1`, solution after each step | `step` |
@@ -134,12 +153,16 @@ arguments of the methods. The names below are those of Fortran; those of C are t
 | `INFO(9)`, `IWORK(3) = MAXORD` | `max_order` |
 | `INFO(10) = 1` or `3`, constraints in `IWORK` | `constraints` |
 | `INFO(10) = 2` or `3` | `nonnegative` |
-| `INFO(11) = 1`, `ID` in `IWORK` | `initial_conditions = DASKR_IC_ALGEBRAIC`, `algebraic` |
+| `INFO(11) = 1`, `ID` in `IWORK` | `initial_conditions = DASKR_IC_ALGEBRAIC`, `algebraic`: `.true.` for `ID = -1`, `.false.` for `ID = 1` |
 | `INFO(11) = 2` | `initial_conditions = DASKR_IC_Y` |
 | `INFO(12) = 1` | `krylov_solver(...)` |
 | `INFO(13)`, `MAXL`, `KMP`, `NRMAX`, `EPLI` | `max_dimension`, `orthogonalization`, `max_restarts`, `tolerance` of `krylov_solver` |
 | `INFO(14) = 1` | `correct_initial` |
 | `INFO(15)`, routines `JAC` and `PSOL` | a type that extends `base_preconditioner`: `setup` and `solve` |
+| `DBANJA`, `DBANPS` | `krylov_solver(banded_preconditioner(ml, mu))` |
+| `DSPSETUP`, `DJACILU`, `DPSOLILU` | `krylov_solver(ilu_preconditioner(options))` |
+| `DMSET2`, `DRBDJA`, `DRBDPS` | `krylov_solver(rbd_preconditioner(mx, my, ns, nsd, rblock))` |
+| `DGSET2`, `DRBGJA`, `DRBGPS` | `krylov_solver(rbg_preconditioner(mx, my, ns, nsd, nxg, nyg, rblock))` |
 | `INFO(16)` | `exclude_algebraic`, `algebraic` |
 | `INFO(17)`, `MXNIT`, `MXNJ`, `MXNH` | `initial_max_iterations`, `initial_max_jacobians`, `initial_max_h` |
 | `INFO(17)`, `LSOFF`, `EPINIT`, `STPTOL` | `initial_line_search` (the opposite), `initial_newton_factor`, `initial_step_tolerance` |
@@ -150,6 +173,25 @@ arguments of the methods. The names below are those of Fortran; those of C are t
 | `IWORK(11)` to `IWORK(16)`, `IWORK(19)` to `IWORK(21)`, `IWORK(36)` | `nst`, `nre`, `nje`, `netf`, `ncfn`, `ncfl`, `nni`, `nli`, `nps`, `nrte` of `statistics()` |
 | `RWORK(3)`, `RWORK(4)`, `RWORK(7)` | `h_next`, `tn`, `h_last` of `statistics()` |
 | `IWORK(7)`, `IWORK(8)` | `order_next`, `order_last` of `statistics()` |
+| `IWORK(17)`, `IWORK(18)`, `LRW`, `LIW`, `IWORK(27)`, `IWORK(28)` | none: the solver allocates its memory |
+| `RTOL`, `ATOL` changed between calls | none: call `initialize` with the new values, and `start` |
+| your own `DDAWTS` (error weights) | none |
+
+The arguments of the routines, too, are different: `neq` is first and the user data last.
+
+| DASKR | daskr |
+| ----- | ----- |
+| `RES(T, Y, YPRIME, CJ, DELTA, IRES, RPAR, IPAR)` | `res(neq, t, y, ydot, cj, delta, ierr, data)` |
+| `JAC(T, Y, YPRIME, PD, CJ, RPAR, IPAR)` | `jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)` |
+| `RT(NEQ, T, Y, YP, NRT, RVAL, RPAR, IPAR)` | `roots(neq, t, y, ydot, nroots, rval, data)` |
+| `JAC(RES, IRES, NEQ, T, Y, YPRIME, ..., IER, RPAR, IPAR)` of a preconditioner | `setup(self, system, ierr)` |
+| `PSOL(NEQ, T, Y, YPRIME, SAVR, ..., B, EPLIN, IER, RPAR, IPAR)` | `solve(self, system, b, ierr)` |
 
 **The error flag of the residual has other signs.** `IRES = -1` (try a smaller step) is now a
 positive `ierr`, and `IRES = -2` (stop) a negative one, as in all the procedures of the user.
+
+**So has that of the setup of a preconditioner.** In DASKR, any nonzero `IER` of `JAC` meant: try a
+smaller step. Now only a positive `ierr` of `setup` does, and a negative one stops the
+integration. `IER` of `PSOL` has kept its signs.
+
+**After a failure, call `start`.** DASKR allowed to go on after some of them.

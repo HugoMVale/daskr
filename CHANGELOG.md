@@ -15,6 +15,8 @@ change.
   (`base_linear_solver`) or extends (`sparse_solver`, and the first two). `get_linear_solver`
   gives access to the object in use (Fortran only). Writing solvers is experimental: the
   interface can change.
+- Files for `pkg-config`: `daskr`, `daskr_lapack` and `daskr_klu`. The dependencies of meson with the
+  same names, for projects that use the library as a subproject.
 - `clone` of `base_linear_solver` and `base_preconditioner`: the solver copies its linear solver
   with it. An extension with large arrays can override it, to report that memory ran out.
 - `nre_precond` in `daskr_statistics`: residual evaluations of the preconditioner.
@@ -40,6 +42,7 @@ change.
 
 ### Changed
 
+- A shared build no longer installs the Fortran module files, which cannot be used with it.
 - **Breaking**: `initialize` receives the procedures of the problem and the linear solver as
   arguments, in Fortran and in C. The types and options that did it before (`daskr_callbacks`,
   and the options of the linear solvers and preconditioners in `daskr_config`) are removed.
@@ -78,6 +81,10 @@ change.
 - Root search: if a root function is zero at the start, and the first step is much smaller than
   planned, `solve` could return a root that does not exist, far after the point reached, or
   never return.
+- The module files of `daskr_lapack` and `daskr_klu` were not installed, so that Fortran programs
+  could not use an installation of them.
+- The descriptions of `tstop`, of the root functions, of the errors, and of the changes from DASKR
+  were incomplete or wrong.
 - Out of memory could still stop the program in some places: in the copies of a sparse pattern or
   of a preconditioner, and, with flang, in temporary arrays of each step.
 - NaN: `solve` could return success with a solution of NaN. Now a NaN or an overflow in a step

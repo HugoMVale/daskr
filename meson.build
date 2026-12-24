@@ -97,20 +97,42 @@ install_data(
   rename: 'LICENSE-DASKR',
 )
 
-# Fortran modules
+# Fortran modules (the shared library is not for Fortran programs)
 python_install = find_program('python3', 'python', required: false)
-if python_install.found()
-  meson.add_install_script(
-    python_install,
-    files('scripts/install_modules.py'),
-    daskr_lib.full_path() + '.p',
-    get_option('includedir') / 'daskr',
-  )
-else
-  warning('Python not found: the Fortran module files will not be installed.')
+install_modules = files('scripts/install_modules.py')
+module_dir = get_option('includedir') / 'daskr'
+if not get_option('build_shared')
+  if python_install.found()
+    meson.add_install_script(
+      python_install,
+      install_modules,
+      daskr_lib.full_path() + '.p',
+      module_dir,
+    )
+  else
+    warning('Python not found: the Fortran module files will not be installed.')
+  endif
 endif
 
-daskr_dep = declare_dependency(link_with: [daskr_lib])
+# pkg-config: `pkg-config --cflags --libs daskr`, for C and Fortran
+pkgconfig = import('pkgconfig')
+fortran_runtime = []
+if fc.get_id() == 'gcc' and not get_option('build_shared')
+  fortran_runtime = ['-lgfortran', '-lm'] # for programs that a C compiler links
+endif
+pkgconfig.generate(
+  daskr_lib,
+  description: 'Solver of systems of differential-algebraic equations',
+  subdirs: ['.', 'daskr'],
+  libraries: fortran_runtime,
+)
+
+# For other meson projects that have this one as a subproject
+daskr_dep = declare_dependency(
+  include_directories: include_directories('c/include'),
+  link_with: [daskr_lib],
+)
+meson.override_dependency('daskr', daskr_dep)
 
 # The Fortran programs of the project (tests, examples) use the Fortran API. The shared
 # library is the C ABI: it exports only the functions of the C API. So, in a shared build,

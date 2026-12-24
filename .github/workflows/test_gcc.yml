@@ -105,6 +105,25 @@ jobs:
           INCDIR=$(dirname "$(find stage_static -name 'daskr.mod' | head -n 1)")
           gfortran -I"$INCDIR" consumer.f90 -L"$LIBDIR" -ldaskr -o consumer_f
           ./consumer_f
+          # With the optional libraries, found by pkg-config
+          meson setup build_install_extras --prefix="$PWD/stage_extras" -Dlapack=enabled -Dklu=enabled
+          meson install -C build_install_extras
+          cat > extras.f90 <<'EOF'
+          program extras
+             use daskr_klu, only: klu_solver
+             use daskr_lapack, only: lapack_dense_solver
+             implicit none
+             type(klu_solver) :: klu
+             type(lapack_dense_solver) :: lapack
+             klu = klu_solver([1, 2], [1])
+             lapack = lapack_dense_solver()
+             print '(a, i0)', 'elements of the pattern: ', size(klu%rowind)
+          end program extras
+          EOF
+          EXTRASDIR=$(dirname "$(find stage_extras -name 'libdaskr.a' | head -n 1)")
+          export PKG_CONFIG_PATH="$PWD/$EXTRASDIR/pkgconfig:$PKG_CONFIG_PATH"
+          gfortran extras.f90 $(pkg-config --cflags --libs daskr_klu daskr_lapack) -o extras_f
+          ./extras_f
           gcc -std=c99 -Istage_static/include -c consumer.c -o consumer_static.o
           gfortran consumer_static.o -L"$LIBDIR" -ldaskr -o consumer_c_static
           ./consumer_c_static
