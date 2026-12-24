@@ -527,6 +527,10 @@ contains
 
       ! Return now if residual norm is <= EPSCON.
       if (fnorm <= epscon) return
+      if (.not. (fnorm <= huge(one))) then ! NaN
+         iernew = 3
+         return
+      end if
 
       ! Newton iteration loop. M is the Newton iteration counter.
       fnorm0 = fnorm
@@ -549,6 +553,10 @@ contains
             ! Get norm of DELTA. Return now if DELTA is zero.
             deltanorm = weighted_rms_norm(neq, delta, wt)
             if (deltanorm == zero) exit
+            if (.not. (deltanorm <= huge(one))) then ! NaN
+               iserror = .true.
+               exit
+            end if
          end if
 
          ! Call linesearch routine for global strategy and set RATE.
@@ -558,8 +566,8 @@ contains
                              icopt, idy, r, epslin, yic, ydotic, icnflg, icnstr, rlx)
          rate = fnorm/oldfnorm
 
-         ! Check for error condition from linesearch.
-         if (iret /= 0) then
+         ! Check for error condition from linesearch, and for a NaN.
+         if (iret /= 0 .or. .not. (fnorm <= huge(one))) then
             iserror = .true.
             exit
          end if
@@ -747,8 +755,8 @@ contains
 
          if (.not. lsoff) then
             f1normp = (fnormp**2)/2
-            if (f1normp > f1norm + alpha*slpi*rl) then
-               ! Alpha-condition not satisfied. Perform backtrack to compute new RL
+            if (f1normp > f1norm + alpha*slpi*rl .or. .not. (fnormp <= huge(one))) then
+               ! Alpha-condition not satisfied (or a NaN). Perform backtrack to compute new RL
                ! value.
                if (rl < rlmin) then
                   iret = 1

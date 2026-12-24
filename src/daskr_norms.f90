@@ -45,7 +45,8 @@ contains
 
    pure subroutine invert_weights(neq, wt, ierr)
    !! This subroutine checks the error weight vector `wt` for components that are less
-   !! or equal to 0, and if none are found, it inverts `wt` in place. This replaces
+   !! or equal to 0 (or subnormal, infinite or NaN: the inverse would not be a useful
+   !! number), and if none are found, it inverts `wt` in place. This replaces
    !! division operations with multiplications in all norm evaluations.
    !!
    !! In DASKR: `DINVWT`.
@@ -58,12 +59,13 @@ contains
       integer, intent(out) :: ierr
          !! Completion flag.
          !! `0`: all elements were found positive.
-         !! `i > 0`: `w(i)` is the first non positive weight.
+         !! `i > 0`: `w(i)` is the first weight that is not positive.
 
       integer :: i
 
       do i = 1, neq
-         if (wt(i) .le. zero) then
+         ! (Written so that it is true for a NaN. 1/wt must not overflow or vanish.)
+         if (.not. (wt(i) >= tiny(zero) .and. wt(i) <= huge(zero))) then
             ierr = i
             return
          end if
@@ -80,6 +82,10 @@ contains
    !!
    !! $$ \sqrt{ \frac{1}{N} \sum_{i=1}^N \left( v_i \cdot w_i \right)^2 } $$
    !!
+   !! It is a NaN if an element is a NaN or infinite: then no test of the form
+   !! `norm <= limit` is true. (In DASKR, the norm of a vector of NaN is zero, and such a
+   !! step passes all the tests.)
+   !!
    !! In DASKR: `DDWNRM`.
 
       integer, intent(in) :: neq
@@ -92,7 +98,6 @@ contains
       integer :: i
       real(dp) :: accum, vmax
 
-      weighted_rms_norm = zero
       vmax = zero
       do i = 1, neq
          if (abs(v(i)*rwt(i)) .gt. vmax) then
@@ -100,7 +105,14 @@ contains
          end if
       end do
 
-      if (vmax .le. zero) return
+      if (vmax .le. zero) then
+         ! All the products are zero or NaN (which is not `> vmax`): return 0 or NaN.
+         weighted_rms_norm = zero
+         do i = 1, neq
+            weighted_rms_norm = weighted_rms_norm + abs(v(i)*rwt(i))
+         end do
+         return
+      end if
 
       accum = zero
       do i = 1, neq

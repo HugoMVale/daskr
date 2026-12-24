@@ -24,8 +24,8 @@ module daskr_api
       illegal_rtol, illegal_size, illegal_tol_zero, illegal_tout_equal_t, &
       illegal_y_constraints, illegal_after_failure, illegal_reentrant_call, illegal_ml, &
       illegal_mu, illegal_maxl, illegal_kmp, illegal_nrmax, illegal_epli, &
-      illegal_preconditioner, DASKR_ROOT_FOUND, DASKR_TOO_MANY_STEPS, &
-      DASKR_TOO_MUCH_ACCURACY
+      illegal_preconditioner, illegal_not_finite, illegal_h0, DASKR_ROOT_FOUND, &
+      DASKR_TOO_MANY_STEPS, DASKR_TOO_MUCH_ACCURACY
    use daskr_krylov, only: release_linear_solver
    use daskr_linear_solver, only: linear_solver_holder => linear_solver
    use daskr_solver_types, only: base_linear_solver, dense_solver
@@ -175,6 +175,14 @@ contains
 
       call release_linear_solver(self%linear_solver)
    end subroutine daskr_solver_final
+
+   pure function finite(x)
+   !! `x` is neither infinite nor a NaN.
+      real(dp), intent(in) :: x
+      logical :: finite
+
+      finite = abs(x) <= huge(x)
+   end function finite
 
    pure function illegal(reason) result(status)
    !! Status of an illegal input.
@@ -412,8 +420,11 @@ contains
                 .or. config%exclude_algebraic
       if (config%initial_conditions /= DASKR_IC_NONE) then
          if (config%initial_max_iterations < 0 .or. config%initial_max_jacobians < 0 &
-             .or. config%initial_max_h < 0 .or. config%initial_newton_factor < zero &
-             .or. config%initial_step_tolerance < zero) then
+             .or. config%initial_max_h < 0 &
+             .or. .not. (config%initial_newton_factor >= zero) &
+             .or. .not. (config%initial_step_tolerance >= zero) &
+             .or. .not. finite(config%initial_newton_factor) &
+             .or. .not. finite(config%initial_step_tolerance)) then
             ierr = illegal_ic_controls
             return
          end if
@@ -429,15 +440,20 @@ contains
             return
          end if
       end if
-      if (config%hmax < zero) then
+      ! (Written so that NaN is illegal)
+      if (.not. (config%hmax >= zero)) then
          ierr = illegal_hmax
+         return
+      end if
+      if (.not. finite(config%h0)) then
+         ierr = illegal_h0
          return
       end if
       call check_tolerances(neq, config%rtol, config%atol, ierr)
    end subroutine check_config
 
    pure subroutine check_tolerances(neq, rtol, atol, ierr)
-   !! No negative element, and not all zero (as DASKR).
+   !! No negative element, and not all zero (as DASKR); no NaN and no infinite element.
       integer, intent(in) :: neq
       real(dp), intent(in) :: rtol(:), atol(:)
       integer, intent(out) :: ierr
@@ -452,11 +468,11 @@ contains
          rtoli = rtol(min(i, size(rtol)))
          atoli = atol(min(i, size(atol)))
          if (rtoli > zero .or. atoli > zero) nonzero = .true.
-         if (rtoli < zero) then
+         if (.not. (rtoli >= zero .and. finite(rtoli))) then
             ierr = illegal_rtol
             return
          end if
-         if (atoli < zero) then
+         if (.not. (atoli >= zero .and. finite(atoli))) then
             ierr = illegal_atol
             return
          end if
@@ -563,7 +579,8 @@ contains
          !! Initial values of the derivative, `neq` elements.
       type(daskr_status) :: status
 
-      integer :: ierr
+      integer :: i, ierr
+      logical :: ok
 
       if (self%busy) then
          status = illegal(illegal_reentrant_call)
@@ -575,6 +592,15 @@ contains
       end if
       if (size(y0) /= self%neq .or. size(ydot0) /= self%neq) then
          status = illegal(illegal_size)
+         return
+      end if
+      ! (A loop: `all(finite(y0))` can need a temporary array, whose allocation can fail)
+      ok = finite(t0)
+      do i = 1, self%neq
+         ok = ok .and. finite(y0(i)) .and. finite(ydot0(i))
+      end do
+      if (.not. ok) then
+         status = illegal(illegal_not_finite)
          return
       end if
       self%started = .false.
@@ -762,6 +788,12 @@ contains
 
       integer :: idid, ierr, iret
 
+      ! (`tstop` can be infinite: no limit)
+      if (.not. finite(tout) .or. (use_tstop .and. .not. (abs(tstop) >= zero))) then
+         status = illegal(illegal_not_finite)
+         return
+      end if
+
       associate (c => self%state%config, s => self%state)
          c%intermediate_output = intermediate
          c%use_tstop = use_tstop
@@ -830,7 +862,7 @@ contains
 
       status = check_ready(self)
       if (status%code /= 0) return
-      if (hmax < zero) then
+      if (.not. (hmax >= zero)) then
          status = illegal(illegal_hmax)
          return
       end if

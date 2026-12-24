@@ -497,9 +497,9 @@ contains
          ierr = 6
       else if (o%norm_type < 0 .or. o%norm_type > 2) then
          ierr = 9
-      else if (o%tolilut < zero) then
+      else if (.not. (o%tolilut >= zero)) then
          ierr = 21
-      else if (o%method == ILU_METHOD_ILUTP .and. o%permtol < zero) then
+      else if (o%method == ILU_METHOD_ILUTP .and. .not. (o%permtol >= zero)) then
          ierr = 22
       end if
       if (ierr /= 0) return

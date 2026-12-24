@@ -98,6 +98,8 @@ enum daskr_status_code {
     DASKR_KRYLOV_FAILED = -14,
     /** The ILU preconditioner needs more space: increase `lenpfac` or `lenplufac`. */
     DASKR_PRECONDITIONER_SPACE = -16,
+    /** A root function is a NaN. */
+    DASKR_ROOTS_FAILED = -17,
     /** Illegal input; daskr_status_detail() gives the reason (enum daskr_illegal_reason)
      *  and daskr_message() describes it. */
     DASKR_ILLEGAL_INPUT = -33,
@@ -124,18 +126,20 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_NEQ = 2,
     /** `max_order` is not in 1..5. */
     DASKR_ILLEGAL_MAX_ORDER = 3,
-    /** Some element of `rtol` is negative. */
+    /** Some element of `rtol` is negative, infinite or a NaN. */
     DASKR_ILLEGAL_RTOL = 6,
-    /** Some element of `atol` is negative. */
+    /** Some element of `atol` is negative, infinite or a NaN. */
     DASKR_ILLEGAL_ATOL = 7,
     /** All elements of `rtol` and `atol` are zero. */
     DASKR_ILLEGAL_TOL_ZERO = 8,
     /** `tstop` is behind `tout`. */
     DASKR_ILLEGAL_TSTOP_BEHIND_TOUT = 9,
-    /** `hmax < 0`. */
+    /** `hmax` is negative or a NaN. */
     DASKR_ILLEGAL_HMAX = 10,
     /** `tout` is behind `t`, or `h0` has the wrong sign. */
     DASKR_ILLEGAL_TOUT_BEHIND_T = 11,
+    /** `h0` is infinite or a NaN. */
+    DASKR_ILLEGAL_H0 = 12,
     /** Some error weight is not positive at the start of the problem. */
     DASKR_ILLEGAL_WEIGHT = 13,
     /** `tout` is too close to `t` to start the integration. */
@@ -189,6 +193,8 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_LINEAR_SOLVER = 46,
     /** The last call failed, and the integration cannot go on: call daskr_start(). */
     DASKR_ILLEGAL_AFTER_FAILURE = 48,
+    /** `t0`, `y0`, `ydot0`, `tout` or `tstop` is a NaN (or infinite, except `tstop`). */
+    DASKR_ILLEGAL_NOT_FINITE = 49,
     /** The handle is NULL. */
     DASKR_ILLEGAL_NULL_HANDLE = 50,
     /** A required pointer argument, or a required pointer of the configuration, is NULL. */
