@@ -119,6 +119,14 @@ change.
 - A root function that returns a NaN, or a positive error flag, ends the integration with `DASKR_ROOTS_FAILED` (-17). It
   was taken for a root. Infinite values are allowed.
 
+### License
+
+- The routines of SPARSKIT, which the incomplete LU preconditioner uses (`src/daskr_sparskit.f90`),
+  are under the LGPL, version 2.1 or later, and now say so. Version 0.2.0 has the same routines, but did not
+  mention this license. The rest of the library stays under the MIT license, and the parts of
+  DASKR under its own. `NOTICE.md` lists the parts, and what to do if you distribute a
+  program with `daskr`. The license files are installed with the library.
+
 ### Differences from DASKR
 
 - The norm of a vector of NaN is NaN, not zero. DASKR accepts a step whose correction is NaN in
