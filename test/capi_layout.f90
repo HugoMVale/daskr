@@ -7,13 +7,14 @@ module capi_layout
    use iso_c_binding, only: c_int, c_intptr_t, c_loc, c_ptr
    use daskr_capi, only: config_c, ilu_options_c, krylov_options_c, newton_system_c, &
       preconditioner_functions_c, solver_functions_c, sparse_functions_c, sparse_matrix_c, &
-      statistics_c
+      matrix_c, matrix_functions_c, statistics_c
    implicit none
    private
 
    public :: layout_config, layout_statistics, layout_krylov_options, &
       layout_ilu_options, layout_newton_system, layout_solver_functions, &
-      layout_preconditioner_functions, layout_sparse_matrix, layout_sparse_functions
+      layout_preconditioner_functions, layout_sparse_matrix, layout_sparse_functions, &
+      layout_matrix, layout_matrix_functions
 
 contains
 
@@ -249,5 +250,45 @@ contains
       offsets(5) = distance(c_loc(x(1)), c_loc(x(2)))
       n = 5
    end function layout_sparse_functions
+
+   impure function layout_matrix(offsets, cap) &
+      bind(C, name='daskr_test_layout_matrix') result(n)
+   !! As `layout_config`, for `matrix_c`.
+      integer(c_int), intent(out) :: offsets(*)
+      integer(c_int), value :: cap
+      integer(c_int) :: n
+
+      type(matrix_c), target :: x(2)
+
+      n = 0
+      if (cap < 7) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%neq))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%ml))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%mu))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%ld))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%values))
+      offsets(6) = distance(c_loc(x(1)), c_loc(x(1)%pivots))
+      offsets(7) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 7
+   end function layout_matrix
+
+   impure function layout_matrix_functions(offsets, cap) &
+      bind(C, name='daskr_test_layout_matrix_functions') result(n)
+   !! As `layout_config`, for `matrix_functions_c`.
+      integer(c_int), intent(out) :: offsets(*)
+      integer(c_int), value :: cap
+      integer(c_int) :: n
+
+      type(matrix_functions_c), target :: x(2)
+
+      n = 0
+      if (cap < 5) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%initialize))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%factorize))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%solve))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%destroy))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 5
+   end function layout_matrix_functions
 
 end module capi_layout

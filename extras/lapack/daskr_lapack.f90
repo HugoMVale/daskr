@@ -3,8 +3,14 @@ module daskr_lapack
 !! `daskr` itself does not need LAPACK. Faster than the solvers of `daskr` for full
 !! matrices from about 50 equations, with an optimized LAPACK; slower for matrices with
 !! many zeros, which LINPACK skips.
+!!
+!! The functions `daskr_lapack_*` are those of the C header `daskr/daskr_lapack.h`. They
+!! use the C functions `daskr_custom_dense_solver` and `daskr_custom_banded_solver`.
 
    use daskr, only: banded_solver, dense_solver, jac_t
+   use daskr_capi, only: matrix_c, matrix_functions_c
+   use iso_c_binding, only: c_double, c_f_pointer, c_funloc, c_funptr, c_int, c_loc, &
+      c_null_ptr, c_ptr
    use iso_fortran_env, only: real64
    implicit none
    private
@@ -73,6 +79,21 @@ module daskr_lapack
          integer, intent(out) :: info
       end subroutine dgbtrs
 
+      impure function daskr_custom_dense_solver(jac, functions, data) bind(C)
+         import :: c_funptr, c_ptr
+         type(c_funptr), value :: jac
+         type(c_ptr), value :: functions, data
+         type(c_ptr) :: daskr_custom_dense_solver
+      end function daskr_custom_dense_solver
+
+      impure function daskr_custom_banded_solver(ml, mu, jac, functions, data) bind(C)
+         import :: c_funptr, c_int, c_ptr
+         integer(c_int), value :: ml, mu
+         type(c_funptr), value :: jac
+         type(c_ptr), value :: functions, data
+         type(c_ptr) :: daskr_custom_banded_solver
+      end function daskr_custom_banded_solver
+
    end interface
 
 contains
@@ -140,5 +161,95 @@ contains
       call dgbtrs('N', n, self%ml, self%mu, 1, self%matrix, size(self%matrix, 1), &
                   self%pivots, b, n, ierr)
    end subroutine lapack_banded_solver_backsolve
+
+   ! ---------------------------------------------------------------- C interface
+
+   impure function daskr_lapack_dense_solver(jac) result(solver) bind(C)
+   !! `daskr_lapack_dense_solver` of `daskr/daskr_lapack.h`.
+      type(c_funptr), value :: jac
+      type(c_ptr) :: solver
+
+      type(matrix_functions_c), target :: functions
+
+      functions%factorize = c_funloc(daskr_lapack_dense_factorize)
+      functions%solve = c_funloc(daskr_lapack_dense_solve)
+      solver = daskr_custom_dense_solver(jac, c_loc(functions), c_null_ptr)
+   end function daskr_lapack_dense_solver
+
+   impure function daskr_lapack_banded_solver(ml, mu, jac) result(solver) bind(C)
+   !! `daskr_lapack_banded_solver` of `daskr/daskr_lapack.h`.
+      integer(c_int), value :: ml
+      integer(c_int), value :: mu
+      type(c_funptr), value :: jac
+      type(c_ptr) :: solver
+
+      type(matrix_functions_c), target :: functions
+
+      functions%factorize = c_funloc(daskr_lapack_banded_factorize)
+      functions%solve = c_funloc(daskr_lapack_banded_solve)
+      solver = daskr_custom_banded_solver(ml, mu, jac, c_loc(functions), c_null_ptr)
+   end function daskr_lapack_banded_solver
+
+   impure subroutine arrays(matrix, values, pivots)
+   !! The arrays of `matrix`.
+      type(matrix_c), intent(in) :: matrix
+      real(c_double), pointer, contiguous, intent(out) :: values(:, :)
+      integer(c_int), pointer, contiguous, intent(out) :: pivots(:)
+
+      call c_f_pointer(matrix%values, values, [matrix%ld, matrix%neq])
+      call c_f_pointer(matrix%pivots, pivots, [matrix%neq])
+   end subroutine arrays
+
+   impure function daskr_lapack_dense_factorize(matrix, memory) result(ierr) bind(C)
+      type(matrix_c), intent(in) :: matrix
+      type(c_ptr), value :: memory
+      integer(c_int) :: ierr
+
+      real(c_double), pointer, contiguous :: values(:, :)
+      integer(c_int), pointer, contiguous :: pivots(:)
+
+      call arrays(matrix, values, pivots)
+      call dgetrf(matrix%neq, matrix%neq, values, matrix%ld, pivots, ierr)
+   end function daskr_lapack_dense_factorize
+
+   impure function daskr_lapack_dense_solve(matrix, b, memory) result(ierr) bind(C)
+      type(matrix_c), intent(in) :: matrix
+      real(c_double), intent(inout) :: b(matrix%neq)
+      type(c_ptr), value :: memory
+      integer(c_int) :: ierr
+
+      real(c_double), pointer, contiguous :: values(:, :)
+      integer(c_int), pointer, contiguous :: pivots(:)
+
+      call arrays(matrix, values, pivots)
+      call dgetrs('N', matrix%neq, 1, values, matrix%ld, pivots, b, matrix%neq, ierr)
+   end function daskr_lapack_dense_solve
+
+   impure function daskr_lapack_banded_factorize(matrix, memory) result(ierr) bind(C)
+      type(matrix_c), intent(in) :: matrix
+      type(c_ptr), value :: memory
+      integer(c_int) :: ierr
+
+      real(c_double), pointer, contiguous :: values(:, :)
+      integer(c_int), pointer, contiguous :: pivots(:)
+
+      call arrays(matrix, values, pivots)
+      call dgbtrf(matrix%neq, matrix%neq, matrix%ml, matrix%mu, values, matrix%ld, &
+                  pivots, ierr)
+   end function daskr_lapack_banded_factorize
+
+   impure function daskr_lapack_banded_solve(matrix, b, memory) result(ierr) bind(C)
+      type(matrix_c), intent(in) :: matrix
+      real(c_double), intent(inout) :: b(matrix%neq)
+      type(c_ptr), value :: memory
+      integer(c_int) :: ierr
+
+      real(c_double), pointer, contiguous :: values(:, :)
+      integer(c_int), pointer, contiguous :: pivots(:)
+
+      call arrays(matrix, values, pivots)
+      call dgbtrs('N', matrix%neq, matrix%ml, matrix%mu, 1, values, matrix%ld, pivots, &
+                  b, matrix%neq, ierr)
+   end function daskr_lapack_banded_solve
 
 end module daskr_lapack

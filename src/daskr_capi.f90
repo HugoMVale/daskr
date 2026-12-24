@@ -5,8 +5,8 @@ module daskr_capi
 !! This module declares the interoperable types of the header (`daskr_config`,
 !! `daskr_statistics`, `daskr_krylov_options`, `daskr_ilu_options`, `daskr_newton_system`,
 !! `daskr_user_solver_functions`, `daskr_user_preconditioner_functions`,
-!! `daskr_sparse_matrix`, `daskr_sparse_solver_functions`) and the interfaces of the C
-!! callbacks. The layouts must match the header exactly: a change of one of them
+!! `daskr_matrix`, `daskr_matrix_functions`, `daskr_sparse_matrix`,
+!! `daskr_sparse_solver_functions`) and the interfaces of the C callbacks. The layouts must match the header exactly: a change of one of them
 !! is a change of the ABI (`DASKR_ABI_VERSION`).
 !!
 !! A `daskr_linear_solver *` and a `daskr_preconditioner *` of the header are objects of
@@ -40,7 +40,8 @@ module daskr_capi
 
    public :: config_c, statistics_c, krylov_options_c, ilu_options_c
    public :: newton_system_c, solver_functions_c
-   public :: preconditioner_functions_c, sparse_matrix_c, sparse_functions_c
+   public :: preconditioner_functions_c, matrix_c, matrix_functions_c, sparse_matrix_c, &
+      sparse_functions_c
    public :: res_c, jac_c, sparse_jac_c, roots_c
    public :: ABI_VERSION
    public :: illegal_null_handle, illegal_null_pointer, illegal_reentrant_call, &
@@ -171,6 +172,28 @@ module daskr_capi
          !! [[solver_destroy_c]].
    end type preconditioner_functions_c
 
+   type, bind(C) :: matrix_c
+   !! `daskr_matrix` of the header.
+      integer(c_int) :: neq = 0
+      integer(c_int) :: ml = 0
+      integer(c_int) :: mu = 0
+      integer(c_int) :: ld = 0
+      type(c_ptr) :: values = c_null_ptr
+      type(c_ptr) :: pivots = c_null_ptr
+   end type matrix_c
+
+   type, bind(C) :: matrix_functions_c
+   !! `daskr_matrix_functions` of the header.
+      type(c_funptr) :: initialize = c_null_funptr
+         !! [[matrix_initialize_c]].
+      type(c_funptr) :: factorize = c_null_funptr
+         !! [[matrix_factorize_c]].
+      type(c_funptr) :: solve = c_null_funptr
+         !! [[matrix_solve_c]].
+      type(c_funptr) :: destroy = c_null_funptr
+         !! [[solver_destroy_c]].
+   end type matrix_functions_c
+
    type, bind(C) :: sparse_matrix_c
    !! `daskr_sparse_matrix` of the header.
       integer(c_int) :: neq = 0
@@ -183,7 +206,7 @@ module daskr_capi
    type, bind(C) :: sparse_functions_c
    !! `daskr_sparse_solver_functions` of the header.
       type(c_funptr) :: initialize = c_null_funptr
-         !! [[sparse_initialize_c]].
+         !! [[matrix_initialize_c]].
       type(c_funptr) :: factorize = c_null_funptr
          !! [[sparse_factorize_c]].
       type(c_funptr) :: solve = c_null_funptr
@@ -277,14 +300,32 @@ module daskr_capi
          integer(c_int) :: ierr
       end function solver_solve_c
 
-      impure function sparse_initialize_c(matrix, data, memory) result(ierr) bind(C)
-      !! `initialize` of `daskr_sparse_solver_functions`.
-         import :: c_int, c_ptr, sparse_matrix_c
-         type(sparse_matrix_c), intent(in) :: matrix
+      impure function matrix_initialize_c(matrix, data, memory) result(ierr) bind(C)
+      !! `initialize` of `daskr_matrix_functions` and `daskr_sparse_solver_functions`.
+         import :: c_int, c_ptr
+         type(c_ptr), value :: matrix
+            !! A [[matrix_c]] or [[sparse_matrix_c]].
          type(c_ptr), value :: data
          type(c_ptr), intent(inout) :: memory
          integer(c_int) :: ierr
-      end function sparse_initialize_c
+      end function matrix_initialize_c
+
+      impure function matrix_factorize_c(matrix, memory) result(ierr) bind(C)
+      !! `factorize` of `daskr_matrix_functions`.
+         import :: c_int, c_ptr, matrix_c
+         type(matrix_c), intent(in) :: matrix
+         type(c_ptr), value :: memory
+         integer(c_int) :: ierr
+      end function matrix_factorize_c
+
+      impure function matrix_solve_c(matrix, b, memory) result(ierr) bind(C)
+      !! `solve` of `daskr_matrix_functions`.
+         import :: c_double, c_int, c_ptr, matrix_c
+         type(matrix_c), intent(in) :: matrix
+         real(c_double), intent(inout) :: b(*)
+         type(c_ptr), value :: memory
+         integer(c_int) :: ierr
+      end function matrix_solve_c
 
       impure function sparse_factorize_c(matrix, memory) result(ierr) bind(C)
       !! `factorize` of `daskr_sparse_solver_functions`.
@@ -353,6 +394,28 @@ module daskr_capi
       procedure :: precondition => c_linear_solver_precondition
       final :: c_linear_solver_final
    end type c_linear_solver
+
+   type, extends(dense_solver) :: c_dense_solver
+   !! Dense solver with the factorization of the user, in C.
+      type(matrix_functions_c) :: functions
+      type(c_memory) :: memory
+   contains
+      procedure :: initialize => c_dense_solver_initialize
+      procedure :: factorize => c_dense_solver_factorize
+      procedure :: backsolve => c_dense_solver_backsolve
+      final :: c_dense_solver_final
+   end type c_dense_solver
+
+   type, extends(banded_solver) :: c_banded_solver
+   !! Banded solver with the factorization of the user, in C.
+      type(matrix_functions_c) :: functions
+      type(c_memory) :: memory
+   contains
+      procedure :: initialize => c_banded_solver_initialize
+      procedure :: factorize => c_banded_solver_factorize
+      procedure :: backsolve => c_banded_solver_backsolve
+      final :: c_banded_solver_final
+   end type c_banded_solver
 
    type, extends(sparse_solver) :: c_sparse_solver
    !! Sparse solver with the factorization of the user, in C.
@@ -515,17 +578,18 @@ contains
    !! Calls the `initialize` of the user. Without it, the memory is `data`.
       class(c_memory), intent(inout) :: self
       type(c_funptr), intent(in) :: initialize
-         !! [[solver_initialize_c]], or [[sparse_initialize_c]] if `matrix` is present; or
+         !! [[solver_initialize_c]], or [[matrix_initialize_c]] if `matrix` is present; or
          !! `c_null_funptr`.
       type(c_funptr), intent(in) :: destroy
          !! [[solver_destroy_c]], or `c_null_funptr`.
       integer, intent(in) :: neq
       integer, intent(out) :: ierr
          !! `0`: success; `1`: out of memory; `-1`: illegal.
-      type(sparse_matrix_c), intent(in), optional :: matrix
+      type(c_ptr), intent(in), optional :: matrix
+         !! A [[matrix_c]] or [[sparse_matrix_c]].
 
       procedure(solver_initialize_c), pointer :: f
-      procedure(sparse_initialize_c), pointer :: f_sparse
+      procedure(matrix_initialize_c), pointer :: f_matrix
 
       ierr = 0
       call self%release()
@@ -533,8 +597,8 @@ contains
       if (.not. c_associated(initialize)) return
       self%pointer = c_null_ptr
       if (present(matrix)) then
-         call c_f_procpointer(initialize, f_sparse)
-         ierr = f_sparse(matrix, self%data, self%pointer)
+         call c_f_procpointer(initialize, f_matrix)
+         ierr = f_matrix(matrix, self%data, self%pointer)
       else
          call c_f_procpointer(initialize, f)
          ierr = f(int(neq, c_int), self%data, self%pointer)
@@ -645,12 +709,151 @@ contains
       call call_solve(f, self%memory%pointer, system, b, ierr)
    end subroutine c_linear_solver_precondition
 
+   impure subroutine c_dense_solver_initialize(self, neq, ierr)
+   !! Allocates the matrix, and calls the `initialize` of the user.
+      class(c_dense_solver), intent(inout) :: self
+      integer, intent(in) :: neq
+      integer, intent(out) :: ierr
+
+      type(matrix_c), target :: matrix
+
+      call self%dense_solver%initialize(neq, ierr)
+      if (ierr /= 0) return
+      call make_dense_matrix(self, matrix)
+      call self%memory%create(self%functions%initialize, self%functions%destroy, neq, &
+                              ierr, c_loc(matrix))
+   end subroutine c_dense_solver_initialize
+
+   impure subroutine c_dense_solver_factorize(self, ierr)
+      class(c_dense_solver), intent(inout) :: self
+      integer, intent(out) :: ierr
+
+      type(matrix_c) :: matrix
+
+      call make_dense_matrix(self, matrix)
+      call call_factorize(self%functions%factorize, matrix, self%memory%pointer, ierr)
+   end subroutine c_dense_solver_factorize
+
+   impure subroutine c_dense_solver_backsolve(self, b, ierr)
+      class(c_dense_solver), intent(inout) :: self
+      real(dp), intent(inout) :: b(:)
+      integer, intent(out) :: ierr
+
+      type(matrix_c) :: matrix
+
+      call make_dense_matrix(self, matrix)
+      call call_backsolve(self%functions%solve, matrix, self%memory%pointer, b, ierr)
+   end subroutine c_dense_solver_backsolve
+
+   impure subroutine c_dense_solver_final(self)
+   !! Release the memory of the user.
+      type(c_dense_solver), intent(inout) :: self
+
+      call self%memory%release()
+   end subroutine c_dense_solver_final
+
+   impure subroutine make_dense_matrix(solver, matrix)
+   !! The structure of C for the matrix of `solver` (see [[make_matrix]]).
+      class(c_dense_solver), intent(in), target :: solver
+      type(matrix_c), intent(out) :: matrix
+
+      matrix%neq = size(solver%matrix, 2)
+      matrix%ml = matrix%neq - 1
+      matrix%mu = matrix%neq - 1
+      matrix%ld = size(solver%matrix, 1)
+      matrix%values = c_loc(solver%matrix)
+      matrix%pivots = c_loc(solver%pivots)
+   end subroutine make_dense_matrix
+
+   impure subroutine c_banded_solver_initialize(self, neq, ierr)
+   !! Allocates the matrix, and calls the `initialize` of the user.
+      class(c_banded_solver), intent(inout) :: self
+      integer, intent(in) :: neq
+      integer, intent(out) :: ierr
+
+      type(matrix_c), target :: matrix
+
+      call self%banded_solver%initialize(neq, ierr)
+      if (ierr /= 0) return
+      call make_banded_matrix(self, matrix)
+      call self%memory%create(self%functions%initialize, self%functions%destroy, neq, &
+                              ierr, c_loc(matrix))
+   end subroutine c_banded_solver_initialize
+
+   impure subroutine c_banded_solver_factorize(self, ierr)
+      class(c_banded_solver), intent(inout) :: self
+      integer, intent(out) :: ierr
+
+      type(matrix_c) :: matrix
+
+      call make_banded_matrix(self, matrix)
+      call call_factorize(self%functions%factorize, matrix, self%memory%pointer, ierr)
+   end subroutine c_banded_solver_factorize
+
+   impure subroutine c_banded_solver_backsolve(self, b, ierr)
+      class(c_banded_solver), intent(inout) :: self
+      real(dp), intent(inout) :: b(:)
+      integer, intent(out) :: ierr
+
+      type(matrix_c) :: matrix
+
+      call make_banded_matrix(self, matrix)
+      call call_backsolve(self%functions%solve, matrix, self%memory%pointer, b, ierr)
+   end subroutine c_banded_solver_backsolve
+
+   impure subroutine c_banded_solver_final(self)
+   !! Release the memory of the user.
+      type(c_banded_solver), intent(inout) :: self
+
+      call self%memory%release()
+   end subroutine c_banded_solver_final
+
+   impure subroutine make_banded_matrix(solver, matrix)
+   !! The structure of C for the matrix of `solver` (see [[make_matrix]]).
+      class(c_banded_solver), intent(in), target :: solver
+      type(matrix_c), intent(out) :: matrix
+
+      matrix%neq = size(solver%matrix, 2)
+      matrix%ml = solver%ml
+      matrix%mu = solver%mu
+      matrix%ld = size(solver%matrix, 1)
+      matrix%values = c_loc(solver%matrix)
+      matrix%pivots = c_loc(solver%pivots)
+   end subroutine make_banded_matrix
+
+   impure subroutine call_factorize(fn, matrix, memory, ierr)
+   !! Calls the [[matrix_factorize_c]] `fn`.
+      type(c_funptr), intent(in) :: fn
+      type(matrix_c), intent(in) :: matrix
+      type(c_ptr), intent(in) :: memory
+      integer, intent(out) :: ierr
+
+      procedure(matrix_factorize_c), pointer :: f
+
+      call c_f_procpointer(fn, f)
+      ierr = f(matrix, memory)
+   end subroutine call_factorize
+
+   impure subroutine call_backsolve(fn, matrix, memory, b, ierr)
+   !! Calls the [[matrix_solve_c]] `fn`.
+      type(c_funptr), intent(in) :: fn
+      type(matrix_c), intent(in) :: matrix
+      type(c_ptr), intent(in) :: memory
+      real(dp), intent(inout) :: b(:)
+      integer, intent(out) :: ierr
+
+      procedure(matrix_solve_c), pointer :: f
+
+      call c_f_procpointer(fn, f)
+      ierr = f(matrix, b, memory)
+   end subroutine call_backsolve
+
    impure subroutine c_sparse_solver_analyze(self, ierr)
    !! Makes the pattern of C, and calls the `initialize` of the user.
       class(c_sparse_solver), intent(inout) :: self
       integer, intent(out) :: ierr
 
-      type(sparse_matrix_c) :: matrix
+      type(sparse_matrix_c), target :: matrix
 
       if (allocated(self%colptr0)) deallocate (self%colptr0)
       if (allocated(self%rowind0)) deallocate (self%rowind0)
@@ -663,7 +866,7 @@ contains
       self%rowind0 = self%rowind - 1
       call make_matrix(self, matrix)
       call self%memory%create(self%functions%initialize, self%functions%destroy, &
-                              int(matrix%neq), ierr, matrix)
+                              int(matrix%neq), ierr, c_loc(matrix))
    end subroutine c_sparse_solver_analyze
 
    impure subroutine c_sparse_solver_factorize(self, ierr)
@@ -990,6 +1193,51 @@ contains
       ! (See `release_linear_solver`)
       if (allocated(solver%preconditioner)) deallocate (solver%preconditioner)
    end function daskr_krylov_solver
+
+   impure function daskr_custom_dense_solver(jac, functions, data) result(h) &
+      bind(C, name='daskr_custom_dense_solver')
+   !! `daskr_custom_dense_solver`: NULL if memory runs out. Without functions, an object that
+   !! `daskr_initialize` rejects.
+      type(c_funptr), value :: jac
+      type(c_ptr), value :: functions
+      type(c_ptr), value :: data
+      type(c_ptr) :: h
+
+      type(c_dense_solver) :: solver
+      type(matrix_functions_c), pointer :: f
+
+      if (c_associated(functions)) then
+         call c_f_pointer(functions, f)
+         solver%functions = f
+      end if
+      solver%memory%data = data
+      if (c_associated(jac)) solver%jac => ctx_jac
+      h = new_linear_solver(solver, jac)
+   end function daskr_custom_dense_solver
+
+   impure function daskr_custom_banded_solver(ml, mu, jac, functions, data) result(h) &
+      bind(C, name='daskr_custom_banded_solver')
+   !! `daskr_custom_banded_solver`: as `daskr_custom_dense_solver`.
+      integer(c_int), value :: ml
+      integer(c_int), value :: mu
+      type(c_funptr), value :: jac
+      type(c_ptr), value :: functions
+      type(c_ptr), value :: data
+      type(c_ptr) :: h
+
+      type(c_banded_solver) :: solver
+      type(matrix_functions_c), pointer :: f
+
+      if (c_associated(functions)) then
+         call c_f_pointer(functions, f)
+         solver%functions = f
+      end if
+      solver%memory%data = data
+      solver%ml = ml
+      solver%mu = mu
+      if (c_associated(jac)) solver%jac => ctx_jac
+      h = new_linear_solver(solver, jac)
+   end function daskr_custom_banded_solver
 
    impure function daskr_sparse_solver(neq, colptr, rowind, jac, functions, data) &
       result(h) bind(C, name='daskr_sparse_solver')
@@ -1339,6 +1587,14 @@ contains
       type is (c_linear_solver)
          yes = incomplete(solver%functions%initialize, solver%functions%solve, &
                           solver%functions%destroy)
+      type is (c_dense_solver)
+         yes = .not. c_associated(solver%functions%factorize) &
+               .or. incomplete(solver%functions%initialize, solver%functions%solve, &
+                               solver%functions%destroy)
+      type is (c_banded_solver)
+         yes = .not. c_associated(solver%functions%factorize) &
+               .or. incomplete(solver%functions%initialize, solver%functions%solve, &
+                               solver%functions%destroy)
       type is (c_sparse_solver)
          yes = .not. c_associated(solver%functions%factorize) &
                .or. incomplete(solver%functions%initialize, solver%functions%solve, &

@@ -1,7 +1,6 @@
 # Linear solvers that need other libraries. Each one is a library of its own, so that `daskr`
-# has no dependencies. Static libraries.
+# has no dependencies. Static libraries, for Fortran and C.
 extras = {}
-c_api_inc = include_directories('../c/include')
 
 if get_option('build_shared')
   error('The libraries of `extras` need the static library: use -Dbuild_shared=false.')
@@ -24,18 +23,14 @@ if get_option('klu').enabled()
   klu_dep = dependency('KLU', required: false)
   if not klu_dep.found()
     klu_dep = cc.find_library('klu', has_headers: ['suitesparse/klu.h'])
-    klu_dep = declare_dependency(dependencies: klu_dep, include_directories: include_directories(
-      '/usr/include/suitesparse', is_system: true))
+    klu_dep = declare_dependency(dependencies: klu_dep, compile_args: '-DDASKR_SUITESPARSE_DIR')
   endif
   extras += {'klu': [files('klu/daskr_klu.f90', 'klu/daskr_klu.c'), klu_dep]}
 endif
 
 foreach name, extra : extras
-  extra_inc = []
-  if name == 'klu'
-    extra_inc = [c_api_inc, include_directories('klu/include')]
-    install_headers('klu/include/daskr/daskr_klu.h', subdir: 'daskr')
-  endif
+  extra_inc = include_directories('../c/include', name / 'include')
+  install_headers(name / 'include/daskr/daskr_@0@.h'.format(name), subdir: 'daskr')
   extra_lib = static_library(
     'daskr_' + name,
     sources: extra[0],
@@ -44,52 +39,47 @@ foreach name, extra : extras
     link_with: daskr_lib,
     install: true,
   )
-  if name == 'klu'
-    extra_lib_klu = extra_lib
-    extra_inc_klu = extra_inc
-  endif
-  if get_option('build_tests')
-    exe = executable(
-      'test-' + name,
-      sources: files(
-        name / 'test_@0@.f90'.format(name), '../test/solver_problem.f90', '../test/test_utils.f90',
-      ),
-      dependencies: extra[1],
-      link_with: [extra_lib, daskr_lib],
-      link_language: 'fortran',
-    )
-    if use_valgrind
-      test(name, valgrind, args: valgrind_args + [exe], suite: 'extras', timeout: 120)
-    else
-      test(name, exe, suite: 'extras')
-    endif
-  endif
-endforeach
-
-# The C interface of the KLU library
-if 'klu' in extras
-  klu_c = {
-    'dependencies': [klu_dep, cc.find_library('m', required: false)],
-    'include_directories': extra_inc_klu,
+  # Programs of C
+  extra_c = {
+    'dependencies': [extra[1], cc.find_library('m', required: false)],
     'c_args': ['-std=c99', '-Wall', '-Wextra', '-pedantic'],
-    'link_with': [extra_lib_klu, daskr_lib],
+    'link_with': [extra_lib, daskr_lib],
     'link_language': 'fortran',
   }
   if get_option('build_tests')
-    exe = executable(
-      'test-klu-c',
-      sources: files('klu/test_klu_c.c'),
-      implicit_include_directories: false,
-      kwargs: klu_c + {'include_directories': extra_inc_klu + [include_directories('../c/test')]},
-    )
-    if use_valgrind
-      test('klu_c', valgrind, args: valgrind_args + [exe], suite: 'extras', timeout: 300)
-    else
-      test('klu_c', exe, suite: 'extras')
-    endif
+    exes = {
+      name: executable(
+        'test-' + name,
+        sources: files(
+          name / 'test_@0@.f90'.format(name), '../test/solver_problem.f90',
+          '../test/test_utils.f90',
+        ),
+        dependencies: extra[1],
+        link_with: [extra_lib, daskr_lib],
+        link_language: 'fortran',
+      ),
+      name + '_c': executable(
+        'test-@0@-c'.format(name),
+        sources: files(name / 'test_@0@_c.c'.format(name)),
+        include_directories: [extra_inc, include_directories('../c/test')],
+        kwargs: extra_c,
+      ),
+    }
+    foreach t, exe : exes
+      if use_valgrind
+        test(t, valgrind, args: valgrind_args + [exe], suite: 'extras', timeout: 300)
+      else
+        test(t, exe, suite: 'extras')
+      endif
+    endforeach
   endif
-  if get_option('build_examples')
-    exe = executable('example-klu', sources: files('klu/example_klu.c'), kwargs: klu_c)
+  if get_option('build_examples') and name == 'klu'
+    exe = executable(
+      'example-klu',
+      sources: files('klu/example_klu.c'),
+      include_directories: extra_inc,
+      kwargs: extra_c,
+    )
     test('example_klu', exe, suite: 'example')
   endif
-endif
+endforeach

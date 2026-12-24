@@ -168,10 +168,9 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_NOT_INITIALIZED = 40,
     /** No integration was started (daskr_start()). */
     DASKR_ILLEGAL_NOT_STARTED = 41,
-    /** A required callback is NULL (`res`, `roots` if `nroots > 0`, or of the
-     *  functions of daskr_user_solver(), daskr_sparse_solver() or
-     *  daskr_user_preconditioner()), or one of these three received `destroy` without
-     *  `initialize`. */
+    /** A required callback is NULL (`res`, `roots` if `nroots > 0`, or of a
+     *  table of functions: daskr_user_solver_functions, daskr_matrix_functions, ...), or a
+     *  table has `destroy` without `initialize`. */
     DASKR_ILLEGAL_CALLBACK = 42,
     /** An array has a wrong size (`ntol` is not 1 or `neq`). */
     DASKR_ILLEGAL_SIZE = 43,
@@ -462,6 +461,48 @@ typedef struct {
 } daskr_user_solver_functions;
 
 /**
+ * @brief A dense or banded matrix, as the functions of daskr_custom_dense_solver() and
+ *        daskr_custom_banded_solver() see it. The arrays stay valid, at the same address,
+ *        until `destroy`.
+ */
+typedef struct {
+    /** Problem size. */
+    int neq;
+    /** Lower half-bandwidth; `neq - 1` for a dense matrix. */
+    int ml;
+    /** Upper half-bandwidth; `neq - 1` for a dense matrix. */
+    int mu;
+    /** Distance of two elements of a row in `values`. */
+    int ld;
+    /** The elements, stored as in daskr_jac_fn, which is the storage of LAPACK. `factorize` can
+     *  overwrite all the `ld*neq` values, for instance with the factors: they are evaluated
+     *  again before the next call. */
+    double *values;
+    /** Space for `neq` integers, for the use of `factorize` and `solve`. */
+    int *pivots;
+} daskr_matrix;
+
+/**
+ * @brief The factorization of daskr_custom_dense_solver() and daskr_custom_banded_solver().
+ *        `factorize` and `solve` are required.
+ *
+ * The return values of `factorize` and `solve`, and the `memory`, are as in
+ * daskr_user_solver_functions. A solver that works in `values` and `pivots` needs no memory.
+ */
+typedef struct {
+    /** Allocates the memory of a copy. `data` is that of the constructor. Returns as
+     *  `initialize` of daskr_user_solver_functions. */
+    int (*initialize)(const daskr_matrix *matrix, void *data, void **memory);
+    /** Factorizes the matrix. */
+    int (*factorize)(const daskr_matrix *matrix, void *memory);
+    /** Solves with the factors of the last `factorize`; the solution replaces `b` (`neq`
+     *  elements). */
+    int (*solve)(const daskr_matrix *matrix, double *b, void *memory);
+    /** Releases `memory`. NULL if there is nothing to release. */
+    void (*destroy)(void *memory);
+} daskr_matrix_functions;
+
+/**
  * @brief A sparse matrix, by columns, as the functions of daskr_sparse_solver() see it. All
  *        indices start at 0. The arrays stay valid, at the same address, until `destroy`.
  */
@@ -593,6 +634,26 @@ DASKR_EXTERN daskr_linear_solver *daskr_banded_solver(int ml, int mu, daskr_jac_
  */
 DASKR_EXTERN daskr_linear_solver *daskr_krylov_solver(
     const daskr_preconditioner *preconditioner, const daskr_krylov_options *options);
+
+/**
+ * @brief daskr_dense_solver() with the factorization of another library (experimental: the
+ *        interface can still change). daskr_lapack_dense_solver(), of the separate library
+ *        `daskr_lapack`, is one ready to use.
+ *
+ * @param jac        Evaluates the matrix; NULL: finite differences.
+ * @param functions  The factorization (copied); required (daskr_initialize() reports NULL as
+ *                   illegal).
+ * @param data       As in daskr_user_solver().
+ */
+DASKR_EXTERN daskr_linear_solver *daskr_custom_dense_solver(
+    daskr_jac_fn jac, const daskr_matrix_functions *functions, void *data);
+
+/**
+ * @brief daskr_banded_solver() with the factorization of another library; see
+ *        daskr_custom_dense_solver().
+ */
+DASKR_EXTERN daskr_linear_solver *daskr_custom_banded_solver(
+    int ml, int mu, daskr_jac_fn jac, const daskr_matrix_functions *functions, void *data);
 
 /**
  * @brief Direct method with a sparse iteration matrix (experimental: the interface can still

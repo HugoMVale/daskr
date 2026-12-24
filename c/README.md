@@ -197,6 +197,8 @@ creates and `daskr_initialize` receives:
 | `daskr_dense_solver(jac)` | direct, dense matrix |
 | `daskr_banded_solver(ml, mu, jac)` | direct, banded matrix with half-bandwidths `ml` and `mu` |
 | `daskr_krylov_solver(preconditioner, &options)` | preconditioned GMRES |
+| `daskr_lapack_dense_solver(jac)`, `daskr_lapack_banded_solver(ml, mu, jac)` | as above, with LAPACK, in the separate library `daskr_lapack` |
+| `daskr_custom_dense_solver(jac, &functions, data)`, `daskr_custom_banded_solver(ml, mu, jac, &functions, data)` | as above, with the factorization of another library: see [below](#lapack-and-other-libraries-experimental) |
 | `daskr_sparse_solver(neq, colptr, rowind, jac, &functions, data)` | direct, sparse matrix, with the factorization of another library: see [below](#sparse-solvers-experimental) |
 | `daskr_klu_solver(neq, colptr, rowind, jac)` | the same with KLU, in the separate library `daskr_klu` |
 | `daskr_user_solver(&functions, data)` | your own, see [below](#writing-a-linear-solver-experimental) |
@@ -237,6 +239,23 @@ daskr_preconditioner_destroy(p);
   preconditioner is reported as `DASKR_ILLEGAL_PRECONDITIONER`, and the message names it.
 - The calls of `res` made by a preconditioner are counted separately, in `nre_precond` of
   `daskr_statistics`; the total is `nre + nre_precond`.
+
+## LAPACK and other libraries (experimental)
+
+The dense and banded solvers use LINPACK, which is part of daskr. For full matrices from about
+50 equations, an optimized LAPACK is faster. `daskr_lapack`, a separate library, uses it. It is
+built with `-Dlapack=enabled`, as a static library.
+
+```c
+#include <daskr/daskr_lapack.h>
+
+daskr_linear_solver *ls = daskr_lapack_dense_solver(jac);   /* or NULL: finite differences */
+```
+
+For another library, `daskr_custom_dense_solver` and `daskr_custom_banded_solver` receive a
+table of functions, `daskr_matrix_functions`, with `factorize` and `solve`, and optionally
+`initialize` and `destroy`. daskr evaluates the matrix, and the functions receive it as a
+`daskr_matrix`, in the storage of LAPACK. `factorize` can write the factors over the matrix.
 
 ## Sparse solvers (experimental)
 

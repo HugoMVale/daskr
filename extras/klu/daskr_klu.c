@@ -2,7 +2,11 @@
  * because the layout of the structure klu_common depends on the version of SuiteSparse. */
 #include "daskr/daskr_klu.h"
 
+#ifdef DASKR_SUITESPARSE_DIR
+#include <suitesparse/klu.h>
+#else
 #include <klu.h>
+#endif
 #include <stdlib.h>
 
 typedef struct {

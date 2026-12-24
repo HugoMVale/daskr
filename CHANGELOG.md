@@ -22,8 +22,10 @@ change.
 - Migration notes, from 0.2.0 and from the original DASKR: `doc/migration.md`.
 - Sparse direct solvers in C: `daskr_sparse_solver`, with the factorization of another library as
   a table of functions, and `daskr_klu_solver`, in the library `daskr_klu`. Experimental.
-- Optional libraries `daskr_lapack` (option `lapack` of meson; Fortran) and `daskr_klu` (option
-  `klu`; Fortran and C), with solvers of these types.
+- Dense and banded solvers in C with the factorization of another library:
+  `daskr_custom_dense_solver`, `daskr_custom_banded_solver`. Experimental.
+- Optional libraries `daskr_lapack` (option `lapack` of meson) and `daskr_klu` (option `klu`),
+  with solvers of these types, for Fortran and C.
 
 ### Removed
 

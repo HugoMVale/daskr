@@ -18,12 +18,14 @@ The options (`meson configure builddir` lists them all):
 
 | Option             | Values                                | Default | Meaning |
 |--------------------|---------------------------------------|---------|---------|
-| `lapack`           | `enabled`, `disabled`                 | `disabled` | Build the library `daskr_lapack`: linear solvers with LAPACK. |
+| `lapack`           | `enabled`, `disabled`                 | `disabled` | Build the library `daskr_lapack`: linear solvers with LAPACK, for Fortran and C. It uses OpenBLAS if it is found, or else the LAPACK of the system (Accelerate on macOS). |
 | `klu`              | `enabled`, `disabled`                 | `disabled` | Build the library `daskr_klu`: sparse linear solver with KLU, of SuiteSparse (LGPL), for Fortran and C. |
 | `build_shared`     | `true`, `false`                       | `false` | Build a shared library instead of a static one (see below). |
 | `build_tests`      | `true`, `false`                       | `false` | Build the tests (Fortran and C), and the reference tests. |
 | `build_examples`   | `true`, `false`                       | `false` | Build the examples (Fortran, and C as tests of the suite `example`). |
 | `valgrind_tests`   | `true`, `false`                       | `false` | Run the tests under Valgrind (needs `valgrind`). |
+
+The libraries `daskr_lapack` and `daskr_klu` are static, and need a static `daskr`.
 
 Installation puts the library in the library directory of meson (`lib` or `lib64`), the header in `include/daskr/daskr.h`, the Fortran
 module files in `include/daskr`, and the licenses in `share/licenses/daskr`.
