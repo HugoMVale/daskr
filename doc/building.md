@@ -39,7 +39,8 @@ Installation puts the libraries in the library directory of meson, the header in
 ### Compiling a program
 
 `pkg-config` knows the paths and the libraries. If the prefix is not a standard one, tell it
-where to look: `export PKG_CONFIG_PATH=<library directory>/pkgconfig`.
+where to look: `export PKG_CONFIG_PATH=<library directory>/pkgconfig`. The `pkg-config` of conda works
+only if the library directory is `lib`: use `--libdir=lib`.
 
 | Program | Command |
 | ------- | ------- |

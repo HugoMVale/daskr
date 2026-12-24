@@ -105,8 +105,9 @@ jobs:
           INCDIR=$(dirname "$(find stage_static -name 'daskr.mod' | head -n 1)")
           gfortran -I"$INCDIR" consumer.f90 -L"$LIBDIR" -ldaskr -o consumer_f
           ./consumer_f
-          # With the optional libraries, found by pkg-config
-          meson setup build_install_extras --prefix="$PWD/stage_extras" -Dlapack=enabled -Dklu=enabled
+          # With the optional libraries, found by pkg-config (that of conda expects `lib`)
+          meson setup build_install_extras --prefix="$PWD/stage_extras" --libdir=lib \
+            -Dlapack=enabled -Dklu=enabled
           meson install -C build_install_extras
           cat > extras.f90 <<'EOF'
           program extras
@@ -120,8 +121,7 @@ jobs:
              print '(a, i0)', 'elements of the pattern: ', size(klu%rowind)
           end program extras
           EOF
-          EXTRASDIR=$(dirname "$(find stage_extras -name 'libdaskr.a' | head -n 1)")
-          export PKG_CONFIG_PATH="$PWD/$EXTRASDIR/pkgconfig:$PKG_CONFIG_PATH"
+          export PKG_CONFIG_PATH="$PWD/stage_extras/lib/pkgconfig:$PKG_CONFIG_PATH"
           gfortran extras.f90 $(pkg-config --cflags --libs daskr_klu daskr_lapack) -o extras_f
           ./extras_f
           gcc -std=c99 -Istage_static/include -c consumer.c -o consumer_static.o
