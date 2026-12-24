@@ -426,6 +426,7 @@ module daskr_capi
       integer(c_int), allocatable :: rowind0(:)
          !! `rowind`, from 0.
    contains
+      procedure :: clone => c_sparse_solver_clone
       procedure :: analyze => c_sparse_solver_analyze
       procedure :: factorize => c_sparse_solver_factorize
       procedure :: backsolve => c_sparse_solver_backsolve
@@ -856,12 +857,40 @@ contains
       ierr = f(matrix, b, memory)
    end subroutine call_backsolve
 
+   impure subroutine c_sparse_solver_clone(self, copy, ierr)
+   !! Copies the pattern and the functions. (There are no extensions of this type.)
+      class(c_sparse_solver), intent(in) :: self
+      class(base_linear_solver), allocatable, intent(out) :: copy
+      integer, intent(out) :: ierr
+
+      type(c_sparse_solver), allocatable :: new
+      integer :: i
+
+      allocate (new, stat=ierr)
+      if (ierr /= 0) return
+      new%jac => self%jac
+      new%functions = self%functions
+      new%memory = self%memory
+      if (allocated(self%colptr) .and. allocated(self%rowind)) then
+         allocate (new%colptr(size(self%colptr)), new%rowind(size(self%rowind)), stat=ierr)
+         if (ierr /= 0) return
+         do i = 1, size(self%colptr)
+            new%colptr(i) = self%colptr(i)
+         end do
+         do i = 1, size(self%rowind)
+            new%rowind(i) = self%rowind(i)
+         end do
+      end if
+      call move_alloc(new, copy)
+   end subroutine c_sparse_solver_clone
+
    impure subroutine c_sparse_solver_analyze(self, ierr)
    !! Makes the pattern of C, and calls the `initialize` of the user.
       class(c_sparse_solver), intent(inout) :: self
       integer, intent(out) :: ierr
 
       type(sparse_matrix_c), target :: matrix
+      integer :: j
 
       if (allocated(self%colptr0)) deallocate (self%colptr0)
       if (allocated(self%rowind0)) deallocate (self%rowind0)
@@ -870,8 +899,12 @@ contains
          ierr = 1
          return
       end if
-      self%colptr0 = self%colptr - 1
-      self%rowind0 = self%rowind - 1
+      do j = 1, size(self%colptr)
+         self%colptr0(j) = self%colptr(j) - 1
+      end do
+      do j = 1, size(self%rowind)
+         self%rowind0(j) = self%rowind(j) - 1
+      end do
       call make_matrix(self, matrix)
       call self%memory%create(self%functions%initialize, self%functions%destroy, &
                               int(matrix%neq), ierr, c_loc(matrix))
@@ -1026,7 +1059,16 @@ contains
       type(capi_context), intent(inout) :: ctx
       character(len=*), intent(in) :: text
 
-      ctx%message = trim(text)//c_null_char
+      integer :: i, n
+
+      ! (Loops: `trim(text)//c_null_char` allocates a temporary string)
+      n = min(len_trim(text), len(ctx%message) - 1)
+      do i = 1, n
+         ctx%message(i:i) = text(i:i)
+      end do
+      do i = n + 1, len(ctx%message)
+         ctx%message(i:i) = c_null_char
+      end do
    end subroutine set_message
 
    impure subroutine store(ctx, status, code)
@@ -1195,7 +1237,7 @@ contains
       end if
       if (c_associated(preconditioner)) then
          call c_f_pointer(preconditioner, p)
-         allocate (solver%preconditioner, source=p%preconditioner, stat=ierr)
+         call p%preconditioner%clone(solver%preconditioner, ierr)
          if (ierr /= 0) return
       end if
       h = new_linear_solver(solver, c_null_funptr)
@@ -1287,8 +1329,13 @@ contains
             call c_f_pointer(rowind, ri, [nnz])
             allocate (solver%colptr(neq + 1), solver%rowind(nnz), stat=ierr)
             if (ierr /= 0) return
-            solver%colptr = cp + 1
-            solver%rowind = ri + 1
+            ! (Loops: with flang, an array expression can need a temporary array)
+            do j = 1, neq + 1
+               solver%colptr(j) = cp(j) + 1
+            end do
+            do j = 1, nnz
+               solver%rowind(j) = ri(j) + 1
+            end do
          end if
       end if
       h = new_linear_solver(solver, jac)
@@ -1342,7 +1389,7 @@ contains
       h = c_null_ptr
       allocate (p, stat=ierr)
       if (ierr /= 0) return
-      allocate (p%solver, source=solver, stat=ierr)
+      call solver%clone(p%solver, ierr)
       if (ierr /= 0) then
          deallocate (p)
          return
@@ -1448,7 +1495,7 @@ contains
       h = c_null_ptr
       allocate (p, stat=ierr)
       if (ierr /= 0) return
-      allocate (p%preconditioner, source=preconditioner, stat=ierr)
+      call preconditioner%clone(p%preconditioner, ierr)
       if (ierr /= 0) then
          deallocate (p)
          return

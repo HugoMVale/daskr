@@ -30,6 +30,8 @@ module daskr_krylov
          !! Maximum number of restarts of GMRES (`iwork(26)`, `nrmax`); `0` is legal.
       class(base_preconditioner), allocatable :: preconditioner
          !! Left preconditioner, if any.
+      logical, private :: incomplete = .false.
+         !! There was no memory for the copy of the preconditioner.
       integer, private :: maxl = 0
          !! `max_dimension`, or its default value.
       integer, private :: kmp = 0
@@ -53,6 +55,7 @@ module daskr_krylov
       real(dp), allocatable, private :: z(:)
          !! Solution of GMRES for the current restart, `(neq)`.
    contains
+      procedure :: clone => krylov_solver_clone
       procedure :: initialize => krylov_solver_initialize
       procedure :: setup => krylov_solver_setup
       procedure :: solve => krylov_solver_solve
@@ -68,7 +71,7 @@ contains
    impure function new_krylov_solver(preconditioner, max_dimension, orthogonalization, &
                                      max_restarts, tolerance) result(solver)
    !! Krylov solver with a copy of `preconditioner`; see the components of
-   !! [[krylov_solver]].
+   !! [[krylov_solver]]. If memory runs out, `initialize` of the solver says so.
       class(base_preconditioner), intent(in), optional :: preconditioner
       integer, intent(in), optional :: max_dimension
       integer, intent(in), optional :: orthogonalization
@@ -76,14 +79,47 @@ contains
       real(dp), intent(in), optional :: tolerance
       type(krylov_solver) :: solver
 
+      integer :: ierr
+
       if (present(preconditioner)) then
-         allocate (solver%preconditioner, source=preconditioner)
+         call preconditioner%clone(solver%preconditioner, ierr)
+         solver%incomplete = ierr /= 0
       end if
       if (present(max_dimension)) solver%max_dimension = max_dimension
       if (present(orthogonalization)) solver%orthogonalization = orthogonalization
       if (present(max_restarts)) solver%max_restarts = max_restarts
       if (present(tolerance)) solver%tolerance = tolerance
    end function new_krylov_solver
+
+   impure subroutine krylov_solver_clone(self, copy, ierr)
+   !! Copies the options and the preconditioner.
+      class(krylov_solver), intent(in) :: self
+      class(base_linear_solver), allocatable, intent(out) :: copy
+      integer, intent(out) :: ierr
+
+      type(krylov_solver), allocatable :: new
+
+      select type (self)
+      type is (krylov_solver)
+         allocate (new, stat=ierr)
+         if (ierr /= 0) return
+         new%iterative = self%iterative
+         new%has_setup = self%has_setup
+         new%tolerance = self%tolerance
+         new%max_dimension = self%max_dimension
+         new%orthogonalization = self%orthogonalization
+         new%max_restarts = self%max_restarts
+         new%incomplete = self%incomplete
+         if (allocated(self%preconditioner)) then
+            call self%preconditioner%clone(new%preconditioner, ierr)
+         end if
+         if (ierr == 0) call move_alloc(new, copy)
+      class default
+         ! An extension: all its components
+         allocate (copy, mold=self, stat=ierr)
+         if (ierr == 0) copy = self
+      end select
+   end subroutine krylov_solver_clone
 
    impure subroutine krylov_solver_initialize(self, neq, ierr)
    !! Checks the options, allocates the work arrays, and initializes the preconditioner.
@@ -94,6 +130,8 @@ contains
       integer :: maxl
 
       call krylov_solver_free(self)
+      ierr = 1
+      if (self%incomplete) return
       self%iterative = .true.
       self%has_setup = .false.
       if (allocated(self%preconditioner)) self%has_setup = self%preconditioner%has_setup

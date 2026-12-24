@@ -261,11 +261,16 @@ contains
             knew = bdf%k
 
             if (bdf%k /= 1) then
-               newton%delta = bdf%phi(:, kp1) + newton%e
+               ! (Loops, here and below: an array expression can need a temporary array)
+               do i = 1, neq
+                  newton%delta(i) = bdf%phi(i, kp1) + newton%e(i)
+               end do
                erkm1 = bdf%sigma(bdf%k)*vnorm(newton%delta)
                terkm1 = bdf%k*erkm1
                if (bdf%k > 2) then
-                  newton%delta = newton%delta + bdf%phi(:, bdf%k)
+                  do i = 1, neq
+                     newton%delta(i) = newton%delta(i) + bdf%phi(i, bdf%k)
+                  end do
                   erkm2 = bdf%sigma(bdf%k - 1)*vnorm(newton%delta)
                   terkm2 = (bdf%k - 1)*erkm2
                   lower = .not. (max(terkm1, terkm2) > terk)
@@ -387,7 +392,9 @@ contains
 
             ! Estimate the error at order `k+1`, unless the order is already the maximum,
             ! the step size was not constant, or the previous step raised the order.
-            newton%delta = newton%e - bdf%phi(:, kp2)
+            do i = 1, neq
+               newton%delta(i) = newton%e(i) - bdf%phi(i, kp2)
+            end do
             erkp1 = (one/(bdf%k + 2))*vnorm(newton%delta)
             terkp1 = (bdf%k + 2)*erkp1
             if (bdf%k > 1) then

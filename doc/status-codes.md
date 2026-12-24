@@ -43,4 +43,6 @@ the argument and call again. In the calculation of the initial values, every fai
 Running out of memory is a status, not a stop: `initialize` and `start` return
 `DASKR_OUT_OF_MEMORY`, and then the solver is not initialized, or not started, but it stays
 valid (in C, `daskr_create` returns `NULL`). A size that needs an array of more than
-`huge(0)` elements gives the same status.
+`huge(0)` elements gives the same status. This covers all the arrays whose size depends on the
+problem. The compiler itself allocates some blocks of a few bytes (flang without optimization
+also temporary arrays in each step); if even these fail, the program can stop.
