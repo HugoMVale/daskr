@@ -100,7 +100,7 @@ contains
       type(newton_system) :: system
       integer :: ires_user, nre, nre_precond
 
-      call open_system(system, problem, t, y, ydot, cj, wt)
+      call open_system(system, problem, self%neq, t, y, ydot, cj, wt)
       system%h = h
       system%residual => delta
       call self%solver%setup(system, ierr)
@@ -145,7 +145,7 @@ contains
       type(newton_system) :: system
       integer :: ires_user, nre, nre_precond
 
-      call open_system(system, problem, t, y, ydot, cj, wt)
+      call open_system(system, problem, self%neq, t, y, ydot, cj, wt)
       if (self%iterative) then
          system%residual => savr
          system%tolerance = epslin
@@ -193,7 +193,7 @@ contains
       type(newton_system) :: system
       integer :: ires_user, nre, nre_precond
 
-      call open_system(system, problem, t, y, ydot, cj, wt)
+      call open_system(system, problem, self%neq, t, y, ydot, cj, wt)
       if (self%iterative) then
          system%residual => savr
          system%tolerance = epslin

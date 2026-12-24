@@ -189,11 +189,12 @@ contains
    pure subroutine dgefa(a, lda, n, ipvt, info)
    !! LU factorization of a dense matrix by Gaussian elimination with partial pivoting.
    !!
-   !! Port of the LINPACK routine `dgefa` (Cleve Moler, version of 08/14/78). The columns
-   !! are updated with `axpy`, as in the original: it returns at once for a zero
-   !! multiplier, which saves most of the work for matrices with many zeros.
+   !! Port of the LINPACK routine `dgefa` (Cleve Moler, version of 08/14/78). As in the
+   !! original, nothing is done for a zero multiplier, which saves most of the work for
+   !! matrices with many zeros. The updates of the columns are loops here, and calls of `axpy`
+   !! in the original: with a few equations, the calls take a noticeable time.
 
-      use daskr_vector, only: axpy, iamax
+      use daskr_vector, only: iamax
 
       integer, intent(in) :: lda
          !! Leading dimension of `a`.
@@ -209,7 +210,7 @@ contains
          !! `0`: normal return; `k`: `U(k,k) == 0`. The latter is not an error here, but
          !! [[dgesl]] would divide by zero.
 
-      integer :: j, k, l
+      integer :: i, j, k, l
       real(dp) :: t
 
       info = 0
@@ -244,7 +245,10 @@ contains
                a(l, j) = a(k, j)
                a(k, j) = t
             end if
-            call axpy(n - k, t, a(k + 1, k), a(k + 1, j))
+            if (t == zero) cycle
+            do i = k + 1, n
+               a(i, j) = a(i, j) + t*a(i, k)
+            end do
          end do
 
       end do
@@ -262,7 +266,7 @@ contains
    !! by zero occurs if the factor `U` has a zero on the diagonal, which does not happen
    !! if [[dgefa]] returned `info == 0`.
 
-      use daskr_vector, only: axpy, dot
+      use daskr_vector, only: dot
 
       integer, intent(in) :: lda
          !! Leading dimension of `a`.
@@ -277,7 +281,7 @@ contains
       integer, intent(in) :: job
          !! `0`: solve `A*x = b`; nonzero: solve `transpose(A)*x = b`.
 
-      integer :: k, l
+      integer :: i, k, l
       real(dp) :: t
 
       if (job == 0) then
@@ -290,14 +294,20 @@ contains
                b(l) = b(k)
                b(k) = t
             end if
-            call axpy(n - k, t, a(k + 1, k), b(k + 1))
+            if (t == zero) cycle
+            do i = k + 1, n
+               b(i) = b(i) + t*a(i, k)
+            end do
          end do
 
          ! Solve U*x = y
          do k = n, 1, -1
             b(k) = b(k)/a(k, k)
             t = -b(k)
-            call axpy(k - 1, t, a(1, k), b(1))
+            if (t == zero) cycle
+            do i = 1, k - 1
+               b(i) = b(i) + t*a(i, k)
+            end do
          end do
 
       else
