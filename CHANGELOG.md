@@ -19,6 +19,8 @@ change.
 - Linear solvers written in C: `daskr_user_solver`, with the functions of a
   `daskr_user_solver_functions`. They receive the system as a `daskr_newton_system`, and can
   evaluate residuals with `daskr_eval_residual`. Experimental, as in Fortran.
+- Guide "Choosing a linear solver", `doc/linear-solvers.md`, with a benchmark that runs with one
+  command.
 - Migration notes, from 0.2.0 and from the original DASKR: `doc/migration.md`.
 - Sparse direct solvers in C: `daskr_sparse_solver`, with the factorization of another library as
   a table of functions, and `daskr_klu_solver`, in the library `daskr_klu`. Experimental.

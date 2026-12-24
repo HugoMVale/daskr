@@ -10,7 +10,7 @@ module daskr_capi
 !! is a change of the ABI (`DASKR_ABI_VERSION`).
 !!
 !! A `daskr_linear_solver *` and a `daskr_preconditioner *` of the header are objects of
-!! [[linear_solver_handle]] and [[preconditioner_handle]], which hold an object of the
+!! `linear_solver_handle` and `preconditioner_handle`, which hold an object of the
 !! Fortran API. The callbacks receive the context of the solver as their `data`, and call
 !! the functions of the user with the pointer of the user.
 
@@ -149,27 +149,27 @@ module daskr_capi
       integer(c_int) :: iterative = 0
       real(c_double) :: tolerance = 0
       type(c_funptr) :: initialize = c_null_funptr
-         !! [[solver_initialize_c]].
+         !! `solver_initialize_c`.
       type(c_funptr) :: setup = c_null_funptr
-         !! [[solver_setup_c]].
+         !! `solver_setup_c`.
       type(c_funptr) :: solve = c_null_funptr
-         !! [[solver_solve_c]].
+         !! `solver_solve_c`.
       type(c_funptr) :: precondition = c_null_funptr
-         !! [[solver_solve_c]].
+         !! `solver_solve_c`.
       type(c_funptr) :: destroy = c_null_funptr
-         !! [[solver_destroy_c]].
+         !! `solver_destroy_c`.
    end type solver_functions_c
 
    type, bind(C) :: preconditioner_functions_c
    !! `daskr_user_preconditioner_functions` of the header.
       type(c_funptr) :: initialize = c_null_funptr
-         !! [[solver_initialize_c]].
+         !! `solver_initialize_c`.
       type(c_funptr) :: setup = c_null_funptr
-         !! [[solver_setup_c]].
+         !! `solver_setup_c`.
       type(c_funptr) :: solve = c_null_funptr
-         !! [[solver_solve_c]].
+         !! `solver_solve_c`.
       type(c_funptr) :: destroy = c_null_funptr
-         !! [[solver_destroy_c]].
+         !! `solver_destroy_c`.
    end type preconditioner_functions_c
 
    type, bind(C) :: matrix_c
@@ -185,13 +185,13 @@ module daskr_capi
    type, bind(C) :: matrix_functions_c
    !! `daskr_matrix_functions` of the header.
       type(c_funptr) :: initialize = c_null_funptr
-         !! [[matrix_initialize_c]].
+         !! `matrix_initialize_c`.
       type(c_funptr) :: factorize = c_null_funptr
-         !! [[matrix_factorize_c]].
+         !! `matrix_factorize_c`.
       type(c_funptr) :: solve = c_null_funptr
-         !! [[matrix_solve_c]].
+         !! `matrix_solve_c`.
       type(c_funptr) :: destroy = c_null_funptr
-         !! [[solver_destroy_c]].
+         !! `solver_destroy_c`.
    end type matrix_functions_c
 
    type, bind(C) :: sparse_matrix_c
@@ -206,13 +206,13 @@ module daskr_capi
    type, bind(C) :: sparse_functions_c
    !! `daskr_sparse_solver_functions` of the header.
       type(c_funptr) :: initialize = c_null_funptr
-         !! [[matrix_initialize_c]].
+         !! `matrix_initialize_c`.
       type(c_funptr) :: factorize = c_null_funptr
-         !! [[sparse_factorize_c]].
+         !! `sparse_factorize_c`.
       type(c_funptr) :: solve = c_null_funptr
-         !! [[sparse_solve_c]].
+         !! `sparse_solve_c`.
       type(c_funptr) :: destroy = c_null_funptr
-         !! [[solver_destroy_c]].
+         !! `solver_destroy_c`.
    end type sparse_functions_c
 
    abstract interface
@@ -366,7 +366,7 @@ module daskr_capi
       logical :: owned = .false.
          !! `initialize` of the user created it.
       type(c_funptr) :: destroy = c_null_funptr
-         !! [[solver_destroy_c]] for the memory that is owned.
+         !! `solver_destroy_c` for the memory that is owned.
    contains
       procedure :: create => c_memory_create
       procedure :: release => c_memory_release
@@ -435,7 +435,7 @@ module daskr_capi
    type :: linear_solver_handle
    !! What a `daskr_linear_solver *` points to.
       class(base_linear_solver), allocatable :: solver
-         !! If it has a routine `jac`, that is [[ctx_jac]] or [[ctx_sparse_jac]], which
+         !! If it has a routine `jac`, that is `ctx_jac` or `ctx_sparse_jac`, which
          !! calls `jac`.
       type(c_funptr) :: jac = c_null_funptr
          !! [[jac_c]] or [[sparse_jac_c]]; else `c_null_funptr`.
@@ -578,10 +578,10 @@ contains
    !! Calls the `initialize` of the user. Without it, the memory is `data`.
       class(c_memory), intent(inout) :: self
       type(c_funptr), intent(in) :: initialize
-         !! [[solver_initialize_c]], or [[matrix_initialize_c]] if `matrix` is present; or
+         !! `solver_initialize_c`, or `matrix_initialize_c` if `matrix` is present; or
          !! `c_null_funptr`.
       type(c_funptr), intent(in) :: destroy
-         !! [[solver_destroy_c]], or `c_null_funptr`.
+         !! `solver_destroy_c`, or `c_null_funptr`.
       integer, intent(in) :: neq
       integer, intent(out) :: ierr
          !! `0`: success; `1`: out of memory; `-1`: illegal.
@@ -753,7 +753,7 @@ contains
    end subroutine c_dense_solver_final
 
    impure subroutine make_dense_matrix(solver, matrix)
-   !! The structure of C for the matrix of `solver` (see [[make_matrix]]).
+   !! The structure of C for the matrix of `solver` (see `make_matrix`).
       class(c_dense_solver), intent(in), target :: solver
       type(matrix_c), intent(out) :: matrix
 
@@ -809,7 +809,7 @@ contains
    end subroutine c_banded_solver_final
 
    impure subroutine make_banded_matrix(solver, matrix)
-   !! The structure of C for the matrix of `solver` (see [[make_matrix]]).
+   !! The structure of C for the matrix of `solver` (see `make_matrix`).
       class(c_banded_solver), intent(in), target :: solver
       type(matrix_c), intent(out) :: matrix
 
@@ -822,7 +822,7 @@ contains
    end subroutine make_banded_matrix
 
    impure subroutine call_factorize(fn, matrix, memory, ierr)
-   !! Calls the [[matrix_factorize_c]] `fn`.
+   !! Calls the `matrix_factorize_c` `fn`.
       type(c_funptr), intent(in) :: fn
       type(matrix_c), intent(in) :: matrix
       type(c_ptr), intent(in) :: memory
@@ -835,7 +835,7 @@ contains
    end subroutine call_factorize
 
    impure subroutine call_backsolve(fn, matrix, memory, b, ierr)
-   !! Calls the [[matrix_solve_c]] `fn`.
+   !! Calls the `matrix_solve_c` `fn`.
       type(c_funptr), intent(in) :: fn
       type(matrix_c), intent(in) :: matrix
       type(c_ptr), intent(in) :: memory
@@ -918,7 +918,7 @@ contains
    end subroutine c_sparse_solver_final
 
    impure subroutine call_setup(fn, memory, system, ierr)
-   !! Calls the [[solver_setup_c]] `fn`, if there is one.
+   !! Calls the `solver_setup_c` `fn`, if there is one.
       type(c_funptr), intent(in) :: fn
       type(c_ptr), intent(in) :: memory
       type(newton_system), intent(inout) :: system
@@ -935,7 +935,7 @@ contains
    end subroutine call_setup
 
    impure subroutine call_solve(fn, memory, system, b, ierr)
-   !! Calls the [[solver_solve_c]] `fn`, and gives its counts to `system`.
+   !! Calls the `solver_solve_c` `fn`, and gives its counts to `system`.
       type(c_funptr), intent(in) :: fn
       type(c_ptr), intent(in) :: memory
       type(newton_system), intent(inout) :: system

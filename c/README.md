@@ -188,6 +188,9 @@ codes the integration has failed: do not continue it, but fix the cause and call
 
 ## Linear solvers and preconditioners
 
+[Choosing a linear solver](https://hugomvale.github.io/daskr/page/linear-solvers.html) says
+which method suits which problem.
+
 The method for the linear systems of the Newton iteration is an object, which a constructor
 creates and `daskr_initialize` receives:
 
@@ -243,7 +246,7 @@ daskr_preconditioner_destroy(p);
 ## LAPACK and other libraries (experimental)
 
 The dense and banded solvers use LINPACK, which is part of daskr. For full matrices from about
-50 equations, an optimized LAPACK is faster. `daskr_lapack`, a separate library, uses it. It is
+100 equations, an optimized LAPACK is faster. `daskr_lapack`, a separate library, uses it. It is
 built with `-Dlapack=enabled`, as a static library.
 
 ```c

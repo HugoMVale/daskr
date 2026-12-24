@@ -1,0 +1,126 @@
+---
+title: Choosing a linear solver
+---
+
+At each step, daskr solves linear systems with the iteration matrix `dG/dy + cj*dG/dydot`. For
+large systems, this takes most of the time, and the choice of the linear solver can change it by
+a factor of 10, or of 100 in 3D. The accuracy of the solution hardly depends on it.
+
+## Short answer
+
+| Your problem | Linear solver |
+| ------------ | ------------- |
+| Up to about 100 equations | the default, dense |
+| More equations, nearly all coupled | dense, with LAPACK |
+| 1D (each equation coupled with its neighbors) | banded |
+| 2D, up to about 10 000 equations | sparse, with KLU |
+| 2D, larger | Krylov with a good preconditioner, or KLU |
+| 3D | Krylov; KLU for small grids |
+| No KLU, and no preconditioner that works | banded, if the bandwidth is small |
+
+| Linear solver | Fortran | C | Library |
+| ------------- | ------- | - | ------- |
+| dense | `dense_solver()` | `daskr_dense_solver` | `daskr` |
+| dense, LAPACK | `lapack_dense_solver()` | `daskr_lapack_dense_solver` | `daskr_lapack` |
+| banded | `banded_solver(ml, mu)` | `daskr_banded_solver` | `daskr` |
+| banded, LAPACK | `lapack_banded_solver(ml, mu)` | `daskr_lapack_banded_solver` | `daskr_lapack` |
+| sparse, KLU | `klu_solver(colptr, rowind)` | `daskr_klu_solver` | `daskr_klu` |
+| Krylov | `krylov_solver(preconditioner)` | `daskr_krylov_solver` | `daskr` |
+
+`daskr_lapack` and `daskr_klu` are optional: see [Building and installing](building.html).
+
+## Direct solvers
+
+A direct solver factorizes the matrix. It needs no tuning, and it is the first choice as long as
+the factorization is affordable.
+
+- **Dense.** LAPACK is faster from about 100 equations: with 800 equations, 4 to 13 times. Below
+  that, there is no reason to use it. If the matrix is approximated by finite differences, each
+  one needs a residual for each equation. That often costs more than the factorization, so that a
+  routine `jac` helps more than LAPACK.
+- **Banded.** Number the unknowns so that the half-bandwidths `ml` and `mu` are small: for
+  several unknowns on a line of points, all the unknowns of a point together. LAPACK is worth it
+  only for half-bandwidths of 100 or more; with Accelerate (macOS), hardly ever.
+- **Sparse.** On a 2D or 3D grid the band is wide, but nearly empty. KLU uses only the nonzero
+  elements, and finite differences need only a few residuals for each matrix, whatever the size.
+  You must give the pattern of the matrix. A Krylov method with a good preconditioner can be
+  faster, as for the food web below, but KLU needs no tuning.
+
+## Krylov
+
+The Krylov method (GMRES) needs no matrix, and little memory. It pays off for large systems, and
+in 3D, where the factors of a direct solver fill up. But it depends on the preconditioner:
+
+- **None** works only if the problem is mildly stiff, as the 3D heat equation below. With fast
+  reactions, as in the food web, it needs very many steps.
+- **Banded** (`banded_preconditioner`) with small half-bandwidths is cheap. It works if the
+  strong couplings are close to the diagonal.
+- **Incomplete LU** (`ilu_preconditioner`) is more robust, and was the best one for the large 2D
+  problems. Its options must be tuned.
+- **Your own**, from the structure of the problem, can be the best of all. For
+  reaction-transport systems, start with `rbd_preconditioner` (Fortran).
+
+A look at the statistics tells whether a preconditioner is good. `nli/nni`, the linear iterations
+for each Newton iteration, should be small (1 to 3). Many convergence failures (`ncfn`, `ncfl`),
+or many more steps than with a direct solver, are signs of a weak one. If so, improve the
+preconditioner, or increase the maximum dimension of the Krylov method, or use KLU.
+
+## Measured times
+
+Times in ms, for one integration with `rtol = atol = 1e-5`. Finite differences for the matrix,
+except where the table says `jac`. Linux (Xeon Platinum 8573C), gfortran 14, OpenBLAS with one
+thread. The fastest solver is in bold.
+
+**Full matrix, with `jac`**
+
+| Equations | dense | dense, LAPACK |
+| ---: | ---: | ---: |
+| 20 | **0.17** | 0.20 |
+| 100 | 3.28 | **2.23** |
+| 400 | 148 | **49.5** |
+| 800 | 1314 | **280** |
+
+**Full band, 2000 equations, with `jac`**
+
+| Half-bandwidth | banded | banded, LAPACK | KLU |
+| ---: | ---: | ---: | ---: |
+| 1 | 12.7 | 15.5 | **11.7** |
+| 10 | **18.8** | 21.3 | 24.2 |
+| 50 | 77.0 | **65.5** | 148 |
+| 100 | 213 | **140** | 442 |
+
+**Heat equation in 2D**
+
+| Equations | banded | banded, LAPACK | KLU | Krylov, none | Krylov, banded | Krylov, ILU |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 400 | 4.66 | 5.15 | **2.68** | 2.73 | 3.94 | 3.78 |
+| 6400 | 384 | 330 | **100** | 298 | 334 | 156 |
+| 25600 | 5183 | 3151 | **759** | 3972 | 10990 | 1115 |
+
+**Heat equation in 3D**
+
+| Equations | banded | banded, LAPACK | KLU | Krylov, none | Krylov, banded | Krylov, ILU |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 512 | 13.7 | 16.1 | 3.51 | **1.71** | 2.46 | 8.76 |
+| 4096 | 1152 | 728 | 247 | **27.0** | 43.1 | 244 |
+| 13824 | 21640 | 8091 | 5825 | **151** | 193 | 1774 |
+
+**Food web in 2D: diffusion and fast reactions**
+
+| Equations | banded | banded, LAPACK | KLU | Krylov, none | Krylov, banded | Krylov, ILU |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 800 | 25.7 | 25.9 | 17.5 | 168 | 12.3 | **9.52** |
+| 3200 | 264 | 233 | 130 | 703 | 112 | **56.2** |
+| 12800 | 4247 | 2528 | 1104 | 3030 | 1996 | **384** |
+
+The residuals of these problems are cheap. If yours is expensive, the solvers that call it less
+often gain more: for the 2D heat equation with 6400 equations, KLU called it 184 times, the
+banded solver 2340 times, and the Krylov method with ILU 2145 times.
+
+The [complete results](https://github.com/HugoMVale/daskr/tree/main/benchmark/linear_solvers/results),
+for Linux, macOS and Windows, lead to the same choices. To run the benchmark on your machine
+(about 5 minutes):
+
+```sh
+python benchmark/linear_solvers/run.py
+```

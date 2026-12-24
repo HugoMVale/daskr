@@ -2,6 +2,9 @@
 
 Results and conclusions: [REPORT.md](REPORT.md); tables: [results/summary.md](results/summary.md).
 
+The benchmark of the linear solvers of daskr is another one, without SUNDIALS:
+[`linear_solvers/run.py`](linear_solvers/run.py).
+
 ## Reproduce
 
 ```sh
