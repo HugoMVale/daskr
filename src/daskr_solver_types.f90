@@ -35,7 +35,7 @@ module daskr_solver_types
    public :: newton_system, base_linear_solver, base_preconditioner
    public :: dense_solver, banded_solver, sparse_solver, sparse_jac_t
    public :: SOLVER_SUCCESS, SOLVER_RECOVERABLE, SOLVER_STOP
-   public :: open_system, close_system, setup_preconditioner, apply_preconditioner
+   public :: open_system, out_of_space, close_system, setup_preconditioner, apply_preconditioner
 
    integer, parameter :: SOLVER_SUCCESS = 0
       !! The step of the linear solver succeeded.
@@ -83,7 +83,8 @@ module daskr_solver_types
       integer, private :: nre_precond = 0
          !! Number of residuals evaluated by the preconditioner.
       integer, private :: ires = 0
-         !! Error flag of the last call of a routine of the user.
+         !! Error flag of the last call of a routine of the user, or `-3` (see
+         !! [[out_of_space]]).
    contains
       procedure :: eval_residual => newton_system_eval_residual
    end type newton_system
@@ -319,6 +320,14 @@ contains
       ires = system%ires
    end subroutine close_system
 
+   pure subroutine out_of_space(system)
+   !! For the preconditioners of the library: record that `setup` failed because an array is
+   !! too small. The integration then ends with `DASKR_PRECONDITIONER_SPACE`.
+      type(newton_system), intent(inout) :: system
+
+      system%ires = -3
+   end subroutine out_of_space
+
    impure subroutine newton_system_eval_residual(self, y, ydot, r, ierr)
    !! Residual `G(t, y, ydot)`, for finite differences or products with the matrix. If
    !! `ierr` is not zero, return it from `setup` or `solve`.
@@ -375,7 +384,7 @@ contains
       call preconditioner%setup(system, ierr)
       system%nre_precond = system%nre_precond + system%nre - nre
       system%nre = nre
-      system%ires = 0
+      if (system%ires /= -3) system%ires = 0 ! (see `out_of_space`)
    end subroutine setup_preconditioner
 
    impure subroutine apply_preconditioner(preconditioner, system, b, ierr)
@@ -698,8 +707,11 @@ contains
       allocate (self%values(size(self%rowind)), self%group(neq), stat=ierr)
       if (ierr == 0) allocate (self%y(neq), self%ydot(neq), self%r(neq), self%del(neq), &
                                stat=ierr)
-      if (ierr == 0) call group_columns(neq, self%colptr, self%rowind, self%group, &
-                                        self%ngroups, ierr)
+      ! The groups are only for finite differences
+      self%ngroups = 0
+      if (ierr == 0 .and. .not. associated(self%jac)) then
+         call group_columns(neq, self%colptr, self%rowind, self%group, self%ngroups, ierr)
+      end if
       if (ierr /= 0) then
          ierr = 1
          return

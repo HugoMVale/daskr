@@ -85,14 +85,19 @@ enum daskr_status_code {
     /** The Newton iteration failed, because a callback returned a positive value
      *  repeatedly. */
     DASKR_CALLBACK_RECOVERABLE = -10,
-    /** A callback returned a negative value. */
+    /** A callback, or `setup` of a linear solver or preconditioner, returned a negative
+     *  value. In the calculation of the initial values, the status is
+     *  DASKR_INITIAL_CONDITIONS_FAILED. */
     DASKR_CALLBACK_STOP = -11,
     /** The calculation of the initial conditions failed. */
     DASKR_INITIAL_CONDITIONS_FAILED = -12,
     /** The preconditioner failed (`solve` returned a negative value). */
     DASKR_PSOLVE_FAILED = -13,
-    /** The Krylov iteration did not converge. */
+    /** The Krylov iteration did not converge, or `solve` of a user-written linear solver
+     *  returned a positive value repeatedly. */
     DASKR_KRYLOV_FAILED = -14,
+    /** The ILU preconditioner needs more space: increase `lenpfac` or `lenplufac`. */
+    DASKR_PRECONDITIONER_SPACE = -16,
     /** Illegal input; daskr_status_detail() gives the reason (enum daskr_illegal_reason)
      *  and daskr_message() describes it. */
     DASKR_ILLEGAL_INPUT = -33,
@@ -149,7 +154,8 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION = 21,
     /** `max_restarts` of the Krylov method is negative. */
     DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS = 22,
-    /** `tolerance` of the Krylov method, or of an iterative daskr_user_solver(), is not in the open interval (0, 1). */
+    /** `tolerance` of the Krylov method, or of an iterative daskr_user_solver(), is not in the
+     *  open interval (0, 1). */
     DASKR_ILLEGAL_KRYLOV_TOLERANCE = 23,
     /** `algebraic` is NULL, but `initial_conditions` is DASKR_IC_ALGEBRAIC or
      *  `exclude_algebraic` is set. */
@@ -181,6 +187,8 @@ enum daskr_illegal_reason {
     /** The pattern of daskr_sparse_solver() is illegal, or `initialize` of the linear solver
      *  returned a negative value. */
     DASKR_ILLEGAL_LINEAR_SOLVER = 46,
+    /** The last call failed, and the integration cannot go on: call daskr_start(). */
+    DASKR_ILLEGAL_AFTER_FAILURE = 48,
     /** The handle is NULL. */
     DASKR_ILLEGAL_NULL_HANDLE = 50,
     /** A required pointer argument, or a required pointer of the configuration, is NULL. */
@@ -384,8 +392,8 @@ typedef struct {
 
 /**
  * @brief The linear system of a Newton iteration, as the functions of daskr_user_solver()
- *        and daskr_user_preconditioner() see it. The matrix is `J = dG/dy + cj*dG/dydot`. The arrays have `neq` elements,
- *        and are valid only during the call.
+ *        and daskr_user_preconditioner() see it. The matrix is `J = dG/dy + cj*dG/dydot`. The
+ *        arrays have `neq` elements, and are valid only during the call.
  */
 typedef struct {
     /** Problem size. */
@@ -799,10 +807,14 @@ DASKR_EXTERN int daskr_correct_initial(daskr_solver *s, double tout, const doubl
  * @param y      Solution at `t`, `neq` elements; required.
  * @param ydot   Derivative at `t`, `neq` elements; required.
  * @param roots  NULL, or `nroots` elements: after DASKR_ROOT_FOUND, `roots[i]` is 1 if
- *               root function `i` has a zero and increases, -1 if it decreases, 0 if it has
- *               no zero; else all 0.
+ *               root function `i` has a zero and increases in the direction of integration,
+ *               -1 if it decreases, 0 if it has no zero; else all 0.
  * @return DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, DASKR_ROOT_FOUND, or a negative code.
  *         On DASKR_ILLEGAL_INPUT, `t`, `y`, `ydot` and `roots` are unchanged.
+ *
+ * To go on, call it again, also after DASKR_TOO_MANY_STEPS and DASKR_TOO_MUCH_ACCURACY.
+ * After any other failure of the integration, the calls return DASKR_ILLEGAL_INPUT, with the
+ * reason DASKR_ILLEGAL_AFTER_FAILURE, until daskr_start().
  */
 DASKR_EXTERN int daskr_solve(daskr_solver *s, double tout, const double *tstop, double *t,
                              double *y, double *ydot, int *roots);

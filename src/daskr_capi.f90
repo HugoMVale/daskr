@@ -26,7 +26,8 @@ module daskr_capi
       DASKR_ERROR_TEST_FAILED, DASKR_CONVERGENCE_FAILED, DASKR_SINGULAR_MATRIX, &
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
       DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
-      DASKR_KRYLOV_FAILED, DASKR_ILLEGAL_INPUT, DASKR_OUT_OF_MEMORY, illegal_callback, &
+      DASKR_KRYLOV_FAILED, DASKR_PRECONDITIONER_SPACE, DASKR_ILLEGAL_INPUT, &
+      DASKR_OUT_OF_MEMORY, illegal_callback, illegal_reentrant_call, &
       illegal_neq, illegal_not_initialized, illegal_nrt, illegal_size, &
       illegal_fortran_preconditioner => illegal_preconditioner
    use daskr_api, only: daskr_solver, daskr_config
@@ -55,8 +56,6 @@ module daskr_capi
       !! The handle is NULL.
    integer, parameter :: illegal_null_pointer = 51
       !! A required pointer argument or member of the configuration is NULL.
-   integer, parameter :: illegal_reentrant_call = 52
-      !! A callback called a function of the C API on its own handle.
    integer, parameter :: illegal_preconditioner = 53
       !! An option of the preconditioner is illegal.
 
@@ -478,7 +477,7 @@ module daskr_capi
    ! never written, so that all threads can read them without a race (a function that
    ! builds a text at each call would need a buffer, and `write` is forbidden in `src/`).
    integer, parameter :: NAME_LEN = 48
-   integer, parameter :: NCODES = 21
+   integer, parameter :: NCODES = 22
    integer, parameter :: CODES(NCODES) = [DASKR_SUCCESS, DASKR_STEP_TAKEN, &
       DASKR_TSTOP_REACHED, DASKR_TOUT_REACHED, DASKR_INITIAL_CONDITIONS, &
       DASKR_ROOT_FOUND, DASKR_TOO_MANY_STEPS, DASKR_TOO_MUCH_ACCURACY, &
@@ -486,7 +485,8 @@ module daskr_capi
       DASKR_CONVERGENCE_FAILED, DASKR_SINGULAR_MATRIX, &
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
       DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
-      DASKR_KRYLOV_FAILED, DASKR_ILLEGAL_INPUT, DASKR_OUT_OF_MEMORY]
+      DASKR_KRYLOV_FAILED, DASKR_PRECONDITIONER_SPACE, DASKR_ILLEGAL_INPUT, &
+      DASKR_OUT_OF_MEMORY]
    character(kind=c_char, len=NAME_LEN), target :: status_names(NCODES) = &
       [character(kind=c_char, len=NAME_LEN) :: &
        'DASKR_SUCCESS'//c_null_char, 'DASKR_STEP_TAKEN'//c_null_char, &
@@ -500,6 +500,7 @@ module daskr_capi
        'DASKR_CALLBACK_RECOVERABLE'//c_null_char, 'DASKR_CALLBACK_STOP'//c_null_char, &
        'DASKR_INITIAL_CONDITIONS_FAILED'//c_null_char, &
        'DASKR_PSOLVE_FAILED'//c_null_char, 'DASKR_KRYLOV_FAILED'//c_null_char, &
+       'DASKR_PRECONDITIONER_SPACE'//c_null_char, &
        'DASKR_ILLEGAL_INPUT'//c_null_char, 'DASKR_OUT_OF_MEMORY'//c_null_char]
    character(kind=c_char, len=8), target :: unknown_name = 'unknown'//c_null_char
       !! Result of `daskr_status_string` for a value that is not a code. Read-only.
@@ -603,7 +604,8 @@ contains
          call c_f_procpointer(initialize, f)
          ierr = f(int(neq, c_int), self%data, self%pointer)
       end if
-      ierr = sign(min(abs(ierr), 1), ierr)
+      if (ierr > 0) ierr = 1
+      if (ierr < 0) ierr = -1
       self%owned = ierr == 0
       self%destroy = destroy
    end subroutine c_memory_create
@@ -1123,6 +1125,7 @@ contains
       if (.not. c_associated(s)) return
       call c_f_pointer(s, ctx)
       if (ctx%busy) return
+      ctx%busy = .true. ! for `destroy` of the user
       deallocate (ctx)
    end subroutine daskr_destroy
 
@@ -1254,7 +1257,8 @@ contains
       type(c_sparse_solver) :: solver
       type(sparse_functions_c), pointer :: f
       integer(c_int), pointer :: cp(:), ri(:)
-      integer :: ierr, nnz
+      integer :: ierr, j, nnz
+      logical :: legal
 
       h = c_null_ptr
       if (c_associated(functions)) then
@@ -1263,14 +1267,23 @@ contains
       end if
       solver%memory%data = data
       if (c_associated(jac)) solver%jac => ctx_sparse_jac
-      if (neq > 0 .and. c_associated(colptr) .and. c_associated(rowind)) then
+      if (neq > 0 .and. neq < huge(0) .and. c_associated(colptr) .and. c_associated(rowind)) then
+         ! A column has at most `neq` elements: check this before reading the rows
          call c_f_pointer(colptr, cp, [neq + 1])
-         nnz = max(cp(neq + 1), 0)
-         call c_f_pointer(rowind, ri, [nnz])
-         allocate (solver%colptr(neq + 1), solver%rowind(nnz), stat=ierr)
-         if (ierr /= 0) return
-         solver%colptr = cp + 1
-         solver%rowind = ri + 1
+         legal = cp(1) == 0
+         do j = 1, neq
+            if (.not. legal) exit
+            legal = cp(j + 1) >= cp(j)
+            if (legal) legal = cp(j + 1) - cp(j) <= neq
+         end do
+         if (legal) then
+            nnz = cp(neq + 1)
+            call c_f_pointer(rowind, ri, [nnz])
+            allocate (solver%colptr(neq + 1), solver%rowind(nnz), stat=ierr)
+            if (ierr /= 0) return
+            solver%colptr = cp + 1
+            solver%rowind = ri + 1
+         end if
       end if
       h = new_linear_solver(solver, jac)
    end function daskr_sparse_solver
@@ -1534,6 +1547,7 @@ contains
       ctx%roots = roots
       ctx%data = data
       ! (`ctx_roots` is called only if `nroots > 0`; then `roots` is checked)
+      ctx%busy = .true.
       if (associated(ls)) then
          ctx%jac = ls%jac
          status = ctx%solver%initialize(ctx_res, n, fc, roots=ctx_roots, &
@@ -1543,6 +1557,7 @@ contains
          status = ctx%solver%initialize(ctx_res, n, fc, roots=ctx_roots, &
                                         nroots=int(nroots), data=c_loc(ctx))
       end if
+      ctx%busy = .false.
       if (status%code == DASKR_ILLEGAL_INPUT .and. &
           status%detail == illegal_fortran_preconditioner) then
          call find_illegal_option(ls%solver, n, name)
@@ -1739,6 +1754,7 @@ contains
       type(capi_context), pointer :: ctx
       logical :: ok
       real(c_double), pointer :: y(:), yd(:)
+      type(daskr_status) :: status
 
       if (.not. enter(s, ctx, code)) return
       call ready(ctx, code, ok)
@@ -1753,7 +1769,16 @@ contains
       end if
       call c_f_pointer(y0, y, [ctx%neq])
       call c_f_pointer(ydot0, yd, [ctx%neq])
-      call store(ctx, ctx%solver%start(t0, y, yd), code)
+      ctx%busy = .true.
+      status = ctx%solver%start(t0, y, yd)
+      ctx%busy = .false.
+      if (status%code == DASKR_ILLEGAL_INPUT .and. &
+          status%detail == illegal_fortran_preconditioner) then
+         call reject(ctx, illegal_preconditioner, 'the preconditioner does not fit the '// &
+                     'problem', code)
+         return
+      end if
+      call store(ctx, status, code)
    end function daskr_start
 
    impure function daskr_correct_initial(s, tout, tstop, y, ydot) &

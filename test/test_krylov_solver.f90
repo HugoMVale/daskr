@@ -262,7 +262,8 @@ contains
       type(linear_solver) :: ks
       real(dp) :: y(neq), ydot(neq), wt1(neq), wt2(neq), savr(neq)
       real(dp) :: r1(neq), r2(neq), sqrtn, rsqrtn
-      integer :: ierr1, ierr2, code
+      integer :: ierr1, ierr2, ires2, code
+      type(daskr_statistics) :: stats
       sqrtn = sqrt(real(neq, dp))
       rsqrtn = 1.0_dp/sqrtn
       p%neq = neq
@@ -280,9 +281,11 @@ contains
          wt1(1:neq) = rsqrtn*wt1(1:neq)
          call p1%apply(wt1, r1, ierr1)
          wt1(1:neq) = sqrtn*wt1(1:neq)
-         call ks%precondition(p, 0.2_dp, y, ydot, savr, 3.0_dp, wt2, r2, 1.0e-3_dp, ierr2)
-         if (any(r1 /= r2) .or. any(wt1 /= wt2) .or. ierr1 /= ierr2 &
-             .or. ierr1 /= code) call fail("precondition"//': '//"result")
+         ires2 = 0
+         call ks%precondition(p, stats, 0.2_dp, y, ydot, savr, 3.0_dp, wt2, r2, &
+                               1.0e-3_dp, ires2, ierr2)
+         if (any(r1 /= r2) .or. any(wt1 /= wt2) .or. ierr1 /= code &
+             .or. ierr2 /= min(code, 1) .or. ires2 /= 0) call fail("precondition"//': '//"result")
       end do
       print '(a)', "precondition: ok"
    end subroutine check_precondition

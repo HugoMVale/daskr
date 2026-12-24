@@ -897,7 +897,8 @@ contains
          tnext = tn + h
          if ((tnext - tstop)*h > zero) then
             h = tstop - tn
-            state%h = h
+            ! Before the first step, `take_step` needs the step size of `phi(:, 2)`
+            if (state%bdf%k >= 1) state%h = h
          end if
       else
          call interpolate_output(state, tstop, idid_tstop_reached, tn, y, ydot, t, idid)

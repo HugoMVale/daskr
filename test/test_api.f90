@@ -143,10 +143,8 @@ module api_pair
 !!
 !! After a failure of the initial condition calculation, the legacy driver (called again
 !! with `info(1) = 1`) integrated from steps that were never set up, and returned a
-!! result without taking a step; the API computes the initial values again instead.
-!! There, the records of the legacy driver are skipped, and the API must either fail
-!! again in the same way, without steps, or succeed after taking steps (the new
-!! calculation starts from the partly corrected values).
+!! result without taking a step; the API refuses the next calls until `start`. So they are
+!! only checked for this, and not compared.
 
    use iso_c_binding, only: c_loc
    use iso_fortran_env, only: int64, real64
@@ -154,6 +152,7 @@ module api_pair
    use daskr, only: daskr_solver, daskr_status, &
       daskr_statistics, DASKR_ILLEGAL_INPUT, &
       DASKR_SUCCESS
+   use daskr_status_codes, only: illegal_after_failure
    use api_problems
    use test_utils, only: nfail, fail
    implicit none
@@ -362,9 +361,9 @@ contains
       associate (e => p%e)
          if (p%ic_failure /= 0) then
             st = p%s%statistics()
-            if (.not. ((status%code == p%ic_failure .and. st%nst == 0) &
-                       .or. (status%ok() .and. st%nst > 0))) then
-               call fail(name//': neither a new failure of the IC nor steps')
+            if (status%code /= DASKR_ILLEGAL_INPUT .or. &
+                status%detail /= illegal_after_failure .or. st%nst /= 0) then
+               call fail(name//': a call after a failure of the IC is not refused')
                print '(a,2i6)', '   status, nst:', status%code, st%nst
             end if
             return
@@ -374,8 +373,10 @@ contains
          if (.not. strict .and. (name == 'accuracy 2' .or. name == 'accuracy 3')) then
             ! The continuation after `DASKR_TOO_MUCH_ACCURACY` runs at the limit of the
             ! precision: its outcome depends on rounding (with FMA: -7 after 312 steps,
-            ! instead of -1 after 500). Only strict comparison checks the record.
-            if (status%ok() .or. status%code == DASKR_ILLEGAL_INPUT) &
+            ! instead of -1 after 500). Only strict comparison checks the record. After -7,
+            ! the next call is refused.
+            if (status%ok() .or. (status%code == DASKR_ILLEGAL_INPUT .and. &
+                                  status%detail /= illegal_after_failure)) &
                call fail(name//': expected a failure of the integration')
             return
          end if
@@ -541,8 +542,8 @@ program test_api
       DASKR_PSOLVE_FAILED, DASKR_KRYLOV_FAILED, DASKR_MESSAGE_LEN, DASKR_OUT_OF_MEMORY, &
       banded_preconditioner, ilu_options, ilu_preconditioner, rbd_preconditioner, &
       rbg_preconditioner
-   use daskr_status_codes, only: illegal_atol, illegal_callback, illegal_epli, &
-      illegal_h0, illegal_hmax, illegal_ic_after_step, illegal_ic_controls, &
+   use daskr_status_codes, only: illegal_after_failure, illegal_atol, illegal_callback, &
+      illegal_epli, illegal_h0, illegal_hmax, illegal_ic_after_step, illegal_ic_controls, &
       illegal_icnstr, &
       illegal_id, illegal_kmp, illegal_maxl, illegal_maxord, illegal_ml, illegal_mu, &
       illegal_neq, illegal_not_initialized, illegal_not_started, illegal_nrmax, &
@@ -1121,9 +1122,8 @@ contains
    end subroutine test_initial_conditions
 
    impure subroutine test_ic_failure()
-   !! After a failure of the initial condition calculation, the next call computes the
-   !! initial values again (a first call), instead of integrating from steps that were
-   !! never set up.
+   !! After a failure of the initial condition calculation, the next calls are refused until
+   !! `start`: the steps were never set up.
       type(daskr_solver) :: s
       type(options_t) :: cfg
       type(procedures_t) :: cb
@@ -1143,10 +1143,12 @@ contains
                   'ic failure: start')
       call expect(s%correct_initial(1.0_dp), DASKR_INITIAL_CONDITIONS_FAILED, 0, &
                   'ic failure: correct_initial')
-      call expect(s%correct_initial(1.0_dp), DASKR_INITIAL_CONDITIONS_FAILED, 0, &
+      call expect(s%correct_initial(1.0_dp), DASKR_ILLEGAL_INPUT, illegal_after_failure, &
                   'ic failure: correct_initial again')
-      call expect(s%solve(1.0_dp, t, y, yd), DASKR_INITIAL_CONDITIONS_FAILED, 0, &
+      call expect(s%solve(1.0_dp, t, y, yd), DASKR_ILLEGAL_INPUT, illegal_after_failure, &
                   'ic failure: solve')
+      call expect(s%start(0.0_dp, [1.0_dp, 1.0_dp], [-1.0_dp, 0.0_dp]), 0, 0, &
+                  'ic failure: start again')
       call expect(s%solve(1.0_dp, t, y, yd), DASKR_INITIAL_CONDITIONS_FAILED, 0, &
                   'ic failure: solve again')
       st = s%statistics()

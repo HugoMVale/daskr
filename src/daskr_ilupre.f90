@@ -47,7 +47,7 @@ module daskr_ilupre
 !! The program [[example_heat_ilu]] demonstrates the use of this preconditioner.
 
    use daskr_kinds, only: dp, i8, zero, one
-   use daskr_solver_types, only: base_preconditioner, newton_system
+   use daskr_solver_types, only: base_preconditioner, newton_system, out_of_space
    implicit none
    private
 
@@ -629,7 +629,7 @@ contains
       integer, intent(out) :: ierr
          !! `0` success; see [[ilu_preconditioner]] for the other values.
 
-      integer :: j, mband, mba, neq, nnz
+      integer :: j, mband, mba, ml, mu, neq, nnz
       logical :: overflow, stop_res
 
       ierr = 0
@@ -641,7 +641,10 @@ contains
       end if
 
       associate (o => self%options)
-         mband = o%ml + o%mu + 1
+         ! Larger values mean the full width
+         ml = min(o%ml, neq)
+         mu = min(o%mu, neq)
+         mband = int(min(int(ml, i8) + mu + 1, int(huge(0), i8)))
          mba = min(mband, neq)
 
          ! Calculate Jacobian matrix.
@@ -653,12 +656,13 @@ contains
                              self%ydw, self%jac, self%jac(neq + 1:))
             call system%eval_residual(self%yw, self%ydw, self%wk, ierr)
             if (ierr /= 0) return
-            call ilu_collect(j, neq, o%ml, o%mu, system%h, system%weights, self%wk, &
+            call ilu_collect(j, neq, ml, mu, system%h, system%weights, self%wk, &
                              system%residual, self%yw, self%ydw, self%jac, &
                              self%jac(neq + 1:), self%nnzmx, self%plu, self%jlu, &
                              self%ju, nnz, overflow)
             if (overflow) then
                ierr = -1
+               call out_of_space(system)
                return
             end if
          end do
@@ -672,6 +676,7 @@ contains
          call ilu_finish(self, system%weights, ierr, stop_res)
       end associate
 
+      if (stop_res) call out_of_space(system)
       if (.not. stop_res .and. ierr < 0) ierr = -ierr
       self%factored = ierr == 0
 
