@@ -121,7 +121,8 @@ def main():
             print(line, end="", flush=True)
             lines.append(line)
     if process.returncode != 0:
-        sys.exit("The benchmark failed.")
+        code = process.returncode & 0xFFFFFFFF
+        sys.exit(f"The benchmark failed on {cpu_name()}: exit code {code:#x}.")
     path.write_text("".join(lines))
 
     header = f"# {args.name}\n\n{cpu_name()}, {platform.system()}, {date.today()}; "
