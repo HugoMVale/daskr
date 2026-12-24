@@ -105,6 +105,10 @@ change.
 - Root search: after a root, the next call could return illegal input (reason 31), although the root
   function had only one simple root. A root of another function very close to it could be lost.
 - `step` could return the same `t` several times at the start, with different `y`, if `t0` was large.
+- The message of reason 15 said that `tstop` is behind `t`; the solver compares it with the point
+  that it has reached internally. `set_max_order` has its own reason, 54 (`DASKR_ILLEGAL_ORDER_CHANGE`
+  in C), for an order in 1..5 that is below the order in use or above that of `initialize`; it was
+  reason 3, "not in 1:5".
 - After a root exactly at `tout`, a new call with the same `tout`, as the documentation says, was
   illegal input (reason 19). Now it returns `DASKR_TOUT_REACHED`, or `DASKR_TSTOP_REACHED`.
 - NaN: `solve` could return success with a solution of NaN. Now a NaN or an overflow in a step

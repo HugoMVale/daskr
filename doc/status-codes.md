@@ -68,7 +68,7 @@ that test them, are in `status%detail` (in C, `daskr_status_detail`; the names a
 | 12 | `h0` is infinite or a NaN |
 | 13 | some error weight is not positive at the start of the problem |
 | 14 | `tout` is too close to `t` to start the integration |
-| 15 | `tstop` is behind `t` |
+| 15 | `tstop` is behind the point that the solver has reached internally (`tn` of the statistics), which can be after `t`: give `tstop` from the first call on |
 | 17 | `ml` is negative or not smaller than `neq` |
 | 18 | `mu` is negative or not smaller than `neq` |
 | 19 | `tout = t` (allowed only after a root exactly at `tout`) |
@@ -96,3 +96,4 @@ that test them, are in `status%detail` (in C, `daskr_status_detail`; the names a
 | 51 | a required pointer argument, or a required pointer of the configuration, is NULL (C) |
 | 52 | a procedure of the problem called the solver that was calling it |
 | 53 | an option of the preconditioner is illegal; the message names it (C) |
+| 54 | `set_max_order`: the order is below that of the next step, or above the value given to `initialize` |

@@ -513,8 +513,8 @@ contains
    end subroutine test_returned_point
 
    impure subroutine test_large_start()
-   !! `t0` is so large that `t0 + h` can be `t0`, but every step must change `t`. In DASKR, the
-   !! first steps do not, with the automatic first step size.
+   !! `t0` is so large that `t0 + h` can be `t0`, but every step must change `t`. In
+   !! DASKR, the first steps do not, with the automatic first step size.
       type(daskr_solver) :: s
       type(daskr_status) :: status
       type(daskr_config) :: config

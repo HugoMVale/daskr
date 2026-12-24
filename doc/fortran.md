@@ -93,7 +93,8 @@ change in that time. If the tolerances ask for more, the integration ends with
 **`tstop`.** `solve`, `step` and `correct_initial` have the optional argument `tstop`: a point
 that the solver must not pass, not even internally. (Without it, the solver usually steps beyond
 `tout`, and interpolates.) Use it if the equations change there, or do not exist beyond. `tstop`
-must not be before `tout`. If both are the same, `solve` returns `DASKR_TSTOP_REACHED`; to go on, give
+must not be before `tout`. Give it from the first call on: without it, the solver can already be
+after `tstop` when a later call brings it (illegal input, reason 15). If both are the same, `solve` returns `DASKR_TSTOP_REACHED`; to go on, give
 a later `tstop`, or none.
 
 ```fortran

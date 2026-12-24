@@ -90,7 +90,8 @@ module daskr_status_codes
    integer, parameter, public :: illegal_tout_too_close = 14
       !! `tout` is too close to `t` to start the integration
    integer, parameter, public :: illegal_tstop_behind_t = 15
-      !! `tstop` is behind `t`
+      !! `tstop` is behind the point that the solver has reached internally (`tn` of the
+      !! statistics), which can be after `t`
    integer, parameter, public :: illegal_ml = 17
       !! `ml` is negative or not smaller than `neq` (banded matrix)
    integer, parameter, public :: illegal_mu = 18
@@ -143,6 +144,10 @@ module daskr_status_codes
    integer, parameter, public :: illegal_reentrant_call = 52
       !! a procedure of the user called a method of the solver that is calling it
       !! (the value is that of the C API)
+
+   integer, parameter, public :: illegal_order_change = 54
+      !! `set_max_order`: the order is below that of the next step, or above the value of
+      !! `initialize`
 
    ! Codes of the Fortran API
    integer, parameter, public :: DASKR_SUCCESS = 0
@@ -312,7 +317,8 @@ contains
       case (illegal_tout_too_close)
          text = 'tout is too close to t to start the integration'
       case (illegal_tstop_behind_t)
-         text = 'tstop is behind t'
+         text = 'tstop is behind the point that the solver has reached (tn, which '// &
+                'can be after t)'
       case (illegal_ml)
          text = 'ml is not in 0:neq-1'
       case (illegal_mu)
@@ -357,6 +363,8 @@ contains
          text = 'the last call failed, and the integration cannot go on: call start'
       case (illegal_not_finite)
          text = 'an initial value, tout or tstop is not a finite number'
+      case (illegal_order_change)
+         text = 'the maximum order is below the order in use, or above that of initialize'
       case (illegal_reentrant_call)
          text = 'a callback called a method of the solver that is calling it'
       case (illegal_preconditioner)

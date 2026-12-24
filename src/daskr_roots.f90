@@ -19,8 +19,8 @@ module daskr_roots
       real(dp), allocatable :: rx(:)
          !! Work array: values of the root functions at the point of the search.
       logical, allocatable :: active(:)
-         !! `.false.` for a root function that is zero since the start of the integration, or
-         !! since its last root: no root is reported for it until it is nonzero (see
+         !! `.false.` for a root function that is zero since the start of the integration,
+         !! or since its last root: no root is reported for it until it is nonzero (see
          !! [[root_check]]).
       integer, allocatable :: direction(:)
          !! `jroot` of the last root: the sign that the root functions have after it.
@@ -107,11 +107,12 @@ contains
    !! backwards, on an extrapolated solution: it can report a root that does not exist, or
    !! never end. Here, the point is chosen again with the size of the step taken.
    !!
-   !! After a root at `t0`, the search goes on from `t0` plus a small increment. A function
-   !! can still be zero there, because its change is lost by rounding; DASKR then ends with
-   !! an error. Here, the function is not active until it is nonzero: the sign that it has
-   !! after the root is taken from points farther from `t0` (see `wake`), so that its next
-   !! root is found. A function that stays zero is not active, and has no more roots.
+   !! After a root at `t0`, the search goes on from `t0` plus a small increment. A
+   !! function can still be zero there, because its change is lost by rounding; DASKR then
+   !! ends with an error. Here, the function is not active until it is nonzero: the sign
+   !! that it has after the root is taken from points farther from `t0` (see `wake`), so
+   !! that its next root is found. A function that stays zero is not active, and has no
+   !! more roots.
    !!
    !! In DASKR: `DRCHEK`.
 
@@ -367,11 +368,11 @@ contains
    contains
 
       impure subroutine wake(valid)
-      !! Evaluates the root functions at points farther and farther from `t0`, until all the
-      !! functions that are not active are nonzero, or `t1` is reached. The value found is
-      !! that of `r0`, and the function becomes active. It counts if the sign is that
-      !! after the last root. Any other sign can be a rounding error; it counts if the value
-      !! grows with the distance.
+      !! Evaluates the root functions at points farther and farther from `t0`, until all
+      !! the functions that are not active are nonzero, or `t1` is reached. The value
+      !! found is that of `r0`, and the function becomes active. It counts if the sign is
+      !! that after the last root. Any other sign can be a rounding error; it counts if
+      !! the value grows with the distance.
          logical, intent(out) :: valid
 
          real(dp) :: distance, x

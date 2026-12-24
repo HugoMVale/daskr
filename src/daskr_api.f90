@@ -23,6 +23,7 @@ module daskr_api
       illegal_not_initialized, illegal_not_started, illegal_nrt, illegal_option, &
       illegal_rtol, illegal_size, illegal_tol_zero, illegal_tout_equal_t, &
       illegal_y_constraints, illegal_after_failure, illegal_reentrant_call, illegal_ml, &
+      illegal_order_change, &
       illegal_mu, illegal_maxl, illegal_kmp, illegal_nrmax, illegal_epli, &
       illegal_preconditioner, illegal_not_finite, illegal_h0, DASKR_ROOT_FOUND, &
       DASKR_TOO_MANY_STEPS, DASKR_TOO_MUCH_ACCURACY
@@ -61,7 +62,8 @@ module daskr_api
          !! Maximum absolute step size; `0`: none. Negative is illegal.
       real(dp) :: h0 = 0
          !! Initial step size, with the sign of the direction of integration; `0`:
-         !! automatic. The first step is at least the distance from `t0` to the next number.
+         !! automatic. The first step is at least the distance from `t0` to the next
+         !! number.
       integer :: max_order = 5
          !! Maximum order of the method, `1:5`.
       integer :: max_steps = 500
@@ -688,9 +690,11 @@ contains
       real(dp), intent(inout) :: ydot(:)
          !! Derivative at `t`, `neq` elements (unchanged on illegal input).
       real(dp), intent(in), optional :: tstop
-         !! The solver must not pass this point, not even internally. It must not be before
-         !! `tout`. If both are the same, the code is `DASKR_TSTOP_REACHED`; to go on, give a
-         !! later `tstop`, or none.
+         !! The solver must not pass this point, not even internally. Give it from the
+         !! first call on: without it, the solver goes beyond `tout`, and can be after
+         !! `tstop` already (illegal input). It must not be before `tout`. If both are the
+         !! same, the code is `DASKR_TSTOP_REACHED`; to go on, give a later `tstop`, or
+         !! none.
       integer, intent(inout), optional :: roots(:)
          !! The roots found, `nroots` elements: `1` if the function increases in the
          !! direction of integration, `-1` if it decreases, `0` if it has no root here. All
@@ -713,9 +717,11 @@ contains
       real(dp), intent(inout) :: ydot(:)
          !! Derivative at `t`, `neq` elements (unchanged on illegal input).
       real(dp), intent(in), optional :: tstop
-         !! The solver must not pass this point, not even internally. It must not be before
-         !! `tout`. If both are the same, the code is `DASKR_TSTOP_REACHED`; to go on, give a
-         !! later `tstop`, or none.
+         !! The solver must not pass this point, not even internally. Give it from the
+         !! first call on: without it, the solver goes beyond `tout`, and can be after
+         !! `tstop` already (illegal input). It must not be before `tout`. If both are the
+         !! same, the code is `DASKR_TSTOP_REACHED`; to go on, give a later `tstop`, or
+         !! none.
       integer, intent(inout), optional :: roots(:)
          !! The roots found, `nroots` elements: `1` if the function increases in the
          !! direction of integration, `-1` if it decreases, `0` if it has no root here. All
@@ -887,10 +893,13 @@ contains
 
       status = check_ready(self)
       if (status%code /= 0) return
-      if (max_order < 1 .or. max_order > 5 &
-          .or. max_order + 1 > size(self%state%bdf%phi, 2) &
-          .or. max_order < self%state%bdf%k) then
+      if (max_order < 1 .or. max_order > 5) then
          status = illegal(illegal_maxord)
+         return
+      end if
+      if (max_order + 1 > size(self%state%bdf%phi, 2) &
+          .or. max_order < self%state%bdf%k) then
+         status = illegal(illegal_order_change)
          return
       end if
       self%state%config%max_order = max_order

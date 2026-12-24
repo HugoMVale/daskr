@@ -106,7 +106,8 @@ daskr_destroy(s);
    at the first call. It returns `DASKR_INITIAL_CONDITIONS`.
 5. `daskr_solve` integrates to `tout` and returns `DASKR_TOUT_REACHED`, or `DASKR_ROOT_FOUND`
    (see below). The optional `tstop` is a point that the solver must not pass, not even
-   internally: use it if the equations change there. It must not be before `tout`. If both are the
+   internally: use it if the equations change there. Give it from the first call on; without it,
+   the solver can already be after `tstop` when a later call brings it (reason 15). It must not be before `tout`. If both are the
    same, the function returns `DASKR_TSTOP_REACHED`; to go on, give a later `tstop`, or `NULL`. `daskr_step` does the same, but returns after every step with
    `DASKR_STEP_TAKEN`. The solution is `y` and `ydot` at the returned `t`. To go on, call it
    again, with a new `tout` after a `tout` or `tstop` return.

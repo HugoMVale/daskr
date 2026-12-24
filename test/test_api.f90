@@ -551,7 +551,7 @@ program test_api
       illegal_nrt, illegal_option, illegal_rtol, illegal_size, illegal_tol_zero, &
       illegal_tout_behind_t, illegal_tout_equal_t, illegal_tout_too_close, &
       illegal_tstop_behind_tout, illegal_y_constraints, illegal_weight, &
-      illegal_tstop_behind_t, illegal_roots_too_close
+      illegal_tstop_behind_t, illegal_roots_too_close, illegal_order_change
    use api_problems
    use api_pair
    use test_utils, only: finish
@@ -715,7 +715,7 @@ contains
       call expect(init(s, cb, 3, cfg), 0, 0, 're-initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], yd), 0, 0, 'start 2')
       call expect(s%set_max_order(3), 0, 0, 'set_max_order 3 (direct)')
-      call ill(s%set_max_order(4), illegal_maxord, 'set_max_order > initial')
+      call ill(s%set_max_order(4), illegal_order_change, 'set_max_order > initial')
 
       ! constraints of y
       cfg%max_order = 5
@@ -1227,7 +1227,8 @@ contains
       k = sx%order_next
       st = max_order_pair(p, k)
       call need_ok_code(st, 'set_max_order')
-      if (k > 1) call ill(p%s%set_max_order(k - 1), illegal_maxord, 'order below')
+      if (k > 1) call ill(p%s%set_max_order(k - 1), &
+                           illegal_order_change, 'order below')
       st = solve_pair(p, 'between 3', 4.0_dp)
       st = max_step_pair(p, 0.0_dp)
       sx = p%s%statistics()
@@ -1683,7 +1684,7 @@ contains
       stats = s%statistics()
       if (stats%order_next < 2) call fail('max order 5: order not raised')
       ! it cannot be lower than the order of the next step
-      call ill(s%set_max_order(stats%order_next - 1), illegal_maxord, &
+      call ill(s%set_max_order(stats%order_next - 1), illegal_order_change, &
                'set_max_order below the order of the next step')
       call expect(s%set_max_order(stats%order_next), 0, 0, &
                   'set_max_order = order of the next step')
@@ -1696,7 +1697,8 @@ contains
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
                   0, 0, 'max order krylov: start')
       call expect(s%set_max_order(2), 0, 0, 'set_max_order = initialize (krylov)')
-      call ill(s%set_max_order(3), illegal_maxord, 'set_max_order > initialize (krylov)')
+      call ill(s%set_max_order(3), illegal_order_change, &
+               'set_max_order > initialize (krylov)')
       call expect(s%set_max_order(1), 0, 0, 'set_max_order < initialize (krylov)')
 
       ! correct_initial: sizes of y and ydot
@@ -1908,6 +1910,14 @@ contains
       call same_value(illegal_callback, 42, 'illegal_callback')
       call same_value(illegal_size, 43, 'illegal_size')
       call same_value(illegal_option, 44, 'illegal_option')
+      call same_value(illegal_order_change, 54, 'illegal_order_change')
+      call text_is(daskr_status(DASKR_ILLEGAL_INPUT, illegal_order_change), &
+                   'illegal input: the maximum order is below the order in use, or '// &
+                   'above that of initialize', &
+                   'message: order change')
+      call text_is(daskr_status(DASKR_ILLEGAL_INPUT, illegal_tstop_behind_t), &
+                   'illegal input: tstop is behind the point that the solver has '// &
+                   'reached (tn, which can be after t)', 'message: tstop')
 
       ! ok(): success if the code is not negative
       call check_ok(daskr_status(DASKR_SUCCESS, 0), .true., 'ok: success')

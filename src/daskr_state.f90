@@ -333,8 +333,8 @@ contains
       end if
       if (ierr /= 0) return
       if (.not. finished) then
-         call integrate(state, solver, problem, t, tout, y, ydot, rtol, atol, idid, jroot, &
-                        tn, h, tstop)
+         call integrate(state, solver, problem, t, tout, y, ydot, rtol, atol, idid, &
+                        jroot, tn, h, tstop)
       end if
       state%root_returned = idid == idid_root_found
 
@@ -568,11 +568,11 @@ contains
    end function default_stepsize
 
    pure subroutine limit_first_stepsize(t, h0)
-   !! Increases `abs(h0)`, if it is so small that `t + h0` could be `t`. DASKR does not check
-   !! this: `t` can stay the same for several steps, while `y` changes. (Not `hmin`, which is
-   !! 4 to 8 times larger and also depends on `tout`: the error test of the first step would
-   !! fail more often, and a smaller step is not tried. Later steps are safe: after a failure,
-   !! `bdf_step` accepts no step below `hmin`.)
+   !! Increases `abs(h0)`, if it is so small that `t + h0` could be `t`. DASKR does not
+   !! check this: `t` can stay the same for several steps, while `y` changes. (Not `hmin`,
+   !! which is 4 to 8 times larger and also depends on `tout`: the error test of the first
+   !! step would fail more often, and a smaller step is not tried. Later steps are safe:
+   !! after a failure, `bdf_step` accepts no step below `hmin`.)
       real(dp), intent(in) :: t
       real(dp), intent(inout) :: h0
 

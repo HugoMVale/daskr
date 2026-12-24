@@ -217,8 +217,8 @@ contains
    end subroutine test_stays_zero
 
    impure subroutine test_close_roots()
-   !! Two functions with roots at a distance of a few rounding errors: each one is reported
-   !! once.
+   !! Two functions with roots at a distance of a few rounding errors: each one is
+   !! reported once.
       integer :: i, n(2)
 
       kinds = [3, 3]
@@ -248,7 +248,8 @@ contains
       status = s%initialize(problem, 3, config, functions, 2)
       status = s%start(0.0_dp, [1.0_dp, 1.0_dp, 0.0_dp], [-2.0_dp, 0.0_dp, 1.0_dp])
       status = s%solve(0.5_dp, t, y, ydot, roots=found)
-      call check(status%code == DASKR_ROOT_FOUND .and. abs(t - 0.5_dp) <= 0, 'touch: status')
+      call check(status%code == DASKR_ROOT_FOUND .and. abs(t - 0.5_dp) <= 0, &
+                 'touch: status')
       status = s%solve(1.0_dp, t, y, ydot, roots=found)
       call check(status%code == DASKR_ROOT_FOUND .and. found(1) == -1, 'touch: next')
       call check(abs(t - 0.75_dp) < 1.0e-13_dp, 'touch: t')
@@ -257,9 +258,10 @@ contains
    end subroutine test_touch
 
    impure subroutine test_at_tout()
-   !! A root exactly at `tout`: the next call with the same `tout` says that it is reached, and
-   !! only a third one is illegal. A root of the other function just after `tout` is found
-   !! later. With `tstop` later than `tout`, equal to it, and just after it.
+   !! A root exactly at `tout`: the next call with the same `tout` says that it is
+   !! reached, and only a third one is illegal. A root of the other function just after
+   !! `tout` is found later. With `tstop` later than `tout`, equal to it, and just after
+   !! it.
       type(daskr_solver) :: s
       type(daskr_config) :: config
       type(daskr_status) :: status

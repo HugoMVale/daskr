@@ -153,7 +153,8 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_WEIGHT = 13,
     /** `tout` is too close to `t` to start the integration. */
     DASKR_ILLEGAL_TOUT_TOO_CLOSE = 14,
-    /** `tstop` is behind `t`. */
+    /** `tstop` is behind the point that the solver has reached internally (`tn` of the
+     *  statistics), which can be after `t`. */
     DASKR_ILLEGAL_TSTOP_BEHIND_T = 15,
     /** `ml` is negative or not smaller than `neq`. */
     DASKR_ILLEGAL_ML = 17,
@@ -213,7 +214,10 @@ enum daskr_illegal_reason {
     /** A callback called a function of this header on its own handle. */
     DASKR_ILLEGAL_REENTRANT_CALL = 52,
     /** An option of the preconditioner is illegal; the message names it. */
-    DASKR_ILLEGAL_PRECONDITIONER = 53
+    DASKR_ILLEGAL_PRECONDITIONER = 53,
+    /** daskr_set_max_order(): the order is below that of the next step, or above the value given
+     *  to daskr_initialize(). */
+    DASKR_ILLEGAL_ORDER_CHANGE = 54
 };
 
 /** @brief Calculation of consistent initial values. */
@@ -831,8 +835,10 @@ DASKR_EXTERN int daskr_correct_initial(daskr_solver *s, double tout, const doubl
  * @brief Integrates to `tout`, and returns there, or when a root is found.
  *
  * @param tout   Point where the solution is wanted.
- * @param tstop  NULL, or a point that the solver must not pass, not even internally. It must
- *               not be before `tout`. If `tout = tstop`, the function returns
+ * @param tstop  NULL, or a point that the solver must not pass, not even internally. Give it
+ *               from the first call on: without it, the solver goes beyond `tout`, and can be
+ *               after `tstop` already (DASKR_ILLEGAL_TSTOP_BEHIND_T). It must not be before
+ *               `tout`. If `tout = tstop`, the function returns
  *               DASKR_TSTOP_REACHED; to go on, give a later `tstop`, or NULL.
  * @param t      Point reached; required.
  * @param y      Solution at `t`, `neq` elements; required.
@@ -863,7 +869,7 @@ DASKR_EXTERN int daskr_set_max_step(daskr_solver *s, double hmax);
 /**
  * @brief Changes the maximum order between calls, 1..5. It cannot exceed the value given to
  *        daskr_initialize() (3 is always possible for the direct methods), nor be lower than
- *        the order of the next step.
+ *        the order of the next step (DASKR_ILLEGAL_ORDER_CHANGE).
  */
 DASKR_EXTERN int daskr_set_max_order(daskr_solver *s, int max_order);
 
