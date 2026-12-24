@@ -11,8 +11,10 @@
  *
  * Conventions:
  * - All functions that take a handle return a status code (enum daskr_status_code): success
- *   if it is not negative. The library never stops the program: when memory runs out, the
- *   function returns DASKR_OUT_OF_MEMORY (daskr_create(): NULL).
+ *   if it is not negative. When memory runs out, the function returns DASKR_OUT_OF_MEMORY
+ *   (daskr_create() and the constructors: NULL). All arrays whose size depends on the
+ *   problem are checked. The compiler itself allocates some blocks of a few bytes; if even
+ *   these fail, the program can stop.
  * - Arrays: indices start at 0; matrices are stored by columns (column-major).
  * - Booleans are `int`: 0 is false, any other value is true.
  * - The solver copies everything that it receives (configuration, linear solver, initial

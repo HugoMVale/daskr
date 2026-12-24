@@ -52,7 +52,7 @@ contains
       call release_linear_solver(self%solver)
       self%neq = neq
       self%cj_setup = zero
-      allocate (self%solver, source=solver, stat=ierr)
+      call solver%clone(self%solver, ierr)
       if (ierr /= 0) then
          ierr = 1
          return

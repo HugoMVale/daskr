@@ -347,7 +347,7 @@ contains
          !! `1`: recoverable error inside the Newton iteration.
          !! `-1`: unrecoverable error inside the Newton iteration.
 
-      integer :: m
+      integer :: i, m
       real(dp) :: deltanorm, oldnorm, rate
       logical :: converged
 
@@ -366,7 +366,9 @@ contains
             newton%savr = newton%delta
          else
             ! Multiply residual by convergence factor.
-            newton%delta = newton%delta*confac
+            do i = 1, neq
+               newton%delta(i) = newton%delta(i)*confac
+            end do
          end if
 
          ! Compute a new iterate. Store the correction in DELTA.
@@ -375,9 +377,11 @@ contains
          if ((ires /= 0) .or. (iersl /= 0)) exit
 
          ! Update Y, E, and YDOT.
-         y = y - newton%delta
-         newton%e = newton%e - newton%delta
-         ydot = ydot - cj*newton%delta
+         do i = 1, neq
+            y(i) = y(i) - newton%delta(i)
+            newton%e(i) = newton%e(i) - newton%delta(i)
+            ydot(i) = ydot(i) - cj*newton%delta(i)
+         end do
 
          ! Test for convergence of the iteration.
          deltanorm = weighted_rms_norm(neq, newton%delta, wt)

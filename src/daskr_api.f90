@@ -268,7 +268,7 @@ contains
       self%busy = .true.
       call release_linear_solver(self%linear_solver)
       if (present(linear_solver)) then
-         allocate (self%linear_solver, source=linear_solver, stat=ierr)
+         call linear_solver%clone(self%linear_solver, ierr)
       else
          allocate (dense_solver :: self%linear_solver, stat=ierr)
       end if

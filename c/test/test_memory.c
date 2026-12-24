@@ -317,6 +317,105 @@ static void check_limited_start(const run_t *ref)
     daskr_linear_solver_destroy(ls);
 }
 
+/* `y' = -y`, with a pattern of two diagonals. The factorization uses the main one. */
+static int decay(int neq, double t, const double *y, const double *ydot, double cj,
+                 double *delta, void *data)
+{
+    int i;
+
+    (void)t;
+    (void)cj;
+    (void)data;
+    for (i = 0; i < neq; i++) delta[i] = ydot[i] + y[i];
+    return 0;
+}
+
+static int keep_matrix(const daskr_sparse_matrix *matrix, void *data, void **memory)
+{
+    (void)data;
+    *memory = (void *)(size_t)matrix;
+    return 0;
+}
+
+static int no_factors(const daskr_sparse_matrix *matrix, void *memory)
+{
+    (void)matrix;
+    (void)memory;
+    return 0;
+}
+
+static int solve_diagonal(const daskr_sparse_matrix *matrix, double *b, void *memory)
+{
+    int j;
+
+    (void)memory;
+    for (j = 0; j < matrix->neq; j++) b[j] /= matrix->values[matrix->colptr[j]];
+    return 0;
+}
+
+/* A sparse solver: the constructor, daskr_initialize() and daskr_start() copy the pattern. The
+   copies stopped the program if there was no memory for them. */
+static void check_limited_sparse(void)
+{
+    daskr_sparse_solver_functions f = {0};
+    daskr_config config;
+    double rtol = 1.0e-4, atol = 1.0e-4, t;
+    int *colptr = malloc((BIG + 1) * sizeof(int)), *rowind = malloc(2 * BIG * sizeof(int));
+    double *y = malloc(BIG * sizeof(double)), *yd = malloc(BIG * sizeof(double));
+    int j, k, code, nnz = 0, nnull = 0, ninitialize = 0, nstart = 0, done = 0;
+
+    CHECK(colptr != NULL && rowind != NULL && y != NULL && yd != NULL);
+    if (colptr == NULL || rowind == NULL || y == NULL || yd == NULL) return;
+    for (j = 0; j < BIG; j++) {
+        colptr[j] = nnz;
+        rowind[nnz++] = j;
+        if (j + 1 < BIG) rowind[nnz++] = j + 1;
+        y[j] = 1.0;
+        yd[j] = -1.0;
+    }
+    colptr[BIG] = nnz;
+    f.initialize = keep_matrix;
+    f.factorize = no_factors;
+    f.solve = solve_diagonal;
+    big_config(&config, &rtol, &atol);
+    for (k = 0; k <= 200 && !done; k++) {
+        daskr_solver *s = daskr_create();
+        daskr_linear_solver *ls;
+
+        set_limit(vm_size() + k * (1LL << 20));
+        ls = daskr_sparse_solver(BIG, colptr, rowind, NULL, &f, NULL);
+        code = ls == NULL ? DASKR_OUT_OF_MEMORY
+                          : daskr_initialize(s, decay, BIG, &config, NULL, 0, ls, NULL);
+        if (ls == NULL) {
+            nnull++;
+        } else if (code != DASKR_SUCCESS) {
+            ninitialize++;
+            CHECK(code == DASKR_OUT_OF_MEMORY);
+        } else {
+            code = daskr_start(s, 0.0, y, yd);
+            if (code == DASKR_SUCCESS) {
+                restore_limit(); /* without optimization, flang needs temporary arrays */
+                CHECK(daskr_step(s, 1.0, NULL, &t, y, yd, NULL) == DASKR_STEP_TAKEN);
+                done = 1;
+            } else {
+                nstart++;
+                CHECK(code == DASKR_OUT_OF_MEMORY);
+            }
+        }
+        restore_limit();
+        daskr_linear_solver_destroy(ls);
+        daskr_destroy(s);
+    }
+    CHECK(done && nnull + ninitialize + nstart > 20);
+    printf("test_memory: sparse: %d failures of the constructor, %d of daskr_initialize, %d of "
+           "daskr_start\n",
+           nnull, ninitialize, nstart);
+    free(colptr);
+    free(rowind);
+    free(y);
+    free(yd);
+}
+
 /* A handle destroyed after failures leaves nothing behind. */
 static void check_no_leak(void)
 {
@@ -378,6 +477,7 @@ static void check_limits(const run_t *ref)
     mallopt(M_MMAP_THRESHOLD, 1 << 20);
     check_limited_initialize(ref);
     check_limited_start(ref);
+    check_limited_sparse();
     check_no_leak();
 }
 #endif /* HAVE_RLIMIT */

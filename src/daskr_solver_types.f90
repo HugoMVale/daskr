@@ -102,6 +102,11 @@ module daskr_solver_types
          !! Only if `iterative`: tolerance of the linear systems relative to that of the
          !! Newton iteration, in `(0, 1)`.
    contains
+      procedure :: clone => base_linear_solver_clone
+         !! Copies the object; `ierr` is positive if memory runs out. The solver copies the
+         !! object that it receives. The default copies all the components, but the failure of
+         !! an allocation inside a component can end the program. An extension with large
+         !! arrays, set before `initialize`, can override it; it must copy everything.
       procedure :: initialize => base_linear_solver_initialize
          !! Prepares the solver for a problem of size `neq`. Called before each
          !! integration. The default does nothing.
@@ -119,6 +124,11 @@ module daskr_solver_types
          !! `setup` must be called before `solve`. Set it to `.false.` for a preconditioner
          !! that does not depend on the point: the integrator then never updates it.
    contains
+      procedure :: clone => base_preconditioner_clone
+         !! Copies the object; `ierr` is positive if memory runs out. The solver copies the
+         !! object that it receives. The default copies all the components, but the failure of
+         !! an allocation inside a component can end the program. An extension with large
+         !! arrays, set before `initialize`, can override it; it must copy everything.
       procedure :: initialize => base_preconditioner_initialize
          !! Prepares the preconditioner for a problem of size `neq`. Called before each
          !! integration. The default does nothing.
@@ -246,6 +256,7 @@ module daskr_solver_types
       real(dp), allocatable, private :: y(:), ydot(:), r(:), del(:)
    contains
       procedure :: set_pattern => sparse_solver_set_pattern
+      procedure :: clone => sparse_solver_clone
       procedure :: initialize => sparse_solver_initialize
       procedure :: setup => sparse_solver_setup
       procedure :: solve => sparse_solver_solve
@@ -428,6 +439,17 @@ contains
       del = (y + del) - y
    end function increment
 
+   impure subroutine base_linear_solver_clone(self, copy, ierr)
+   !! (`allocate (copy, source=self, stat=ierr)` would do, but gfortran writes to the copy
+   !! also if its allocation failed.)
+      class(base_linear_solver), intent(in) :: self
+      class(base_linear_solver), allocatable, intent(out) :: copy
+      integer, intent(out) :: ierr
+
+      allocate (copy, mold=self, stat=ierr)
+      if (ierr == 0) copy = self
+   end subroutine base_linear_solver_clone
+
    impure subroutine base_linear_solver_initialize(self, neq, ierr)
       class(base_linear_solver), intent(inout) :: self
       integer, intent(in) :: neq
@@ -447,6 +469,17 @@ contains
 
       call self%solve(system, b, ierr)
    end subroutine base_linear_solver_precondition
+
+   impure subroutine base_preconditioner_clone(self, copy, ierr)
+   !! (`allocate (copy, source=self, stat=ierr)` would do, but gfortran writes to the copy
+   !! also if its allocation failed.)
+      class(base_preconditioner), intent(in) :: self
+      class(base_preconditioner), allocatable, intent(out) :: copy
+      integer, intent(out) :: ierr
+
+      allocate (copy, mold=self, stat=ierr)
+      if (ierr == 0) copy = self
+   end subroutine base_preconditioner_clone
 
    impure subroutine base_preconditioner_initialize(self, neq, ierr)
       class(base_preconditioner), intent(inout) :: self
@@ -500,7 +533,7 @@ contains
       type(newton_system), intent(inout) :: system
       integer, intent(out) :: ierr
 
-      integer :: j
+      integer :: i, j
       real(dp) :: del, delinv
 
       if (associated(self%jac)) then
@@ -516,7 +549,9 @@ contains
             call system%eval_residual(self%y, self%ydot, self%r, ierr)
             if (ierr /= SOLVER_SUCCESS) return
             delinv = 1/del
-            self%matrix(:, j) = (self%r - system%residual)*delinv
+            do i = 1, system%neq ! (An array expression can need a temporary array)
+               self%matrix(i, j) = (self%r(i) - system%residual(i))*delinv
+            end do
             self%y(j) = system%y(j)
             self%ydot(j) = system%ydot(j)
          end do
@@ -682,6 +717,24 @@ contains
       self%rowind = rowind
    end subroutine sparse_solver_set_pattern
 
+   impure subroutine sparse_solver_clone(self, copy, ierr)
+   !! As the default, but tries first if there is memory for the pattern.
+      class(sparse_solver), intent(in) :: self
+      class(base_linear_solver), allocatable, intent(out) :: copy
+      integer, intent(out) :: ierr
+
+      integer, allocatable :: colptr(:), rowind(:)
+
+      ierr = 0
+      if (allocated(self%colptr)) allocate (colptr(size(self%colptr)), stat=ierr)
+      if (ierr == 0 .and. allocated(self%rowind)) then
+         allocate (rowind(size(self%rowind)), stat=ierr)
+      end if
+      if (allocated(colptr)) deallocate (colptr)
+      if (allocated(rowind)) deallocate (rowind)
+      if (ierr == 0) call base_linear_solver_clone(self, copy, ierr)
+   end subroutine sparse_solver_clone
+
    impure subroutine sparse_solver_initialize(self, neq, ierr)
       class(sparse_solver), intent(inout) :: self
       integer, intent(in) :: neq
@@ -693,8 +746,13 @@ contains
       if (.not. allocated(self%colptr) .or. .not. allocated(self%rowind)) return
       if (size(self%colptr) /= neq + 1) return
       if (self%colptr(1) /= 1 .or. self%colptr(neq + 1) /= size(self%rowind) + 1) return
-      if (any(self%colptr(2:) < self%colptr(:neq))) return
-      if (any(self%rowind < 1) .or. any(self%rowind > neq)) return
+      ! (Loops: `any` can need a temporary array)
+      do j = 1, neq
+         if (self%colptr(j + 1) < self%colptr(j)) return
+      end do
+      do k = 1, size(self%rowind)
+         if (self%rowind(k) < 1 .or. self%rowind(k) > neq) return
+      end do
       do j = 1, neq
          do k = self%colptr(j) + 1, self%colptr(j + 1) - 1
             if (self%rowind(k) <= self%rowind(k - 1)) return
@@ -738,7 +796,8 @@ contains
       integer, intent(out) :: ngroups
       integer, intent(out) :: ierr
 
-      integer :: j, left
+      integer :: j, k, left
+      logical :: fits
       integer, allocatable :: used(:)
          !! Last group that has an element in the row.
 
@@ -752,8 +811,14 @@ contains
          ngroups = ngroups + 1
          do j = 1, neq
             if (group(j) /= 0) cycle
-            if (any(used(rowind(colptr(j):colptr(j + 1) - 1)) == ngroups)) cycle
-            used(rowind(colptr(j):colptr(j + 1) - 1)) = ngroups
+            fits = .true.
+            do k = colptr(j), colptr(j + 1) - 1
+               if (used(rowind(k)) == ngroups) fits = .false.
+            end do
+            if (.not. fits) cycle
+            do k = colptr(j), colptr(j + 1) - 1
+               used(rowind(k)) = ngroups
+            end do
             group(j) = ngroups
             left = left - 1
          end do
@@ -780,13 +845,14 @@ contains
                                     system%weights(j))
          end do
          do g = 1, self%ngroups
-            where (self%group == g)
-               self%y = system%y + self%del
-               self%ydot = system%ydot + system%cj*self%del
-            elsewhere
-               self%y = system%y
-               self%ydot = system%ydot
-            end where
+            ! (A loop: `where` needs a temporary array)
+            do j = 1, system%neq
+               self%y(j) = system%y(j)
+               self%ydot(j) = system%ydot(j)
+               if (self%group(j) /= g) cycle
+               self%y(j) = self%y(j) + self%del(j)
+               self%ydot(j) = self%ydot(j) + system%cj*self%del(j)
+            end do
             call system%eval_residual(self%y, self%ydot, self%r, ierr)
             if (ierr /= SOLVER_SUCCESS) return
             do j = 1, system%neq

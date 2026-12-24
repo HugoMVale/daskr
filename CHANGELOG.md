@@ -15,6 +15,8 @@ change.
   (`base_linear_solver`) or extends (`sparse_solver`, and the first two). `get_linear_solver`
   gives access to the object in use (Fortran only). Writing solvers is experimental: the
   interface can change.
+- `clone` of `base_linear_solver` and `base_preconditioner`: the solver copies its linear solver
+  with it. An extension with large arrays can override it, to report that memory ran out.
 - `nre_precond` in `daskr_statistics`: residual evaluations of the preconditioner.
 - Linear solvers written in C: `daskr_user_solver`, with the functions of a
   `daskr_user_solver_functions`. They receive the system as a `daskr_newton_system`, and can
@@ -76,6 +78,8 @@ change.
 - Root search: if a root function is zero at the start, and the first step is much smaller than
   planned, `solve` could return a root that does not exist, far after the point reached, or
   never return.
+- Out of memory could still stop the program in some places: in the copies of a sparse pattern or
+  of a preconditioner, and, with flang, in temporary arrays of each step.
 - NaN: `solve` could return success with a solution of NaN. Now a NaN or an overflow in a step
   is a recoverable failure, like one of `res`: the solver tries a smaller step.
 - A NaN or an infinite number in the configuration, the initial values or `tout` is illegal
