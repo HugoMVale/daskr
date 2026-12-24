@@ -373,8 +373,10 @@ contains
          if (.not. strict .and. (name == 'accuracy 2' .or. name == 'accuracy 3')) then
             ! The continuation after `DASKR_TOO_MUCH_ACCURACY` runs at the limit of the
             ! precision: its outcome depends on rounding (with FMA: -7 after 312 steps,
-            ! instead of -1 after 500). Only strict comparison checks the record.
-            if (status%ok() .or. status%code == DASKR_ILLEGAL_INPUT) &
+            ! instead of -1 after 500). Only strict comparison checks the record. After -7,
+            ! the next call is refused.
+            if (status%ok() .or. (status%code == DASKR_ILLEGAL_INPUT .and. &
+                                  status%detail /= illegal_after_failure)) &
                call fail(name//': expected a failure of the integration')
             return
          end if
