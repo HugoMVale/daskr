@@ -8,7 +8,7 @@ change.
 
 ## [Unreleased]
 
-## [0.3.0] - YYYY-MM-DD
+## [0.3.0] - 2026-12-24
 
 The linear solvers and preconditioners are now objects, with new solvers for LAPACK, for sparse
 matrices (KLU), and for your own. The library needs no BLAS. An independent review found errors,
