@@ -61,7 +61,7 @@ module daskr_api
          !! Maximum absolute step size; `0`: none. Negative is illegal.
       real(dp) :: h0 = 0
          !! Initial step size, with the sign of the direction of integration; `0`:
-         !! automatic.
+         !! automatic. The first step is at least the distance from `t0` to the next number.
       integer :: max_order = 5
          !! Maximum order of the method, `1:5`.
       integer :: max_steps = 500

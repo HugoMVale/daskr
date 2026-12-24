@@ -499,6 +499,7 @@ contains
       else
          h0 = default_stepsize(state, t, tout, tdist, ydot)
       end if
+      call limit_first_stepsize(t, h0)
 
       ! Adjust `h0` if necessary to meet the `hmax` bound.
       if (state%config%use_hmax) call apply_hmax(state%config%hmax, h0)
@@ -533,6 +534,7 @@ contains
       else
          h0 = default_stepsize(state, t, tout, tdist, ydot)
       end if
+      call limit_first_stepsize(t, h0)
 
       if (state%config%use_hmax) call apply_hmax(state%config%hmax, h0)
 
@@ -560,6 +562,18 @@ contains
       if (ypnorm > 0.5_dp/h0) h0 = 0.5_dp/ypnorm
       h0 = sign(h0, tout - t)
    end function default_stepsize
+
+   pure subroutine limit_first_stepsize(t, h0)
+   !! Increases `abs(h0)`, if it is so small that `t + h0` could be `t`. DASKR does not check
+   !! this: `t` can stay the same for several steps, while `y` changes. (Not `hmin`, which is
+   !! 4 to 8 times larger and also depends on `tout`: the error test of the first step would
+   !! fail more often, and a smaller step is not tried. Later steps are safe: after a failure,
+   !! `bdf_step` accepts no step below `hmin`.)
+      real(dp), intent(in) :: t
+      real(dp), intent(inout) :: h0
+
+      if (abs(h0) < spacing(t)) h0 = sign(spacing(t), h0)
+   end subroutine limit_first_stepsize
 
    pure subroutine apply_hmax(hmax, h)
    !! Reduces `abs(h)` to `hmax`, if it is larger.

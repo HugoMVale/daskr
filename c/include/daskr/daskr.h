@@ -317,7 +317,7 @@ typedef struct {
     /** Maximum absolute step size; 0 (default): none. */
     double hmax;
     /** Initial step size, with the sign of the direction of integration; 0 (default):
-     *  automatic. */
+     *  automatic. The first step is at least the distance from `t0` to the next number. */
     double h0;
     /** Maximum order of the method, 1..5; default 5. */
     int max_order;
