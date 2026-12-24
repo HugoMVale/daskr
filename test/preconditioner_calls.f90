@@ -105,7 +105,7 @@ contains
       problem%neq = neq
       problem%res => res
       problem%data = data
-      call open_system(system, problem, t, y, ydot, cj, rwt)
+      call open_system(system, problem, problem%neq, t, y, ydot, cj, rwt)
       system%residual => savr
       system%h = h
       call pre%setup(system, ierr)

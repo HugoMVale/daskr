@@ -290,20 +290,22 @@ contains
 
    ! ---------------------------------------------------------------- newton_system
 
-   impure subroutine open_system(system, problem, t, y, ydot, cj, weights)
+   impure subroutine open_system(system, problem, neq, t, y, ydot, cj, weights)
    !! For the library: associate `system` with the current point. The actual arguments may
    !! lack the attribute `target`: then the pointers are valid only in a procedure whose
-   !! dummy arguments have it.
+   !! dummy arguments have it. (`neq` is an argument, so that the arrays have an explicit
+   !! shape: array descriptors would take a noticeable time in small problems.)
       type(newton_system), intent(inout) :: system
       class(dae_problem), intent(in), target :: problem
+      integer, intent(in) :: neq
       real(dp), intent(in) :: t
-      real(dp), intent(in), target, contiguous :: y(:)
-      real(dp), intent(in), target, contiguous :: ydot(:)
+      real(dp), intent(in), target :: y(neq)
+      real(dp), intent(in), target :: ydot(neq)
       real(dp), intent(in) :: cj
-      real(dp), intent(in), target, contiguous :: weights(:)
+      real(dp), intent(in), target :: weights(neq)
 
       system%problem => problem
-      system%neq = problem%neq
+      system%neq = neq
       system%t = t
       system%y => y
       system%ydot => ydot
