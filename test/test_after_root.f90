@@ -67,7 +67,7 @@ program test_after_root
 
    use after_root_m, only: functions, kinds, levels, problem
    use daskr, only: DASKR_ROOT_FOUND, DASKR_STEP_TAKEN, DASKR_TOUT_REACHED, &
-      daskr_config, daskr_solver, daskr_status
+      DASKR_ILLEGAL_INPUT, DASKR_TSTOP_REACHED, daskr_config, daskr_solver, daskr_status
    use iso_fortran_env, only: real64
    use test_utils, only: check, finish
    implicit none
@@ -93,6 +93,7 @@ program test_after_root
       call test_close_roots()
       call test_touch()
    end do
+   call test_at_tout()
    call finish('test_after_root')
 
 contains
@@ -254,5 +255,68 @@ contains
       status = s%solve(1.0_dp, t, y, ydot, roots=found)
       call check(status%code == DASKR_TOUT_REACHED, 'touch: end')
    end subroutine test_touch
+
+   impure subroutine test_at_tout()
+   !! A root exactly at `tout`: the next call with the same `tout` says that it is reached, and
+   !! only a third one is illegal. A root of the other function just after `tout` is found
+   !! later. With `tstop` later than `tout`, equal to it, and just after it.
+      type(daskr_solver) :: s
+      type(daskr_config) :: config
+      type(daskr_status) :: status
+      real(dp) :: t, y(3), ydot(3)
+      real(dp), parameter :: tstop(3) = [10.0_dp, 1.0_dp, 1.0_dp + 1.0e-13_dp]
+      integer :: found(2), i, j, code
+
+      kinds = [3, 3]
+      levels = [1.0_dp, 1.0_dp + 1.0e-15_dp]
+      config%rtol = [1.0e-10_dp]
+      config%atol = [1.0e-12_dp]
+      do i = 1, size(tstop)
+         code = merge(DASKR_TSTOP_REACHED, DASKR_TOUT_REACHED, i == 2)
+         do j = 0, 1
+            by_steps = j == 1
+            status = s%initialize(problem, 3, config, functions, 2)
+            status = s%start(0.0_dp, [1.0_dp, 1.0_dp, 0.0_dp], [-2.0_dp, 0.0_dp, 1.0_dp])
+            call advance(s, status, t, y, ydot, found, 1.0_dp, tstop(i))
+            call check(status%code == DASKR_ROOT_FOUND .and. abs(t - 1) <= 0 &
+                       .and. all(found == [1, 0]), 'at tout: root')
+            ! Illegal input in between changes nothing
+            status = s%solve(1.0_dp, t, y, ydot, tstop=0.5_dp)
+            call check(status%code == DASKR_ILLEGAL_INPUT, 'at tout: tstop')
+            call advance(s, status, t, y, ydot, found, 1.0_dp, tstop(i))
+            call check(status%code == code .and. abs(t - 1) <= 0 .and. all(found == 0), &
+                       'at tout: again')
+            call check(abs(y(1) - exp(-2.0_dp)) < 1.0e-8_dp .and. &
+                       abs(ydot(1) + 2*exp(-2.0_dp)) < 1.0e-6_dp, 'at tout: y')
+            call advance(s, status, t, y, ydot, found, 1.0_dp, tstop(i))
+            call check(status%code == DASKR_ILLEGAL_INPUT .and. status%detail == 19, &
+                       'at tout: third call')
+            call advance(s, status, t, y, ydot, found, 1.5_dp, 10.0_dp)
+            call check(status%code == DASKR_ROOT_FOUND .and. all(found == [0, 1]) &
+                       .and. abs(t - 1) < 1.0e-12_dp, 'at tout: other root')
+            call advance(s, status, t, y, ydot, found, 1.5_dp, 10.0_dp)
+            call check(status%code == DASKR_TOUT_REACHED, 'at tout: end')
+         end do
+      end do
+   end subroutine test_at_tout
+
+   impure subroutine advance(s, status, t, y, ydot, found, tout, tstop)
+   !! `solve`, or `step` until it returns something else than a step.
+      type(daskr_solver), intent(inout) :: s
+      type(daskr_status), intent(out) :: status
+      real(dp), intent(out) :: t
+      real(dp), intent(inout) :: y(:), ydot(:)
+      integer, intent(inout) :: found(:)
+      real(dp), intent(in) :: tout, tstop
+
+      do
+         if (by_steps) then
+            status = s%step(tout, t, y, ydot, tstop=tstop, roots=found)
+         else
+            status = s%solve(tout, t, y, ydot, tstop=tstop, roots=found)
+         end if
+         if (status%code /= DASKR_STEP_TAKEN) exit
+      end do
+   end subroutine advance
 
 end program test_after_root

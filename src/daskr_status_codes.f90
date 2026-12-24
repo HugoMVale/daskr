@@ -96,7 +96,7 @@ module daskr_status_codes
    integer, parameter, public :: illegal_mu = 18
       !! `mu` is negative or not smaller than `neq` (banded matrix)
    integer, parameter, public :: illegal_tout_equal_t = 19
-      !! `tout = t` at the start of the integration
+      !! `tout = t` (allowed only after a root exactly at `tout`)
    integer, parameter, public :: illegal_maxl = 20
       !! the maximum dimension of the Krylov subspace is not in `1:neq`
    integer, parameter, public :: illegal_kmp = 21
@@ -318,7 +318,7 @@ contains
       case (illegal_mu)
          text = 'mu is not in 0:neq-1'
       case (illegal_tout_equal_t)
-         text = 'tout = t'
+         text = 'tout = t: there is nothing to integrate'
       case (illegal_maxl)
          text = 'the maximum dimension of the Krylov subspace is not in 1:neq'
       case (illegal_kmp)

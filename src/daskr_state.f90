@@ -141,6 +141,8 @@ module daskr_state
          !! Number of steps taken at the start of the current call.
       integer :: jstart = 0
          !! `0` before the first step, `1` after it, `-1` after a failure.
+      logical :: root_returned = .false.
+         !! The last call returned at a root.
    contains
       procedure :: run => solver_state_run
    end type solver_state
@@ -329,10 +331,12 @@ contains
          call start_continuation(state, problem, t, tout, y, ydot, idid, jroot, tn, h, &
                                  tstop, ierr, finished)
       end if
-      if (ierr /= 0 .or. finished) return
-
-      call integrate(state, solver, problem, t, tout, y, ydot, rtol, atol, idid, jroot, &
-                     tn, h, tstop)
+      if (ierr /= 0) return
+      if (.not. finished) then
+         call integrate(state, solver, problem, t, tout, y, ydot, rtol, atol, idid, jroot, &
+                        tn, h, tstop)
+      end if
+      state%root_returned = idid == idid_root_found
 
    end subroutine run_steps
 
@@ -716,7 +720,7 @@ contains
       end if
 
       if (state%config%use_hmax) call apply_hmax(state%config%hmax, h)
-      if (t == tout) then
+      if (t == tout .and. .not. state%root_returned) then
          ierr = illegal_tout_equal_t
          return
       end if
@@ -920,8 +924,8 @@ contains
          if (tstop == tout) code = idid_tstop_reached
       end if
 
-      if (.not. state%config%intermediate_output) then
-         ! Interval-output mode.
+      if (.not. state%config%intermediate_output .or. t == tout) then
+         ! Interval-output mode, or a root was at `tout`.
          if ((tn - tout)*h >= zero) then
             call interpolate_output(state, tout, code, tn, y, ydot, t, idid)
             done = .true.

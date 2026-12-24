@@ -71,7 +71,7 @@ that test them, are in `status%detail` (in C, `daskr_status_detail`; the names a
 | 15 | `tstop` is behind `t` |
 | 17 | `ml` is negative or not smaller than `neq` |
 | 18 | `mu` is negative or not smaller than `neq` |
-| 19 | `tout = t` on the first call |
+| 19 | `tout = t` (allowed only after a root exactly at `tout`) |
 | 20 | `max_dimension` of the Krylov method is not in 1..neq |
 | 21 | `orthogonalization` of the Krylov method is not in 1..max_dimension |
 | 22 | `max_restarts` of the Krylov method is negative |

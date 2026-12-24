@@ -159,7 +159,7 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_ML = 17,
     /** `mu` is negative or not smaller than `neq`. */
     DASKR_ILLEGAL_MU = 18,
-    /** `tout = t` on the first call. */
+    /** `tout = t` (allowed only after a root exactly at `tout`). */
     DASKR_ILLEGAL_TOUT_EQUAL_T = 19,
     /** `max_dimension` of the Krylov method is not in 1..neq. */
     DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION = 20,

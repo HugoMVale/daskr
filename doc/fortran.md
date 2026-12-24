@@ -221,6 +221,8 @@ if (status%code == DASKR_ROOT_FOUND) then
 
 `found(i)` is 1 if function `i` has a zero here and increases in the direction of integration, -1
 if it decreases, and 0 if it has no zero. To go on, call `solve` again with the same `tout`.
+If the root is exactly at `tout`, this call returns `DASKR_TOUT_REACHED` (or `DASKR_TSTOP_REACHED`)
+with the same `t`; so a loop needs no special case.
 
 What the search finds:
 

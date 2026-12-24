@@ -189,7 +189,8 @@ the calls are refused with the reason `DASKR_ILLEGAL_AFTER_FAILURE`.
   `daskr_solve` returns `DASKR_ROOT_FOUND`, `t`, `y` and `ydot` are at the root, and the
   optional `roots` array (`nroots` elements) tells which function has a zero: 1 if it
   increases in the direction of integration, -1 if it decreases, 0 if it has no zero. To continue towards the same
-  `tout`, call `daskr_solve` again. A root is reported once; a function that stays zero after it has
+  `tout`, call `daskr_solve` again, also if the root is exactly at `tout`: then it returns
+  `DASKR_TOUT_REACHED` (or `DASKR_TSTOP_REACHED`) with the same `t`. A root is reported once; a function that stays zero after it has
   no more roots until it is nonzero and changes its sign again. The
   [Fortran guide](https://hugomvale.github.io/daskr/page/fortran.html) says what the search finds and what it can miss.
 - **Versions.** `DASKR_ABI_VERSION` changes when a program or a binding made for the old version

@@ -105,6 +105,8 @@ change.
 - Root search: after a root, the next call could return illegal input (reason 31), although the root
   function had only one simple root. A root of another function very close to it could be lost.
 - `step` could return the same `t` several times at the start, with different `y`, if `t0` was large.
+- After a root exactly at `tout`, a new call with the same `tout`, as the documentation says, was
+  illegal input (reason 19). Now it returns `DASKR_TOUT_REACHED`, or `DASKR_TSTOP_REACHED`.
 - NaN: `solve` could return success with a solution of NaN. Now a NaN or an overflow in a step
   is a recoverable failure, like one of `res`: the solver tries a smaller step.
 - A NaN or an infinite number in the configuration, the initial values or `tout` is illegal
@@ -136,6 +138,8 @@ change.
   returns the same `t` several times, with different `y`. If the tolerances need a smaller first
   step, the integration now ends with `DASKR_ERROR_TEST_FAILED`; DASKR goes on, with errors far
   above the tolerances. Nothing changes if `t0` is zero.
+- After a root exactly at `tout`, a new call with the same `tout` returns "tout reached" (or "tstop
+  reached"). In DASKR this is illegal input.
 - After an error, `t`, `y` and `ydot` belong together.
 - An error weight that is not positive after the calculation of the initial values is a failure
   (`DASKR_ZERO_WEIGHT`), not illegal input, because `y` has changed.
