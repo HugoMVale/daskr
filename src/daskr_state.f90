@@ -6,14 +6,15 @@ module daskr_state
 !! `rwork`) that correspond to the options and the state.
 
    use daskr_kinds, only: dp, zero, one
+   use iso_fortran_env, only: int64
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_status_codes, only: idid_initial_conditions, idid_root_found, &
-      idid_step_taken, idid_too_many_steps, idid_too_much_accuracy, idid_tout_reached, &
-      idid_roots_failed, idid_tstop_reached, idid_zero_weight, illegal_h0, &
-      illegal_ic_controls, illegal_roots_too_close, illegal_tout_behind_t, illegal_tout_equal_t, &
-      illegal_tout_too_close, illegal_tstop_behind_t, illegal_tstop_behind_tout, &
-      illegal_weight
+      idid_res_ierr_fatal, idid_step_taken, idid_too_many_steps, &
+      idid_too_much_accuracy, idid_tout_reached, idid_roots_failed, idid_tstop_reached, &
+      idid_zero_weight, illegal_h0, illegal_ic_controls, illegal_roots_too_close, &
+      illegal_tout_behind_t, illegal_tout_equal_t, illegal_tout_too_close, &
+      illegal_tstop_behind_t, illegal_tstop_behind_tout, illegal_weight
    use daskr_norms, only: error_weights, weighted_rms_norm, invert_weights
    use daskr_bdf, only: bdf_init, bdf_state, bdf_interpolate, bdf_step
    use daskr_nonlinear, only: newton_init, newton_state
@@ -134,7 +135,7 @@ module daskr_state
          !! Square root of `neq`.
       real(dp) :: rsqrtn = zero
          !! Reciprocal of the square root of `neq`.
-      integer :: nstl = 0
+      integer(int64) :: nstl = 0
          !! Number of steps taken at the start of the current call.
       integer :: jstart = 0
          !! `0` before the first step, `1` after it, `-1` after a failure.
@@ -455,8 +456,8 @@ contains
       if (state%nrt /= 0) then
          call root_check(1, problem, state%stats, state%nrt, state%neq, t, tout, y, &
                          ydot, state%bdf, state%roots, jroot, irt, state%uround)
-         if (irt == -3) then
-            call roots_failed(state, tn, y, ydot, h, t, idid)
+         if (irt <= -3) then
+            call roots_failed(state, irt, tn, y, ydot, h, t, idid)
             finished = .true.
          else if (irt < 0) then
             ierr = illegal_roots_too_close
@@ -676,8 +677,8 @@ contains
          ! Check for a zero of `r` near `tn`.
          call root_check(2, problem, state%stats, state%nrt, state%neq, tn, tout, y, &
                          ydot, state%bdf, state%roots, jroot, irt, state%uround)
-         if (irt == -3) then
-            call roots_failed(state, tn, y, ydot, h, t, idid)
+         if (irt <= -3) then
+            call roots_failed(state, irt, tn, y, ydot, h, t, idid)
             finished = .true.
             return
          else if (irt < 0) then
@@ -776,8 +777,8 @@ contains
             ! Check for a zero of `r` near `tn`.
             call root_check(3, problem, state%stats, state%nrt, state%neq, tn, tout, y, &
                             ydot, state%bdf, state%roots, jroot, irt, state%uround)
-            if (irt == -3) then
-               call roots_failed(state, tn, y, ydot, h, t, idid)
+            if (irt <= -3) then
+               call roots_failed(state, irt, tn, y, ydot, h, t, idid)
                return
             end if
             if (irt == 1) then
@@ -988,9 +989,11 @@ contains
       t = state%roots%t0
    end subroutine root_found
 
-   pure subroutine roots_failed(state, tn, y, ydot, h, t, idid)
-   !! A root function is a NaN: unsuccessful return, with the solution at `tn`.
+   pure subroutine roots_failed(state, irt, tn, y, ydot, h, t, idid)
+   !! A root function failed: unsuccessful return, with the solution at `tn`. `irt` is that of
+   !! [[root_check]].
       type(solver_state), intent(inout) :: state
+      integer, intent(in) :: irt
       real(dp), intent(in) :: tn, h
       real(dp), intent(inout) :: y(:), ydot(:)
       real(dp), intent(out) :: t
@@ -999,6 +1002,7 @@ contains
       call bdf_interpolate(tn, tn, y, ydot, state%neq, state%bdf%kold, state%bdf%phi, &
                            state%bdf%psi)
       idid = idid_roots_failed
+      if (irt == -4) idid = idid_res_ierr_fatal
       call failure_return(state, tn, h, t)
    end subroutine roots_failed
 

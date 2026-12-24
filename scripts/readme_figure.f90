@@ -43,10 +43,11 @@ contains
       pd(3, :) = 1.0_dp
    end subroutine jac_rober
 
-   impure subroutine roots_rober(neq, t, y, ydot, nroots, rval, data)
+   impure subroutine roots_rober(neq, t, y, ydot, nroots, rval, ierr, data)
       integer, intent(in) :: neq, nroots
       real(dp), intent(in) :: t, y(neq), ydot(neq)
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
       rval(1) = y(1) - 0.5_dp
       rval(2) = y(2) - 2.0e-5_dp
@@ -97,10 +98,11 @@ contains
       end do
    end subroutine heat_residual
 
-   impure subroutine roots_heat(neq, t, u, udot, nroots, rval, data)
+   impure subroutine roots_heat(neq, t, u, udot, nroots, rval, ierr, data)
       integer, intent(in) :: neq, nroots
       real(dp), intent(in) :: t, u(neq), udot(neq)
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
       rval(1) = maxval(u) - 0.5_dp
    end subroutine roots_heat

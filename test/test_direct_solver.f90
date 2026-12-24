@@ -117,12 +117,13 @@ contains
       call p%jacobian(t, y, ydot, cj, ldpd*neq, pd, ierr)
    end subroutine jac
 
-   pure subroutine test_roots(self, t, y, ydot, rval)
+   pure subroutine test_roots(self, t, y, ydot, rval, ierr)
       class(test_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
       real(dp), intent(in) :: ydot(self%neq)
       real(dp), intent(out) :: rval(self%nrt)
+      integer, intent(inout) :: ierr
       rval = zero
    end subroutine test_roots
 

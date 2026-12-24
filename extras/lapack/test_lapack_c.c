@@ -41,7 +41,7 @@ static void robertson(void)
 
         y[k][0] = 1.0;
         y[k][1] = y[k][2] = 0.0;
-        daskr_config_defaults(&config);
+        daskr_config_defaults(&config, sizeof config);
         config.ntol = 1;
         config.rtol = &rtol;
         config.atol = &atol;

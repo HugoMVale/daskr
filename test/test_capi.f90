@@ -8,7 +8,7 @@ module capi_support
 !! (`nres`) and can fail on request, to test the return values of the callbacks.
 
    use iso_c_binding, only: c_double, c_f_pointer, c_funptr, c_int, c_loc, &
-      c_null_funptr, c_null_ptr, c_ptr, c_char, c_associated
+      c_null_funptr, c_null_ptr, c_ptr, c_char, c_associated, c_size_t, c_sizeof
    use iso_fortran_env, only: real64
    use daskr, only: base_preconditioner, newton_system
    use api_options, only: BANDED, DENSE, KRYLOV
@@ -106,9 +106,11 @@ module capi_support
          import :: c_ptr
          type(c_ptr), value :: s
       end subroutine c_destroy
-      impure subroutine api_config_defaults(config) bind(C, name='daskr_config_defaults')
-         import :: c_ptr
+      impure subroutine api_config_defaults(config, size) &
+         bind(C, name='daskr_config_defaults')
+         import :: c_ptr, c_size_t
          type(c_ptr), value :: config
+         integer(c_size_t), value :: size
       end subroutine api_config_defaults
       impure subroutine api_krylov_options_defaults(options) &
          bind(C, name='daskr_krylov_options_defaults')
@@ -216,11 +218,13 @@ module capi_support
          integer(c_int), value :: max_order
          integer(c_int) :: c_set_max_order
       end function c_set_max_order
-      impure function c_get_statistics(s, stats) bind(C, name='daskr_get_statistics')
-         import :: c_int, c_ptr
+      impure function api_get_statistics(s, stats, size) &
+         bind(C, name='daskr_get_statistics')
+         import :: c_int, c_ptr, c_size_t
          type(c_ptr), value :: s, stats
-         integer(c_int) :: c_get_statistics
-      end function c_get_statistics
+         integer(c_size_t), value :: size
+         integer(c_int) :: api_get_statistics
+      end function api_get_statistics
       impure function c_get_tolerances(s, rtol, atol) bind(C, name='daskr_get_tolerances')
          import :: c_int, c_ptr
          type(c_ptr), value :: s, rtol, atol
@@ -245,10 +249,19 @@ module capi_support
 
 contains
 
+   impure function c_get_statistics(s, stats) result(code)
+   !! With the size of `statistics_c`.
+      use daskr_capi, only: statistics_c
+      type(c_ptr), intent(in) :: s, stats
+      integer(c_int) :: code
+      type(statistics_c) :: x
+      code = api_get_statistics(s, stats, c_sizeof(x))
+   end function c_get_statistics
+
    impure subroutine c_config_defaults(config)
    !! The default values of all the options.
       type(choices_t), target, intent(out) :: config
-      call api_config_defaults(c_loc(config%config))
+      call api_config_defaults(c_loc(config%config), c_sizeof(config%config))
       call api_krylov_options_defaults(c_loc(config%krylov))
       call api_ilu_options_defaults(c_loc(config%ilu))
    end subroutine c_config_defaults
@@ -471,10 +484,11 @@ contains
                     system%weights, system%cj, system%tolerance, b, ierr)
    end subroutine user_preconditioner_solve
 
-   impure subroutine f_roots(neq, t, y, ydot, nroots, rval, data)
+   impure subroutine f_roots(neq, t, y, ydot, nroots, rval, ierr, data)
       integer, intent(in) :: neq, nroots
       real(dp), intent(in) :: t, y(neq), ydot(neq)
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
       type(prob_t), pointer :: p
       call c_f_pointer(data, p)
@@ -555,17 +569,19 @@ contains
       call c_f_pointer(system%weights, rwt, [system%neq])
    end subroutine system_arrays
 
-   impure subroutine c_roots(neq, t, y, ydot, nroots, rval, data) bind(C)
+   impure function c_roots(neq, t, y, ydot, nroots, rval, data) result(ierr) bind(C)
       integer(c_int), value :: neq
       real(c_double), value :: t
       real(c_double), intent(in) :: y(*), ydot(*)
       integer(c_int), value :: nroots
       real(c_double), intent(inout) :: rval(*)
       type(c_ptr), value :: data
+      integer(c_int) :: ierr
       type(prob_t), pointer :: p
       call c_f_pointer(data, p)
       call p_roots(p, int(neq), t, y, ydot, int(nroots), rval)
-   end subroutine c_roots
+      ierr = 0
+   end function c_roots
 
    impure subroutine reenter_calls(p)
    !! Calls every function of the C API on the handle that is running; all must be
@@ -775,7 +791,7 @@ contains
       call check(same_bits(c%ilu%tolilut, o%tolilut) &
                  .and. same_bits(c%ilu%permtol, o%permtol), &
                  'defaults: ilu tolerances')
-      call api_config_defaults(c_null_ptr)
+      call api_config_defaults(c_null_ptr, 200_c_size_t)
    end subroutine test_defaults
 
    ! ---------------------------------------------------------------------------------

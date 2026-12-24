@@ -8,10 +8,11 @@ module nan_and_roots_m
    private
 
    public :: decay, square_root, sine, roots_sine, roots_level, roots_bad, roots_log, &
-      level, nroot_calls
+      level, nroot_calls, root_code
 
    real(dp) :: level = 0
    integer :: nroot_calls = 0
+   integer :: root_code = 0
 
 contains
 
@@ -48,12 +49,13 @@ contains
       delta = ydot - 1.0e6_dp*(sin(1.0e4_dp*t) - y)
    end subroutine sine
 
-   impure subroutine roots_sine(neq, t, y, ydot, nroots, rval, data)
+   impure subroutine roots_sine(neq, t, y, ydot, nroots, rval, ierr, data)
    !! `t`, which is zero at the start, and `y - 1e-12`.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
       nroot_calls = nroot_calls + 1
@@ -62,37 +64,46 @@ contains
       rval(2) = y(1) - 1.0e-12_dp
    end subroutine roots_sine
 
-   pure subroutine roots_level(neq, t, y, ydot, nroots, rval, data)
+   pure subroutine roots_level(neq, t, y, ydot, nroots, rval, ierr, data)
    !! `y - 1`, which is zero at the start, and `y - level`.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
       rval(1) = y(1) - 1
       rval(2) = y(1) - level
    end subroutine roots_level
 
-   pure subroutine roots_bad(neq, t, y, ydot, nroots, rval, data)
-   !! Not a number for `t >= level`.
+   pure subroutine roots_bad(neq, t, y, ydot, nroots, rval, ierr, data)
+   !! Not a number for `t >= level`, or a failure if `root_code` is set.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
       rval(1) = 1
-      if (t >= level) rval(1) = sqrt(-y(1))
+      if (t >= level) then
+         rval(1) = sqrt(-y(1))
+         if (root_code /= 0) then
+            rval(1) = 1
+            ierr = root_code
+         end if
+      end if
       rval(2) = 1
    end subroutine roots_bad
 
-   pure subroutine roots_log(neq, t, y, ydot, nroots, rval, data)
+   pure subroutine roots_log(neq, t, y, ydot, nroots, rval, ierr, data)
    !! Infinite values, with a change of sign at `t = level`.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t, y(neq), ydot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
       real(dp) :: big
 
@@ -108,7 +119,7 @@ program test_nan_and_roots
 !! right if a root function is zero at the start. In both cases the library differs from
 !! DASKR.
 
-   use daskr, only: DASKR_CONVERGENCE_FAILED, DASKR_IC_ALGEBRAIC, DASKR_ILLEGAL_INPUT, &
+   use daskr, only: DASKR_CALLBACK_STOP, DASKR_CONVERGENCE_FAILED, DASKR_IC_ALGEBRAIC, DASKR_ILLEGAL_INPUT, &
       DASKR_ROOT_FOUND, DASKR_ROOTS_FAILED, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, &
       daskr_config, daskr_solver, daskr_statistics, daskr_status, krylov_solver
    use daskr_norms, only: weighted_rms_norm
@@ -330,6 +341,18 @@ contains
          call check(abs(y(1) - exp(-t)) < 1.0e-5_dp, 'NaN root: y')
          call check(abs(ydot(1) + exp(-t)) < 1.0e-3_dp, 'NaN root: ydot')
       end do
+
+      ! A failure
+      level = 0.5_dp
+      do k = -1, 1, 2
+         root_code = k
+         call begin(s, decay, 1.0_dp, -1.0_dp, roots_bad)
+         status = s%solve(2.0_dp, t, y, ydot, roots=found)
+         call check(status%code == merge(DASKR_CALLBACK_STOP, DASKR_ROOTS_FAILED, k < 0), &
+                    'failed root: status')
+         call check(t >= level .and. abs(y(1) - exp(-t)) < 1.0e-5_dp, 'failed root: y')
+      end do
+      root_code = 0
 
       ! Infinite values: only the sign matters
       level = 0.5_dp

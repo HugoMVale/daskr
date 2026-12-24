@@ -2,7 +2,7 @@ module continue_before_step_m
 !! Procedures for [[test_continue_before_step]]: `y' = -y`.
 
    use iso_c_binding, only: c_ptr
-   use iso_fortran_env, only: real64
+   use iso_fortran_env, only: int64, real64
    implicit none
    integer, parameter :: dp = real64
    private
@@ -38,7 +38,7 @@ program test_continue_before_step
 !!   test because `phi(:, 2)` still holds `h*ydot` of the first call; the same if `tstop`
 !!   makes the first step smaller.
 
-   use iso_fortran_env, only: real64
+   use iso_fortran_env, only: int64, real64
    use daskr, only: daskr_config, daskr_solver, daskr_statistics, &
                    daskr_status, DASKR_STEP_TAKEN, DASKR_TOO_MUCH_ACCURACY, &
                    DASKR_TOUT_REACHED
@@ -47,7 +47,7 @@ program test_continue_before_step
    integer, parameter :: dp = real64
 
    integer, parameter :: neq = 1
-   integer :: nst_a, nst_b, netf
+   integer(int64) :: nst_a, nst_b, netf
    real(dp) :: y_a, y_b
    type(daskr_config) :: config
    type(daskr_solver) :: fresh, reused
@@ -138,7 +138,7 @@ contains
    !! solver). The solver is started here, after whatever it did before.
       type(daskr_solver), intent(inout) :: solver
       real(dp), intent(in) :: hmax
-      integer, intent(out) :: nst, netf
+      integer(int64), intent(out) :: nst, netf
       real(dp), intent(out) :: y_end
       real(dp), intent(in), optional :: tstop
          !! For the continuation, with one step.

@@ -3,7 +3,7 @@ module interleaved_m
 !! with [[daskr_solver]] one after the other, and then call by call in alternation.
 
    use iso_c_binding, only: c_f_pointer, c_loc, c_ptr
-   use iso_fortran_env, only: real64
+   use iso_fortran_env, only: int64, real64
    use daskr, only: banded_solver, daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, DASKR_IC_ALGEBRAIC, DASKR_ROOT_FOUND, &
                     DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED
@@ -65,13 +65,14 @@ contains
       delta(3) = y(1) + y(2) + y(3) - one
    end subroutine res1
 
-   pure subroutine rt1(neq, t, y, ydot, nroots, rval, data)
+   pure subroutine rt1(neq, t, y, ydot, nroots, rval, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(neq)
       real(dp), intent(in) :: ydot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
       rval(1) = y(1) - 1.0e-4_dp
       rval(2) = y(3) - 1.0e-2_dp
@@ -98,13 +99,14 @@ contains
       end do
    end subroutine res2
 
-   pure subroutine rt2(neq, t, y, ydot, nroots, rval, data)
+   pure subroutine rt2(neq, t, y, ydot, nroots, rval, ierr, data)
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(neq)
       real(dp), intent(in) :: ydot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
       rval(1) = y(1) - 0.5_dp
    end subroutine rt2
@@ -217,8 +219,9 @@ contains
       p%log(k + 1, p%ncalls) = stats%h_next
       p%log(k + 2, p%ncalls) = stats%tn
       p%log(k + 3, p%ncalls) = stats%h_last
-      p%log(k + 4:k + 13, p%ncalls) = real([stats%order_next, stats%order_last, &
-                                            stats%nst, stats%nre, stats%nje, stats%netf, &
+      p%log(k + 4:k + 13, p%ncalls) = real([int(stats%order_next, int64), &
+                                            int(stats%order_last, int64), stats%nst, &
+                                            stats%nre, stats%nje, stats%netf, &
                                             stats%ncfn, stats%ncfl, stats%nni, &
                                             stats%nrte], dp)
       if (k + 13 /= nlog) error stop 'log size'

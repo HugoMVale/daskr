@@ -70,7 +70,7 @@ module daskr_problem
             !! User data.
       end subroutine jac_t
 
-      impure subroutine roots_t(neq, t, y, ydot, nroots, rval, data)
+      impure subroutine roots_t(neq, t, y, ydot, nroots, rval, ierr, data)
       !! Root functions \(R(t, y, \dot{y})\), whose zeros the solver locates.
          import :: c_ptr, dp
          integer, intent(in) :: neq
@@ -85,6 +85,11 @@ module daskr_problem
             !! Number of root functions.
          real(dp), intent(out) :: rval(nroots)
             !! Values of the root functions.
+         integer, intent(inout) :: ierr
+            !! `0` on entry. The step is already accepted, so the solver cannot try a
+            !! smaller one: any other value stops the integration, a negative one with the
+            !! status `DASKR_CALLBACK_STOP`, a positive one (the functions cannot be
+            !! evaluated) with `DASKR_ROOTS_FAILED`, as a NaN in `rval`.
          type(c_ptr), value :: data
             !! User data.
       end subroutine roots_t
@@ -133,14 +138,15 @@ module daskr_problem
          integer, intent(inout) :: ires
       end subroutine dae_residual_t
 
-      impure subroutine dae_roots_t(self, t, y, ydot, rval)
-      !! Root functions; `rval` has the length `nrt`.
+      impure subroutine dae_roots_t(self, t, y, ydot, rval, ierr)
+      !! Root functions; `rval` has the length `nrt`. `ierr` as in [[roots_t]].
          import :: dae_problem, dp
          class(dae_problem), intent(inout) :: self
          real(dp), intent(in) :: t
          real(dp), intent(in) :: y(self%neq)
          real(dp), intent(in) :: ydot(self%neq)
          real(dp), intent(out) :: rval(self%nrt)
+         integer, intent(inout) :: ierr
       end subroutine dae_roots_t
 
    end interface
@@ -167,13 +173,14 @@ contains
       end if
    end subroutine callback_problem_residual
 
-   impure subroutine callback_problem_roots(self, t, y, ydot, rval)
+   impure subroutine callback_problem_roots(self, t, y, ydot, rval, ierr)
       class(callback_problem), intent(inout) :: self
       real(dp), intent(in) :: t
       real(dp), intent(in) :: y(self%neq)
       real(dp), intent(in) :: ydot(self%neq)
       real(dp), intent(out) :: rval(self%nrt)
-      call self%root_functions(self%neq, t, y, ydot, self%nrt, rval, self%data)
+      integer, intent(inout) :: ierr
+      call self%root_functions(self%neq, t, y, ydot, self%nrt, rval, ierr, self%data)
    end subroutine callback_problem_roots
 
 end module daskr_problem

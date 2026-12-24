@@ -146,7 +146,7 @@ int main(void)
         udot[i] = -lambda * u[i];
     }
 
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;
@@ -166,9 +166,10 @@ int main(void)
         printf("%-8.2f %-14.8f %-10.1e\n", t, u[NEQ / 2], error);
     }
 
-    code = daskr_get_statistics(solver, &stats);
+    code = daskr_get_statistics(solver, &stats, sizeof stats);
     if (code < 0) goto fail;
-    printf("\nsteps %d, residuals %d, matrices %d\n", stats.nst, stats.nre, stats.nje);
+    printf("\nsteps %ld, residuals %ld, matrices %ld\n", (long)stats.nst, (long)stats.nre,
+           (long)stats.nje);
 
     ok = max_error < 100.0 * atol;
     printf("%s\n", ok ? "Result OK" : "Result WRONG");

@@ -113,10 +113,11 @@ contains
       ierr = 0
    end subroutine diagonal_solve
 
-   impure subroutine new_roots(neq, t, y, ydot, nroots, rval, data)
+   impure subroutine new_roots(neq, t, y, ydot, nroots, rval, ierr, data)
       integer, intent(in) :: neq, nroots
       real(dp), intent(in) :: t, y(neq), ydot(neq)
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
       type(ctx_t), pointer :: c
       call c_f_pointer(data, c)

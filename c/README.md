@@ -75,7 +75,7 @@ All the state of a problem is in an opaque handle, `daskr_solver *`.
 daskr_solver *s = daskr_create();                  /* NULL only if memory runs out */
 
 daskr_config config;
-daskr_config_defaults(&config);                   /* then set what differs */
+daskr_config_defaults(&config, sizeof config);                   /* then set what differs */
 config.ntol = 1; config.rtol = &rtol; config.atol = &atol;
 
 daskr_linear_solver *ls = daskr_banded_solver(ml, mu, jac);     /* NULL: out of memory */
@@ -176,9 +176,8 @@ the calls are refused with the reason `DASKR_ILLEGAL_AFTER_FAILURE`.
   positive value means that the evaluation failed or the input is illegal in a way that a
   smaller step may cure (for example `y` outside the domain of `G`: the solver retries, and
   after repeated failures returns `DASKR_CALLBACK_RECOVERABLE`); a negative value stops the
-  integration (`DASKR_CALLBACK_STOP`). The root
-  function `roots` returns `void`, so it cannot stop the integration: set a flag in the
-  user data and return a negative value from the next call of `res`. The pointer `data`
+  integration (`DASKR_CALLBACK_STOP`). For
+  `roots`, a positive value stops, too (`DASKR_ROOTS_FAILED`): the step is already accepted. The pointer `data`
   given to `daskr_initialize` is passed to every callback.
 - **Callbacks must not call the library on their own handle.** Such a call is refused with
   `DASKR_ILLEGAL_INPUT` and the reason `DASKR_ILLEGAL_REENTRANT_CALL`. They must not let an
@@ -191,9 +190,14 @@ the calls are refused with the reason `DASKR_ILLEGAL_AFTER_FAILURE`.
   optional `roots` array (`nroots` elements) tells which function has a zero: 1 if it
   increases in the direction of integration, -1 if it decreases, 0 if it has no zero. To continue towards the same
   `tout`, call `daskr_solve` again.
-- **ABI version.** `DASKR_ABI_VERSION` changes whenever a function is added or a signature,
-  a struct layout or an enumeration value changes. Bindings that mirror the declarations
-  should compare it with `daskr_abi_version()`.
+- **Versions.** `DASKR_ABI_VERSION` changes when a program or a binding made for the old version
+  would not work any more. Bindings that mirror the declarations should compare it with
+  `daskr_abi_version()`. The shared library has the number in its name (`libdaskr.so.2`), so that
+  a program never loads one that does not fit. New options and results are added at the end of
+  `daskr_config` and `daskr_statistics`. The sizes that the program gives to
+  `daskr_config_defaults` and `daskr_get_statistics` tell the library which members it knows.
+- **Counters** have the type `int64_t`. To print one: `printf("%ld", (long)stats.nst)`, or `PRId64` of
+  `<inttypes.h>`.
 
 ## Linear solvers and preconditioners
 
@@ -399,7 +403,7 @@ int main(void)
     int code;
 
     if (s == NULL) return 1;
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;

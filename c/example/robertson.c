@@ -48,12 +48,13 @@ static int jac(int neq, double t, const double *y, const double *ydot, double cj
 }
 
 /* Root functions: y1 = 0.5 and y2 = 2e-5 (y2 goes up, and then down again). */
-static void roots(int neq, double t, const double *y, const double *ydot, int nroots,
-                  double *rval, void *data)
+static int roots(int neq, double t, const double *y, const double *ydot, int nroots,
+                 double *rval, void *data)
 {
     (void)neq; (void)t; (void)ydot; (void)nroots; (void)data;
     rval[0] = y[0] - 0.5;
     rval[1] = y[1] - 2.0e-5;
+    return 0;
 }
 
 int main(void)
@@ -78,7 +79,7 @@ int main(void)
     }
 
     /* Options: start from the defaults, then set what differs. The arrays are copied. */
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = NEQ; /* vector tolerances */
     config.rtol = rtol;
     config.atol = atol;
@@ -114,16 +115,16 @@ int main(void)
         if (k == 0) y_04 = y[0];
     }
 
-    code = daskr_get_statistics(solver, &stats);
+    code = daskr_get_statistics(solver, &stats, sizeof stats);
     if (code < 0) goto fail;
     printf("\nFinal statistics:\n");
-    printf("  steps ................ %5d\n", stats.nst);
-    printf("  residual evaluations . %5d\n", stats.nre);
-    printf("  Jacobian evaluations . %5d\n", stats.nje);
-    printf("  root evaluations ..... %5d\n", stats.nrte);
-    printf("  Newton iterations .... %5d\n", stats.nni);
-    printf("  error test failures .. %5d\n", stats.netf);
-    printf("  convergence failures . %5d\n", stats.ncfn);
+    printf("  steps ................ %5ld\n", (long)stats.nst);
+    printf("  residual evaluations . %5ld\n", (long)stats.nre);
+    printf("  Jacobian evaluations . %5ld\n", (long)stats.nje);
+    printf("  root evaluations ..... %5ld\n", (long)stats.nrte);
+    printf("  Newton iterations .... %5ld\n", (long)stats.nni);
+    printf("  error test failures .. %5ld\n", (long)stats.netf);
+    printf("  convergence failures . %5ld\n", (long)stats.ncfn);
     printf("  roots found .......... %5d\n", nroots_found);
 
     /* Check the result: the reference value y1(0.4) = 0.98517, the conservation of mass, and

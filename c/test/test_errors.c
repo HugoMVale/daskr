@@ -25,7 +25,7 @@ static int reentrant_res(int neq, double t, const double *y, const double *ydot,
     daskr_config cfg;
 
     if (g_calls++ == 2) {
-        daskr_config_defaults(&cfg);
+        daskr_config_defaults(&cfg, sizeof cfg);
         g_reentrant_codes[0] = daskr_solve(g_handle, 1.0, NULL, &tt, yy, yd, NULL);
         g_reentrant_codes[1] = daskr_start(g_handle, 0.0, yy, yd);
         g_reentrant_codes[2] = 
@@ -76,7 +76,7 @@ static void check_ntol_before_reading(void)
     atol = (double *)(mem + page) - 2;
     *rtol = 1.0e-6;
     *atol = 1.0e-9;
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.rtol = rtol;
     config.atol = atol;
     for (ntol = -3; ntol <= 40; ntol++) {
@@ -130,7 +130,7 @@ int main(void)
     CHECK(DASKR_MESSAGE_LEN == 160);
 
     /* NULL handle */
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;
@@ -143,17 +143,17 @@ int main(void)
     CHECK(daskr_step(NULL, 1.0, NULL, &t, y, ydot, NULL) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_set_max_step(NULL, 1.0) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_set_max_order(NULL, 3) == DASKR_ILLEGAL_INPUT);
-    CHECK(daskr_get_statistics(NULL, &st) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_get_statistics(NULL, &st, sizeof st) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_get_tolerances(NULL, tol, tol) == DASKR_ILLEGAL_INPUT);
     daskr_destroy(NULL);
-    daskr_config_defaults(NULL);
+    daskr_config_defaults(NULL, sizeof(daskr_config));
 
     /* Calls in the wrong order */
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_start(s, 0.0, y, ydot),
                  DASKR_ILLEGAL_NOT_INITIALIZED, "not initialized");
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL),
                  DASKR_ILLEGAL_NOT_INITIALIZED, "not initialized");
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_statistics(s, &st),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_statistics(s, &st, sizeof st),
                  DASKR_ILLEGAL_NOT_INITIALIZED, "not initialized");
     CHECK(INITIALIZE(s, 3, 0, NULL, &config) == DASKR_SUCCESS);
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL),
@@ -173,7 +173,7 @@ int main(void)
                  DASKR_ILLEGAL_NULL_POINTER, "argument y");
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_step(s, 1.0, NULL, &t, y, NULL, NULL),
                  DASKR_ILLEGAL_NULL_POINTER, "ydot");
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_statistics(s, NULL),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_statistics(s, NULL, sizeof(daskr_statistics)),
                  DASKR_ILLEGAL_NULL_POINTER, "stats");
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_tolerances(s, NULL, tol),
                  DASKR_ILLEGAL_NULL_POINTER, "rtol");
@@ -266,7 +266,7 @@ int main(void)
     CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_SUCCESS);
     n = daskr_solve(s, 0.4, NULL, &t, y, ydot, NULL);
     CHECK(n == DASKR_TOUT_REACHED);
-    CHECK(daskr_get_statistics(s, &st) == DASKR_SUCCESS);
+    CHECK(daskr_get_statistics(s, &st, sizeof st) == DASKR_SUCCESS);
     CHECK(st.nre_precond > 0 && st.nli > 0);
     daskr_destroy(s);
 

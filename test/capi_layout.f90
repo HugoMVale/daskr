@@ -39,27 +39,28 @@ contains
       type(config_c), target :: x(2)
 
       n = 0
-      if (cap < 19) return
-      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%ntol))
-      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%rtol))
-      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%atol))
-      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%hmax))
-      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%h0))
-      offsets(6) = distance(c_loc(x(1)), c_loc(x(1)%max_order))
-      offsets(7) = distance(c_loc(x(1)), c_loc(x(1)%max_steps))
-      offsets(8) = distance(c_loc(x(1)), c_loc(x(1)%nonnegative))
-      offsets(9) = distance(c_loc(x(1)), c_loc(x(1)%constraints))
-      offsets(10) = distance(c_loc(x(1)), c_loc(x(1)%initial_conditions))
-      offsets(11) = distance(c_loc(x(1)), c_loc(x(1)%algebraic))
-      offsets(12) = distance(c_loc(x(1)), c_loc(x(1)%exclude_algebraic))
-      offsets(13) = distance(c_loc(x(1)), c_loc(x(1)%initial_max_iterations))
-      offsets(14) = distance(c_loc(x(1)), c_loc(x(1)%initial_max_jacobians))
-      offsets(15) = distance(c_loc(x(1)), c_loc(x(1)%initial_max_h))
-      offsets(16) = distance(c_loc(x(1)), c_loc(x(1)%initial_line_search))
-      offsets(17) = distance(c_loc(x(1)), c_loc(x(1)%initial_newton_factor))
-      offsets(18) = distance(c_loc(x(1)), c_loc(x(1)%initial_step_tolerance))
-      offsets(19) = distance(c_loc(x(1)), c_loc(x(2)))
-      n = 19
+      if (cap < 20) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%size))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%ntol))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%rtol))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%atol))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%hmax))
+      offsets(6) = distance(c_loc(x(1)), c_loc(x(1)%h0))
+      offsets(7) = distance(c_loc(x(1)), c_loc(x(1)%max_order))
+      offsets(8) = distance(c_loc(x(1)), c_loc(x(1)%max_steps))
+      offsets(9) = distance(c_loc(x(1)), c_loc(x(1)%nonnegative))
+      offsets(10) = distance(c_loc(x(1)), c_loc(x(1)%constraints))
+      offsets(11) = distance(c_loc(x(1)), c_loc(x(1)%initial_conditions))
+      offsets(12) = distance(c_loc(x(1)), c_loc(x(1)%algebraic))
+      offsets(13) = distance(c_loc(x(1)), c_loc(x(1)%exclude_algebraic))
+      offsets(14) = distance(c_loc(x(1)), c_loc(x(1)%initial_max_iterations))
+      offsets(15) = distance(c_loc(x(1)), c_loc(x(1)%initial_max_jacobians))
+      offsets(16) = distance(c_loc(x(1)), c_loc(x(1)%initial_max_h))
+      offsets(17) = distance(c_loc(x(1)), c_loc(x(1)%initial_line_search))
+      offsets(18) = distance(c_loc(x(1)), c_loc(x(1)%initial_newton_factor))
+      offsets(19) = distance(c_loc(x(1)), c_loc(x(1)%initial_step_tolerance))
+      offsets(20) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 20
    end function layout_config
 
    impure function layout_statistics(offsets, cap) &

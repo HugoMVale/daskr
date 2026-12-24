@@ -140,16 +140,18 @@ subroutine sparse_jac(neq, t, y, ydot, cj, nnz, values, ierr, data)   ! sparse_j
    integer, intent(inout) :: ierr
    type(c_ptr), value :: data
 
-subroutine roots(neq, t, y, ydot, nroots, rval, data)         ! roots_t: root functions
+subroutine roots(neq, t, y, ydot, nroots, rval, ierr, data)   ! roots_t: root functions
    integer, intent(in) :: neq, nroots
    real(dp), intent(in) :: t, y(neq), ydot(neq)
    real(dp), intent(out) :: rval(nroots)
+   integer, intent(inout) :: ierr
    type(c_ptr), value :: data
 ```
 
 - **`ierr`** is 0 on entry: leave it for success. Set it to a **positive** value if the
   procedure cannot be evaluated here, for example the logarithm of a negative `y`: the solver
-  tries a smaller step. Set it to a **negative** value to stop the integration.
+  tries a smaller step. Set it to a **negative** value to stop the integration. In `roots`, a
+  positive value stops, too (`DASKR_ROOTS_FAILED`): the step is already accepted.
 - **The matrix** is `dG/dy + cj*dG/dydot`. `cj` is an argument; `res` normally ignores it.
 - **Dense:** `pd(i, j)` is the derivative of equation `i` with respect to unknown `j`. **Banded**, with
   half-bandwidths `ml` and `mu`: it goes to `pd(i - j + ml + mu + 1, j)`. `pd` is zero on entry: set only
@@ -196,7 +198,7 @@ status = solver%correct_initial(tout, y, ydot)   ! tout: only the direction
 The solver can stop where a function of the solution is zero. This one is zero where `y(1) = 0.5`:
 
 ```fortran
-subroutine half(neq, t, y, ydot, nroots, rval, data)
+subroutine half(neq, t, y, ydot, nroots, rval, ierr, data)
    ! ... declarations as above
    rval(1) = y(1) - 0.5_dp
 end subroutine half
@@ -222,7 +224,7 @@ Only changes of sign are found. A function that is zero at the start is not repo
 residuals (and `nre_precond` by the preconditioner), `nje` matrices, `netf` failures of the error
 test, `ncfn` failures of the Newton iteration, `nni` Newton iterations, `nli` iterations of the
 Krylov method. A high `netf` or `ncfn`, compared with `nst`, is a sign of a difficulty. All of them
-are in [[daskr_statistics]].
+are in [[daskr_statistics]]. They are 64-bit integers, `integer(int64)`.
 
 ## Optional arguments of `initialize`
 

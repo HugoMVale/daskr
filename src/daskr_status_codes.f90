@@ -55,7 +55,7 @@ module daskr_status_codes
    integer, parameter, public :: idid_preconditioner_space = -16
       !! the arrays of a preconditioner of the library are too small (not in DASKR)
    integer, parameter, public :: idid_roots_failed = -17
-      !! a root function is a NaN (not in DASKR)
+      !! a root function is a NaN, or returned `ierr > 0` (not in DASKR)
    integer, parameter, public :: idid_illegal_input = -33
       !! illegal input; the reason is one of the codes `illegal_*`
 
@@ -191,7 +191,7 @@ module daskr_status_codes
    integer, parameter, public :: DASKR_PRECONDITIONER_SPACE = idid_preconditioner_space
       !! the ILU preconditioner needs more space: increase `lenpfac` or `lenplufac`
    integer, parameter, public :: DASKR_ROOTS_FAILED = idid_roots_failed
-      !! a root function is a NaN
+      !! a root function is a NaN, or returned `ierr > 0`
    integer, parameter, public :: DASKR_ILLEGAL_INPUT = idid_illegal_input
       !! illegal input; the reason is in `detail`
    integer, parameter, public :: DASKR_OUT_OF_MEMORY = -20
@@ -269,7 +269,7 @@ contains
       case (DASKR_PRECONDITIONER_SPACE)
          text = 'the ILU preconditioner needs more space: increase lenpfac or lenplufac'
       case (DASKR_ROOTS_FAILED)
-         text = 'a root function is not a number (NaN)'
+         text = 'a root function is not a number (NaN), or returned ierr > 0'
       case (DASKR_ILLEGAL_INPUT)
          text = 'illegal input: '//trim(illegal_text(self%detail))
       case (DASKR_OUT_OF_MEMORY)

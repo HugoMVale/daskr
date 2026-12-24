@@ -94,8 +94,8 @@ static int rob_jac(int neq, double t, const double *y, const double *ydot, doubl
     return 0;
 }
 
-static void rob_roots(int neq, double t, const double *y, const double *ydot, int nroots,
-                      double *rval, void *p)
+static int rob_roots(int neq, double t, const double *y, const double *ydot, int nroots,
+                     double *rval, void *p)
 {
     (void)neq;
     (void)t;
@@ -104,6 +104,7 @@ static void rob_roots(int neq, double t, const double *y, const double *ydot, in
     (void)p;
     rval[0] = y[0] - 0.98;
     rval[1] = y[2] - 1.0e-3;
+    return 0;
 }
 
 /* ---- Heat equation: y_i' = k (y_(i-1) - 2 y_i + y_(i+1)), y = 0 at both ends ------------ */
@@ -199,7 +200,7 @@ static void run(const job *j, outcome *out)
     }
     d.n = neq;
     d.k = j->k;
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;
@@ -293,7 +294,7 @@ static void run(const job *j, outcome *out)
     out->t = t;
     memcpy(out->y, y, sizeof(double) * (size_t)neq);
     memcpy(out->ydot, ydot, sizeof(double) * (size_t)neq);
-    daskr_get_statistics(s, &out->st);
+    daskr_get_statistics(s, &out->st, sizeof out->st);
     out->ncalls = d.ncalls;
     out->detail = daskr_status_detail(s);
     strncpy(out->message, daskr_message(s), MSG_LEN - 1);

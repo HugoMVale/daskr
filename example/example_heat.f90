@@ -96,7 +96,7 @@ contains
 
    end subroutine residual
 
-   pure subroutine root(neq, t, u, udot, nroots, rval, data)
+   pure subroutine root(neq, t, u, udot, nroots, rval, ierr, data)
    !! User-defined roots routine.
 
       integer, intent(in) :: neq
@@ -105,6 +105,7 @@ contains
       real(dp), intent(in) :: udot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
       real(dp) :: umax
@@ -176,7 +177,7 @@ program example_heat
 !! [[example_heat_ilu]] solves the same problem, but using sparse incomplete LU
 !! factorization.
 
-   use iso_fortran_env, only: stdout => output_unit, real64
+   use iso_fortran_env, only: int64, stdout => output_unit, real64
    use daskr, only: banded_preconditioner, daskr_config, daskr_solver, daskr_statistics, &
                     daskr_status, krylov_solver, DASKR_ROOT_FOUND
    use heat_m, only: m, neq, nrt, res, root, uinit
@@ -185,7 +186,8 @@ program example_heat
    real(dp), parameter :: zero = 0.0_dp
 
    integer, parameter :: ml = 1, mu = 1
-   integer :: iout, jroot(nrt), nre
+   integer :: iout, jroot(nrt)
+   integer(int64) :: nre
    real(dp) :: avdim, t, tout, umax
    real(dp) :: u(neq), udot(neq)
    type(daskr_config) :: config

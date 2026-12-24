@@ -15,8 +15,8 @@ module daskr_capi
 !! the functions of the user with the pointer of the user.
 
    use iso_c_binding, only: c_associated, c_char, c_double, c_f_pointer, &
-      c_f_procpointer, c_funptr, c_int, c_loc, c_null_char, c_null_funptr, c_null_ptr, &
-      c_ptr
+      c_f_procpointer, c_funptr, c_int, c_int64_t, c_loc, c_null_char, c_null_funptr, &
+      c_null_ptr, c_ptr, c_size_t, c_sizeof
    use daskr_kinds, only: dp
    use daskr_stats, only: daskr_statistics
    use daskr_status_codes, only: daskr_status, DASKR_MESSAGE_LEN, DASKR_SUCCESS, &
@@ -27,8 +27,7 @@ module daskr_capi
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
       DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
       DASKR_KRYLOV_FAILED, DASKR_PRECONDITIONER_SPACE, DASKR_ROOTS_FAILED, &
-      DASKR_ILLEGAL_INPUT, &
-      DASKR_OUT_OF_MEMORY, illegal_callback, illegal_reentrant_call, &
+      DASKR_ILLEGAL_INPUT, DASKR_OUT_OF_MEMORY, illegal_callback, illegal_reentrant_call, &
       illegal_neq, illegal_not_initialized, illegal_nrt, illegal_size, &
       illegal_fortran_preconditioner => illegal_preconditioner
    use daskr_api, only: daskr_solver, daskr_config
@@ -62,6 +61,7 @@ module daskr_capi
 
    type, bind(C) :: config_c
    !! `daskr_config` of the header.
+      integer(c_size_t) :: size = 0
       integer(c_int) :: ntol = 0
       type(c_ptr) :: rtol = c_null_ptr
       type(c_ptr) :: atol = c_null_ptr
@@ -84,17 +84,17 @@ module daskr_capi
 
    type, bind(C) :: statistics_c
    !! `daskr_statistics` of the header.
-      integer(c_int) :: nst = 0
-      integer(c_int) :: nre = 0
-      integer(c_int) :: nje = 0
-      integer(c_int) :: netf = 0
-      integer(c_int) :: ncfn = 0
-      integer(c_int) :: ncfl = 0
-      integer(c_int) :: nni = 0
-      integer(c_int) :: nli = 0
-      integer(c_int) :: nps = 0
-      integer(c_int) :: nrte = 0
-      integer(c_int) :: nre_precond = 0
+      integer(c_int64_t) :: nst = 0
+      integer(c_int64_t) :: nre = 0
+      integer(c_int64_t) :: nje = 0
+      integer(c_int64_t) :: netf = 0
+      integer(c_int64_t) :: ncfn = 0
+      integer(c_int64_t) :: ncfl = 0
+      integer(c_int64_t) :: nni = 0
+      integer(c_int64_t) :: nli = 0
+      integer(c_int64_t) :: nps = 0
+      integer(c_int64_t) :: nrte = 0
+      integer(c_int64_t) :: nre_precond = 0
       real(c_double) :: h_last = 0
       real(c_double) :: h_next = 0
       real(c_double) :: tn = 0
@@ -259,7 +259,7 @@ module daskr_capi
          integer(c_int) :: ierr
       end function sparse_jac_c
 
-      impure subroutine roots_c(neq, t, y, ydot, nroots, rval, data) bind(C)
+      impure function roots_c(neq, t, y, ydot, nroots, rval, data) result(ierr) bind(C)
       !! `daskr_roots_fn`.
          import :: c_double, c_int, c_ptr
          integer(c_int), value :: neq
@@ -269,7 +269,8 @@ module daskr_capi
          integer(c_int), value :: nroots
          real(c_double), intent(inout) :: rval(*)
          type(c_ptr), value :: data
-      end subroutine roots_c
+         integer(c_int) :: ierr
+      end function roots_c
 
       impure function solver_initialize_c(neq, data, memory) result(ierr) bind(C)
       !! `initialize` of `daskr_user_solver_functions` and
@@ -511,6 +512,20 @@ module daskr_capi
    character(kind=c_char, len=40), target :: null_handle_message = &
       'illegal input: the handle is NULL'//c_null_char
       !! Result of `daskr_message` for a NULL handle. Read-only.
+
+   interface
+
+      impure function memcpy(dst, src, n) result(r) bind(C, name='memcpy')
+      !! That of C. (Fortran pointers of another type to the same memory would not do: the
+      !! compiler can assume that they do not overlap with the structure.)
+         import :: c_ptr, c_size_t
+         type(c_ptr), value :: dst
+         type(c_ptr), value :: src
+         integer(c_size_t), value :: n
+         type(c_ptr) :: r
+      end function memcpy
+
+   end interface
 
 contains
 
@@ -1032,7 +1047,7 @@ contains
       call self%memory%release()
    end subroutine c_linear_solver_final
 
-   impure subroutine ctx_roots(neq, t, y, ydot, nroots, rval, data)
+   impure subroutine ctx_roots(neq, t, y, ydot, nroots, rval, ierr, data)
    !! `roots_t` that calls the `roots` of the user.
       integer, intent(in) :: neq
       real(dp), intent(in) :: t
@@ -1040,6 +1055,7 @@ contains
       real(dp), intent(in) :: ydot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
       type(capi_context), pointer :: ctx
@@ -1047,7 +1063,7 @@ contains
 
       call c_f_pointer(data, ctx)
       call c_f_procpointer(ctx%roots, f)
-      call f(int(neq, c_int), t, y, ydot, int(nroots, c_int), rval, ctx%data)
+      ierr = f(int(neq, c_int), t, y, ydot, int(nroots, c_int), rval, ctx%data)
    end subroutine ctx_roots
 
    ! ---------------------------------------------------------------------------------
@@ -1177,15 +1193,17 @@ contains
       deallocate (ctx)
    end subroutine daskr_destroy
 
-   impure subroutine daskr_config_defaults(config) bind(C, name='daskr_config_defaults')
+   impure subroutine daskr_config_defaults(config, size) &
+      bind(C, name='daskr_config_defaults')
    !! `daskr_config_defaults`: the defaults of [[daskr_config]] (Fortran), `ntol = 0`.
       type(c_ptr), value :: config
+      integer(c_size_t), value :: size
 
-      type(config_c), pointer :: c
+      type(config_c), target :: c
 
-      if (.not. c_associated(config)) return
-      call c_f_pointer(config, c)
-      c = config_c()
+      if (.not. c_associated(config) .or. size < c_sizeof(size)) return
+      c%size = size
+      call copy_out(c_loc(c), c_sizeof(c), config, size)
    end subroutine daskr_config_defaults
 
    impure function daskr_dense_solver(jac) result(h) bind(C, name='daskr_dense_solver')
@@ -1542,9 +1560,10 @@ contains
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
-      type(config_c), pointer :: cfg
+      type(config_c) :: cfg
       type(linear_solver_handle), pointer :: ls
       type(daskr_config) :: fc
+      logical :: legal
       type(daskr_status) :: status
       integer :: ierr, n
       character(len=40) :: name
@@ -1555,7 +1574,11 @@ contains
          call null_pointer(ctx, 'the argument config', code)
          return
       end if
-      call c_f_pointer(config, cfg)
+      call read_config(config, cfg, legal)
+      if (.not. legal) then
+         call reject(ctx, illegal_size, 'config->size: use daskr_config_defaults()', code)
+         return
+      end if
       n = neq
 
       ! Checks that the Fortran API makes first, in its order, before it can read the
@@ -1680,6 +1703,52 @@ contains
       yes = .not. c_associated(solve) &
             .or. (c_associated(destroy) .and. .not. c_associated(initialize))
    end function incomplete
+
+   impure subroutine copy_out(src, src_size, dst, dst_size)
+   !! Copies a structure of the library to the program, which can have been compiled with
+   !! another version of the header: an older one, with fewer members, or a newer one, whose
+   !! additional members become zero. (New members come at the end.)
+      type(c_ptr), intent(in) :: src
+      integer(c_size_t), intent(in) :: src_size
+      type(c_ptr), intent(in) :: dst
+      integer(c_size_t), intent(in) :: dst_size
+         !! Sizes in bytes.
+
+      type(c_ptr) :: unused
+      character(kind=c_char), pointer :: to(:)
+      integer(c_size_t) :: i
+
+      unused = memcpy(dst, src, min(src_size, dst_size))
+      call c_f_pointer(dst, to, [dst_size])
+      do i = src_size + 1, dst_size
+         to(i) = c_null_char
+      end do
+   end subroutine copy_out
+
+   impure subroutine read_config(src, cfg, legal)
+   !! Copies the configuration of the program, whose first member is its size. The members that
+   !! an older program does not have keep their default values. Those that this version of
+   !! the library does not know must be zero.
+      type(c_ptr), intent(in) :: src
+      type(config_c), target, intent(out) :: cfg
+      logical, intent(out) :: legal
+
+      type(c_ptr) :: unused
+      character(kind=c_char), pointer :: from(:)
+      integer(c_size_t), pointer :: n
+      integer(c_size_t) :: i, own
+
+      call c_f_pointer(src, n)
+      own = c_sizeof(cfg)
+      ! (More than 64 kB: `size` was not set. Less than up to `atol`: useless)
+      legal = n >= 4*c_sizeof(n) .and. n <= 65536
+      if (.not. legal) return
+      unused = memcpy(c_loc(cfg), src, min(n, own))
+      call c_f_pointer(src, from, [n])
+      do i = own + 1, n
+         if (from(i) /= c_null_char) legal = .false.
+      end do
+   end subroutine read_config
 
    impure subroutine to_fortran_config(cfg, neq, fc, ierr)
    !! The configuration of the Fortran API for `cfg`, whose pointers are checked.
@@ -2022,17 +2091,18 @@ contains
       call store(ctx, ctx%solver%set_max_order(int(max_order)), code)
    end function daskr_set_max_order
 
-   impure function daskr_get_statistics(s, stats) &
+   impure function daskr_get_statistics(s, stats, size) &
       result(code) bind(C, name='daskr_get_statistics')
    !! `daskr_get_statistics`. A getter stores the status only if it fails, so that it does
    !! not hide the status of the last integration call (`daskr_message`).
       type(c_ptr), value :: s
       type(c_ptr), value :: stats
+      integer(c_size_t), value :: size
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
       logical :: ok
-      type(statistics_c), pointer :: out
+      type(statistics_c), target :: out
       type(daskr_statistics) :: st
 
       if (.not. enter(s, ctx, code)) return
@@ -2042,7 +2112,6 @@ contains
          call null_pointer(ctx, 'the argument stats', code)
          return
       end if
-      call c_f_pointer(stats, out)
       st = ctx%solver%statistics()
       out%nst = st%nst
       out%nre = st%nre
@@ -2060,6 +2129,7 @@ contains
       out%tn = st%tn
       out%order_last = st%order_last
       out%order_next = st%order_next
+      call copy_out(c_loc(out), c_sizeof(out), stats, size)
       code = DASKR_SUCCESS
    end function daskr_get_statistics
 
