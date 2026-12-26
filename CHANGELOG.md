@@ -8,6 +8,11 @@ change.
 
 ## [Unreleased]
 
+### Fixed
+
+- `klu_solver`: a copy of a solver already in use, such as that of `get_linear_solver`, shared its
+  memory of KLU, which was released twice.
+
 ## [0.3.0] - 2026-12-24
 
 The linear solvers and preconditioners are now objects, with new solvers for LAPACK, for sparse
