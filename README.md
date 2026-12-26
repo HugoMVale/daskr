@@ -121,9 +121,6 @@ program decay
 end program decay
 ```
 
-Programs for version 0.2.0 or the original DASKR need changes: see
-[Migration](https://hugomvale.github.io/daskr/page/migration.html).
-
 More in the [documentation](https://hugomvale.github.io/daskr/):
 [use from Fortran](https://hugomvale.github.io/daskr/page/fortran.html) (with the Krylov
 method, preconditioners, root finding), [use from C](https://hugomvale.github.io/daskr/page/c.html),
