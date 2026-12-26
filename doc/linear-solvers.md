@@ -15,8 +15,8 @@ on it. With the Krylov method it does if the preconditioner is weak (see below).
 | More equations, nearly all coupled | dense, with LAPACK |
 | 1D (each equation coupled with its neighbors) | banded |
 | 2D, up to about 10 000 equations | sparse, with KLU |
-| 2D, larger | Krylov with a good preconditioner, or KLU |
-| 3D | Krylov; KLU for small grids |
+| 2D, larger | Krylov with a good preconditioner, or KLU; SuperLU from about 25 000 equations |
+| 3D | Krylov; KLU for small grids, SuperLU from about 5000 equations |
 | Each equation coupled with a few others, without a grid (networks, circuits) | sparse, with KLU |
 | No KLU, and no preconditioner that works | banded, if the bandwidth is small |
 
@@ -27,9 +27,10 @@ on it. With the Krylov method it does if the preconditioner is weak (see below).
 | banded | `banded_solver(ml, mu)` | `daskr_banded_solver` | `daskr` |
 | banded, LAPACK | `lapack_banded_solver(ml, mu)` | `daskr_lapack_banded_solver` | `daskr_lapack` |
 | sparse, KLU | `klu_solver(colptr, rowind)` | `daskr_klu_solver` | `daskr_klu` |
+| sparse, SuperLU | `superlu_solver(colptr, rowind)` | `daskr_superlu_solver` | `daskr_superlu` |
 | Krylov | `krylov_solver(preconditioner)` | `daskr_krylov_solver` | `daskr` |
 
-`daskr_lapack` and `daskr_klu` are optional: see [Building and installing](building.html).
+`daskr_lapack`, `daskr_klu` and `daskr_superlu` are optional: see [Building and installing](building.html).
 
 ## Direct solvers
 
@@ -49,6 +50,12 @@ the factorization is affordable.
   You must give the pattern of the matrix. A Krylov method with a good preconditioner can be
   faster, as for the food web below, but KLU needs no tuning. For networks, such as electrical
   circuits, KLU was already 2 to 4 times faster than the dense solver with 50 to 100 equations.
+- **Sparse, SuperLU.** It is used as KLU, with the same pattern, and gives the same results. It works
+  with dense blocks of the factors, which pays off only if they fill up: for large grids. For the
+  others, and for networks, KLU is faster (see the [times](#klu-and-superlu)). It chooses the order of
+  the elimination by itself: one for nearly symmetric patterns, or COLAMD if the pattern is not
+  symmetric, or if many pivots are not on the diagonal, as in problems of index 2. **If memory runs
+  out, SuperLU can stop the program**; the other solvers return a status.
 
 ## Krylov
 
@@ -143,6 +150,24 @@ thread. The fastest solver is in bold.
 | 800 | 25.7 | 25.9 | 17.5 | 168 | 12.3 | **9.52** |
 | 3200 | 264 | 233 | 130 | 703 | 112 | **56.2** |
 | 12800 | 4247 | 2528 | 1104 | 3030 | 1996 | **384** |
+
+### KLU and SuperLU
+
+Times in ms, as above, but from another machine (Intel Xeon, 2.10 GHz), so that they cannot be
+compared with those of the other tables.
+
+| Problem | Equations | KLU | SuperLU |
+| ------- | ---: | ---: | ---: |
+| Heat equation in 2D | 6400 | **83** | 124 |
+| | 25600 | **631** | 667 |
+| | 102400 | 9687 | **5479** |
+| Heat equation in 3D | 1728 | **33** | 49 |
+| | 4096 | **243** | 252 |
+| | 8000 | 2196 | **806** |
+| | 21952 | 22915 | **6475** |
+| Food web in 2D | 3200 | **120** | 144 |
+| | 12800 | **1062** | 1094 |
+| | 28800 | 4693 | **3030** |
 
 The residuals of these problems are cheap. If yours is expensive, the solvers that call it less
 often gain more: for the 2D heat equation with 6400 equations, KLU called it 184 times, the

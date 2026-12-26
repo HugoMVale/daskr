@@ -50,12 +50,13 @@ jobs:
           compiler-version: ${{ matrix.compiler-version }}
           platform: ${{ matrix.os }}
           # (OpenBLAS 0.3.34 crashes on Windows with AMD Zen 4 and 5: OpenBLAS issue 6013)
-          extra-packages: "pkg-config ${{ matrix.os == 'windows-latest' && 'openblas=0.3.33' || 'openblas' }} suitesparse"
+          extra-packages: "pkg-config ${{ matrix.os == 'windows-latest' && 'openblas=0.3.33' || 'openblas' }} suitesparse ${{ matrix.os != 'windows-latest' && 'superlu' || '' }}"
 
-      # With the optional libraries: LAPACK (OpenBLAS; Accelerate on macOS) and KLU
+      # With the optional libraries: LAPACK (OpenBLAS; Accelerate on macOS), KLU,
+      # and SuperLU, which conda-forge does not have for Windows
       - name: Test Debug
         run: |
-          meson setup build_debug --buildtype=debug -Dbuild_tests=true -Dlapack=enabled -Dklu=enabled
+          meson setup build_debug --buildtype=debug -Dbuild_tests=true -Dlapack=enabled -Dklu=enabled -Dsuperlu=${{ matrix.os == 'windows-latest' && 'disabled' || 'enabled' }}
           meson compile -C build_debug
           meson test -C build_debug --print-errorlogs
 
@@ -108,22 +109,25 @@ jobs:
           ./consumer_f
           # With the optional libraries, found by pkg-config (that of conda expects `lib`)
           meson setup build_install_extras --prefix="$PWD/stage_extras" --libdir=lib \
-            -Dlapack=enabled -Dklu=enabled
+            -Dlapack=enabled -Dklu=enabled -Dsuperlu=enabled
           meson install -C build_install_extras
           cat > extras.f90 <<'EOF'
           program extras
              use daskr_klu, only: klu_solver
              use daskr_lapack, only: lapack_dense_solver
+             use daskr_superlu, only: superlu_solver
              implicit none
              type(klu_solver) :: klu
              type(lapack_dense_solver) :: lapack
+             type(superlu_solver) :: superlu
              klu = klu_solver([1, 2], [1])
+             superlu = superlu_solver([1, 2], [1])
              lapack = lapack_dense_solver()
              print '(a, i0)', 'elements of the pattern: ', size(klu%rowind)
           end program extras
           EOF
           export PKG_CONFIG_PATH="$PWD/stage_extras/lib/pkgconfig:$PKG_CONFIG_PATH"
-          gfortran extras.f90 $(pkg-config --cflags --libs daskr_klu daskr_lapack) -o extras_f
+          gfortran extras.f90 $(pkg-config --cflags --libs daskr_klu daskr_lapack daskr_superlu) -o extras_f
           ./extras_f
           gcc -std=c99 -Istage_static/include -c consumer.c -o consumer_static.o
           gfortran consumer_static.o -L"$LIBDIR" -ldaskr -o consumer_c_static

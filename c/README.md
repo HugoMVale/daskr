@@ -221,6 +221,7 @@ creates and `daskr_initialize` receives:
 | `daskr_custom_dense_solver(jac, &functions, data)`, `daskr_custom_banded_solver(ml, mu, jac, &functions, data)` | as above, with the factorization of another library: see [below](#lapack-and-other-libraries-experimental) |
 | `daskr_sparse_solver(neq, colptr, rowind, jac, &functions, data)` | direct, sparse matrix, with the factorization of another library: see [below](#sparse-solvers-experimental) |
 | `daskr_klu_solver(neq, colptr, rowind, jac)` | the same with KLU, in the separate library `daskr_klu` |
+| `daskr_superlu_solver(neq, colptr, rowind, jac)` | the same with SuperLU, in the separate library `daskr_superlu` |
 | `daskr_user_solver(&functions, data)` | your own, see [below](#writing-a-linear-solver-experimental) |
 
 `jac` evaluates the matrix; if it is `NULL`, the matrix is approximated by finite differences.
@@ -311,6 +312,9 @@ daskr_linear_solver *ls = daskr_klu_solver(3, colptr, rowind, NULL);
   `daskr_sparse_solver_functions`, with `initialize`, `factorize`, `solve` and `destroy`. They
   receive the matrix as a `daskr_sparse_matrix`. The end of
   [`daskr_klu.c`](../extras/klu/daskr_klu.c) is an example.
+- **SuperLU:** `daskr_superlu_solver`, in the library `daskr_superlu` (`-Dsuperlu=enabled`), has the
+  same arguments. It is faster than KLU for large grids only. If memory runs out, it can stop the
+  program.
 - **Speed.** With KLU instead of the banded solver, the heat equation on 80 x 80 points takes a
   quarter of the time, and the food web problem on 40 x 40 points less than half (gfortran,
   x86-64).

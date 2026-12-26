@@ -22,13 +22,14 @@ The options (`meson configure builddir` lists them all):
 |--------------------|---------------------------------------|---------|---------|
 | `lapack`           | `enabled`, `disabled`                 | `disabled` | Build the library `daskr_lapack`: linear solvers with LAPACK, for Fortran and C. It uses OpenBLAS if it is found, or else the LAPACK of the system (Accelerate on macOS). |
 | `klu`              | `enabled`, `disabled`                 | `disabled` | Build the library `daskr_klu`: sparse linear solver with KLU, of SuiteSparse (LGPL), for Fortran and C. |
+| `superlu`          | `enabled`, `disabled`                 | `disabled` | Build the library `daskr_superlu`: sparse linear solver with the sequential SuperLU, 5.3 or later (BSD), for Fortran and C. |
 | `build_shared`     | `true`, `false`                       | `false` | Build a shared library instead of a static one (see below). |
 | `build_tests`      | `true`, `false`                       | `false` | Build the tests (Fortran and C), and the reference tests. |
 | `build_examples`   | `true`, `false`                       | `false` | Build the examples (Fortran, and C as tests of the suite `example`). |
 | `build_benchmark`  | `true`, `false`                       | `false` | Build the [benchmark](https://github.com/HugoMVale/daskr/tree/main/benchmark) against SUNDIALS IDA and the original DASKR. `sundials_prefix` is the directory of SUNDIALS. |
 | `valgrind_tests`   | `true`, `false`                       | `false` | Run the tests under Valgrind (needs `valgrind`). |
 
-The libraries `daskr_lapack` and `daskr_klu` are static, and need a static `daskr`.
+The libraries `daskr_lapack`, `daskr_klu` and `daskr_superlu` are static, and need a static `daskr`.
 
 **Do not use OpenBLAS 0.3.34 on Windows.** Its matrix product can crash on processors AMD Zen 4 and
 Zen 5 ([OpenBLAS issue 6013](https://github.com/OpenMathLib/OpenBLAS/issues/6013)), and with it the
@@ -51,11 +52,12 @@ only if the library directory is `lib`: use `--libdir=lib`.
 | ------- | ------- |
 | Fortran | `gfortran prog.f90 $(pkg-config --cflags --libs daskr)` |
 | Fortran, with KLU (`use daskr_klu`) | `gfortran prog.f90 $(pkg-config --cflags --libs daskr_klu)` |
+| Fortran, with SuperLU (`use daskr_superlu`) | `gfortran prog.f90 $(pkg-config --cflags --libs daskr_superlu)` |
 | Fortran, with LAPACK (`use daskr_lapack`) | `gfortran prog.f90 $(pkg-config --cflags --libs daskr_lapack)` |
 | C | `gcc prog.c $(pkg-config --cflags --libs daskr)` |
 
 By hand, for Fortran: `-I<prefix>/include/daskr -L<library directory> -ldaskr`; with KLU
-`-ldaskr_klu -ldaskr -lklu`; with LAPACK `-ldaskr_lapack -ldaskr -lopenblas`. For C, the include
+`-ldaskr_klu -ldaskr -lklu`; with SuperLU `-ldaskr_superlu -ldaskr -lsuperlu`; with LAPACK `-ldaskr_lapack -ldaskr -lopenblas`. For C, the include
 directory is `<prefix>/include`, and `-lgfortran -lm` are needed, too.
 
 The module files belong to one compiler: compile the program with the one that compiled the library.
@@ -71,8 +73,8 @@ daskr_dep = dependency('daskr', fallback: ['daskr', 'daskr_dep'])
 executable('prog', 'prog.f90', dependencies: daskr_dep)
 ```
 
-For a program in C, add `link_language: 'fortran'`. The other two libraries are `daskr_klu` and
-`daskr_lapack` (as subproject: `daskr_klu_dep`, `daskr_lapack_dep`, with
+For a program in C, add `link_language: 'fortran'`. The other libraries are `daskr_klu`,
+`daskr_superlu` and `daskr_lapack` (as subproject: `daskr_klu_dep` and so on, with
 `default_options: ['klu=enabled']`).
 
 **Static and shared library.** By default the library is static, and it is the library for
@@ -98,4 +100,4 @@ To use `daskr` in another fpm project:
 daskr = { git = "https://github.com/HugoMVale/daskr", tag = "v0.3.0" }
 ```
 
-fpm does not build `daskr_lapack` and `daskr_klu`.
+fpm does not build `daskr_lapack`, `daskr_klu` and `daskr_superlu`.
