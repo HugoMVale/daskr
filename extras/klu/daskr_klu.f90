@@ -2,7 +2,7 @@ module daskr_klu
 !! Sparse direct linear solver with KLU, of SuiteSparse. A separate library: `daskr` itself
 !! does not need KLU. KLU has the license LGPL 2.1 or later.
 
-   use daskr, only: sparse_jac_t, sparse_solver
+   use daskr, only: base_linear_solver, sparse_jac_t, sparse_solver
    use iso_c_binding, only: c_associated, c_double, c_int, c_null_ptr, c_ptr
    use iso_fortran_env, only: real64
    implicit none
@@ -17,6 +17,7 @@ module daskr_klu
       type(c_ptr), private :: handle = c_null_ptr
          !! Memory of KLU; created by `analyze`.
    contains
+      procedure :: clone => klu_solver_clone
       procedure :: analyze => klu_solver_analyze
       procedure :: factorize => klu_solver_factorize
       procedure :: backsolve => klu_solver_backsolve
@@ -73,6 +74,30 @@ contains
       call solver%set_pattern(colptr, rowind)
       if (present(jac)) solver%jac => jac
    end function new_klu_solver
+
+   impure subroutine klu_solver_clone(self, copy, ierr)
+   !! As that of [[sparse_solver]], but the copy does not share the memory of KLU.
+      class(klu_solver), intent(in) :: self
+      class(base_linear_solver), allocatable, intent(out) :: copy
+      integer, intent(out) :: ierr
+
+      integer, allocatable :: pattern(:)
+      integer :: n
+
+      n = 0
+      if (allocated(self%colptr)) n = n + size(self%colptr)
+      if (allocated(self%rowind)) n = n + size(self%rowind)
+      allocate (pattern(n), stat=ierr)
+      if (ierr /= 0) return
+      deallocate (pattern)
+      allocate (copy, mold=self, stat=ierr)
+      if (ierr /= 0) return
+      copy = self
+      select type (copy)
+      class is (klu_solver)
+         copy%handle = c_null_ptr
+      end select
+   end subroutine klu_solver_clone
 
    impure subroutine klu_solver_analyze(self, ierr)
       class(klu_solver), intent(inout) :: self
