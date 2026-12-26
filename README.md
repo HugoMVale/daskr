@@ -14,7 +14,7 @@ $$ y(t_0) = y_0 $$
 $$ \dot{y}(t_0) = \dot{y}_0 $$
 
 where $G$, $y$, and $\dot{y}$ are $N$-dimensional vectors. It uses variable-order,
-variable-step backward differentiation formulas (BDF, orders 1 to 5). The linear systems which
+variable-step backward differentiation formulas ([BDF], orders 1 to 5). The linear systems which
 arise at each time step can be solved with dense, banded or sparse _direct_ methods or with
 _iterative_ Krylov methods (preconditioned [GMRES]). The library can also compute consistent initial
 values, and find the roots of a given set of functions while carrying out the integration.
@@ -43,6 +43,8 @@ maintain:
 * [Documentation](https://hugomvale.github.io/daskr/) generated with FORD.
 
 The changes of each release are in the [changelog](CHANGELOG.md).
+
+[BDF]: https://en.wikipedia.org/wiki/Backward_differentiation_formula
 
 [GMRES]: https://en.wikipedia.org/wiki/Generalized_minimal_residual_method
 
