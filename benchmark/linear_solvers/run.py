@@ -5,9 +5,10 @@ One command, from the root of the repository, about 5 minutes:
     python benchmark/linear_solvers/run.py
 
 It needs meson, a Fortran and a C compiler, LAPACK (OpenBLAS; Accelerate on macOS) and KLU
-(SuiteSparse), and only the standard library of Python. With conda:
+(SuiteSparse), and only the standard library of Python. SuperLU is optional: `--no-superlu` is
+the default on Windows, where conda-forge does not have it. With conda:
 
-    conda install -c conda-forge gfortran gcc meson pkg-config openblas suitesparse
+    conda install -c conda-forge gfortran gcc meson pkg-config openblas suitesparse superlu
 
 The results go to benchmark/linear_solvers/results/<name>.csv and <name>.md; `--name` sets the
 name, and `--limit` the time in seconds after which a solver is not tried with larger sizes.
@@ -50,10 +51,11 @@ def cpu_name():
     return platform.processor() or platform.machine()
 
 
-def build(builddir):
+def build(builddir, superlu):
     if not (builddir / "build.ninja").exists():
         setup = ["meson", "setup", str(builddir), "--buildtype=release"]
         setup += ["-Dlapack=enabled", "-Dklu=enabled"]
+        setup += [f"-Dsuperlu={'enabled' if superlu else 'disabled'}"]
         subprocess.run(setup, cwd=ROOT, check=True)
     target = ["meson", "compile", "-C", str(builddir), "bench-linear-solvers"]
     subprocess.run(target, cwd=ROOT, check=True)
@@ -103,9 +105,12 @@ def main():
     parser.add_argument("--limit", default="3")
     parser.add_argument("--threads", default="1")
     parser.add_argument("--builddir", type=Path, default=ROOT / "build" / "bench-solvers")
+    parser.add_argument(
+        "--superlu", action=argparse.BooleanOptionalAction, default=os.name != "nt"
+    )
     args = parser.parse_args()
 
-    program = build(args.builddir.resolve())
+    program = build(args.builddir.resolve(), args.superlu)
     env = dict(os.environ)
     for variable in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
         env[variable] = args.threads

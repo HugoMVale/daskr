@@ -270,12 +270,14 @@ At each step, the solver needs the solution of linear systems with the iteration
 | `krylov_solver(preconditioner)` | none: preconditioned GMRES, for large systems |
 | `lapack_dense_solver()`, `lapack_banded_solver(ml, mu)` | as above, with LAPACK (`daskr_lapack`) |
 | `klu_solver(colptr, rowind)` | sparse, with KLU (`daskr_klu`) |
+| `superlu_solver(colptr, rowind)` | sparse, with SuperLU (`daskr_superlu`) |
 
 [Choosing a linear solver](linear-solvers.html) says which one suits which problem. The last
 ones are in separate libraries: see [Building and installing](building.html). The
 solvers with a matrix approximate it by finite differences, unless they receive a routine:
 `dense_solver(my_jac)`, `banded_solver(ml, mu, my_jac)`, with the interface `jac_t`, and
-`klu_solver(colptr, rowind, my_jac)`, with `sparse_jac_t`.
+`klu_solver(colptr, rowind, my_jac)` or `superlu_solver(colptr, rowind, my_jac)`, with
+`sparse_jac_t`.
 
 **The pattern of a sparse matrix.** `colptr` and `rowind` have indices from 1 (in C, from 0). The rows of
 the elements of column `j` are `rowind(colptr(j) : colptr(j + 1) - 1)`, in increasing order;
@@ -395,7 +397,7 @@ with the same arguments; both are required. The interface can still change.
 
 - To use another library for a dense, banded or sparse matrix, extend `dense_solver`,
   `banded_solver` or `sparse_solver` instead, and override only `factorize` and `backsolve`.
-  The solvers of `extras/lapack` and `extras/klu` are examples.
+  The solvers of `extras/lapack`, `extras/klu` and `extras/superlu` are examples.
 - An iterative method sets the component `iterative` to `.true.` in its procedure
   `initialize`. Then `solve` has to reach only `system%tolerance`, and the Newton iteration
   uses the convergence test of the Krylov method.

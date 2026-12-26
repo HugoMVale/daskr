@@ -29,6 +29,20 @@ if get_option('klu').enabled()
   extras += {'klu': [files('klu/daskr_klu.f90', 'klu/daskr_klu.c'), klu_dep]}
 endif
 
+if get_option('superlu').enabled()
+  superlu_dep = dependency('superlu', version: '>=5.3', required: false)
+  if not superlu_dep.found()
+    superlu_dep = cc.find_library('superlu', has_headers: ['superlu/slu_ddefs.h'])
+    superlu_dep = declare_dependency(
+      dependencies: superlu_dep,
+      compile_args: '-DDASKR_SUPERLU_DIR',
+    )
+  endif
+  extras += {
+    'superlu': [files('superlu/daskr_superlu.f90', 'superlu/daskr_superlu.c'), superlu_dep],
+  }
+endif
+
 foreach name, extra : extras
   extra_inc = include_directories('../c/include', name / 'include')
   install_headers(name / 'include/daskr/daskr_@0@.h'.format(name), subdir: 'daskr')
@@ -108,17 +122,26 @@ endforeach
 
 # The benchmark of the linear solvers (benchmark/linear_solvers/run.py). Only on demand:
 # meson compile -C builddir bench-linear-solvers
+# With SuperLU, too, if it is enabled.
 if 'lapack' in extras and 'klu' in extras
+  bench_inc = ['../c/include', 'lapack/include', 'klu/include']
+  bench_deps = [extras['lapack'][1], extras['klu'][1], cc.find_library('m', required: false)]
+  bench_libs = [extra_libs['lapack'], extra_libs['klu']]
+  bench_args = ['-std=c11']
+  if 'superlu' in extras
+    bench_inc += 'superlu/include'
+    bench_deps += extras['superlu'][1]
+    bench_libs += extra_libs['superlu']
+    bench_args += '-DWITH_SUPERLU'
+  endif
   executable(
     'bench-linear-solvers',
     sources: files('../benchmark/linear_solvers/bench_linear_solvers.c'),
-    include_directories: include_directories(
-      '../c/include', 'lapack/include', 'klu/include',
-    ),
-    dependencies: [extras['lapack'][1], extras['klu'][1], cc.find_library('m', required: false)],
-    link_with: [extra_libs['lapack'], extra_libs['klu'], daskr_lib],
+    include_directories: include_directories(bench_inc),
+    dependencies: bench_deps,
+    link_with: bench_libs + [daskr_lib],
     link_language: 'fortran',
-    c_args: ['-std=c11'],
+    c_args: bench_args,
     build_by_default: false,
   )
 endif
