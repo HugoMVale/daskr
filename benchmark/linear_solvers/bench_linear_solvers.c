@@ -1,6 +1,6 @@
-/* Compares the linear solvers of daskr, daskr_lapack and daskr_klu, for the guide "Choosing a
- * linear solver" (doc/linear-solvers.md). Run it with run.py, which builds it and makes the
- * tables.
+/* Compares the linear solvers of daskr, daskr_lapack, daskr_klu and, if it is built with
+ * WITH_SUPERLU, daskr_superlu, for the guide "Choosing a linear solver"
+ * (doc/linear-solvers.md). Run it with run.py, which builds it and makes the tables.
  *
  * Problems, with rtol = atol = 1e-5, and finite differences for the matrix (no `jac`) where
  * nothing else is said:
@@ -17,6 +17,9 @@
  * largest one relative to 1 + |y|, against a solution with a tolerance of 1e-9. */
 #include <daskr/daskr_klu.h>
 #include <daskr/daskr_lapack.h>
+#ifdef WITH_SUPERLU
+#include <daskr/daskr_superlu.h>
+#endif
 
 #include <math.h>
 #include <stdio.h>
@@ -310,9 +313,9 @@ static void pattern(const problem *p, int **colptr, int **rowind)
 
 static const char *const solver_names[] = {
    "dense",         "dense LAPACK", "banded",      "banded LAPACK", "KLU",
-   "Krylov, none", "Krylov, banded", "Krylov, ILU"};
+   "Krylov, none", "Krylov, banded", "Krylov, ILU", "SuperLU"};
 
-enum { NSOLVERS = 8 };
+enum { SUPERLU = 8, NSOLVERS };
 
 static daskr_linear_solver *make_solver(const problem *p, int which)
 {
@@ -346,6 +349,16 @@ static daskr_linear_solver *make_solver(const problem *p, int which)
       pre = daskr_ilu_preconditioner(&o);
       break;
    }
+#ifdef WITH_SUPERLU
+   case SUPERLU: {
+      int *colptr, *rowind;
+      pattern(p, &colptr, &rowind);
+      ls = daskr_superlu_solver(p->neq, colptr, rowind, p->kind == BAND ? sparse_jac : NULL);
+      free(colptr);
+      free(rowind);
+      return ls;
+   }
+#endif
    default: return NULL;
    }
    ls = daskr_krylov_solver(pre, NULL);
@@ -400,10 +413,10 @@ typedef struct {
 static const experiment experiments[] = {
    {FULL, {10, 20, 50, 100, 200, 400, 800, 0}, {0, 1, -1}, 0},
    {FULLFD, {10, 20, 50, 100, 200, 400, 0}, {0, 1, -1}, 0},
-   {BAND, {1, 5, 10, 20, 50, 100, 0}, {2, 3, 4, -1}, 2},
-   {HEAT2D, {10, 20, 40, 80, 160, 0}, {2, 3, 4, 5, 6, 7, -1}, 4},
-   {HEAT3D, {8, 12, 16, 24, 0}, {2, 3, 4, 5, 6, 7, -1}, 4},
-   {WEB, {10, 20, 40, 80, 0}, {2, 3, 4, 5, 6, 7, -1}, 4},
+   {BAND, {1, 5, 10, 20, 50, 100, 0}, {2, 3, 4, SUPERLU, -1}, 2},
+   {HEAT2D, {10, 20, 40, 80, 160, 0}, {2, 3, 4, SUPERLU, 5, 6, 7, -1}, 4},
+   {HEAT3D, {8, 12, 16, 24, 0}, {2, 3, 4, SUPERLU, 5, 6, 7, -1}, 4},
+   {WEB, {10, 20, 40, 80, 0}, {2, 3, 4, SUPERLU, 5, 6, 7, -1}, 4},
 };
 
 int main(int argc, char **argv)
@@ -434,6 +447,9 @@ int main(int argc, char **argv)
             const int which = x->solvers[k];
             double best = 1e30, total = 0.0, error = 0.0;
 
+#ifndef WITH_SUPERLU
+            if (which == SUPERLU) continue;
+#endif
             if (last[which] > limit) continue;
             /* The best of several runs: at least 3 runs and 0.2 s */
             for (int r = 0; r < 200 && (r < 3 || total < 0.2) && total < limit; r++) {

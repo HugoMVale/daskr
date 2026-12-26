@@ -172,7 +172,11 @@ if get_option('build_tests')
 endif
 
 # Linear solvers with other libraries
-if get_option('lapack').enabled() or get_option('klu').enabled()
+if (
+  get_option('lapack').enabled()
+  or get_option('klu').enabled()
+  or get_option('superlu').enabled()
+)
   subdir('extras')
 endif
 

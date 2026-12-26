@@ -8,6 +8,11 @@ change.
 
 ## [Unreleased]
 
+### Added
+
+- Optional library `daskr_superlu`, a sparse solver with SuperLU, for Fortran and C. For large grids
+  it is faster than KLU.
+
 ### Fixed
 
 - `klu_solver`: a copy of a solver already in use, such as that of `get_linear_solver`, shared its
