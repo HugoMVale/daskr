@@ -16,8 +16,5 @@ library = false
 
 [fortran]
 implicit-typing = false
-# No implicit interface anywhere: the procedure pointers of `procs_t`
-# (`test/reference_cases.f90`) have explicit abstract interfaces that fit the original
-# DASKR and the adapter. With false, fpm adds -Werror=implicit-interface.
 implicit-external = false
 source-form = "default"
