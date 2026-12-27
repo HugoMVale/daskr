@@ -396,7 +396,8 @@ with the same arguments; both are required. The interface can still change.
 
 - To use another library for a dense, banded or sparse matrix, extend `dense_solver`,
   `banded_solver` or `sparse_solver` instead, and override only `factorize` and `backsolve`.
-  The solvers of `extras/lapack`, `extras/klu` and `extras/superlu` are examples.
+  `extras/lapack` is an example. (`extras/klu` and `extras/superlu` are examples for C: their
+  Fortran types use the same functions.)
 - An iterative method sets the component `iterative` to `.true.` in its procedure
   `initialize`. Then `solve` has to reach only `system%tolerance`, and the Newton iteration
   uses the convergence test of the Krylov method.

@@ -87,8 +87,8 @@ foreach name, extra : extras
       name: executable(
         'test-' + name,
         sources: files(
-          name / 'test_@0@.f90'.format(name), '../test/solver_problem.f90',
-          '../test/test_utils.f90',
+          name / 'test_@0@.f90'.format(name), 'sparse_solver_test.f90',
+          '../test/solver_problem.f90', '../test/test_utils.f90',
         ),
         dependencies: extra[1],
         link_with: [extra_lib, daskr_lib],

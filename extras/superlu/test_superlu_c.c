@@ -39,11 +39,10 @@ static void test_problem(int web, int n, int use_jac)
     free(y2);
 }
 
-/* The factorization, as daskr_superlu.f90 calls it */
-void *daskr_superlu_create(int n, const int *colptr, const int *rowind, int base, int *ierr);
-int daskr_superlu_factorize(void *handle, const double *elements);
-int daskr_superlu_solve(void *handle, double *b);
-void daskr_superlu_free(void *handle);
+/* The factorization, as daskr_superlu.f90 gets it */
+void daskr_superlu_functions(daskr_sparse_solver_functions *functions);
+
+static daskr_sparse_solver_functions f;
 
 enum { N = 120, NNZ_MAX = 6 * N };
 
@@ -52,17 +51,42 @@ typedef struct {
     double values[NNZ_MAX];
 } matrix;
 
-/* Factorizes and solves; returns 1 if the solution is right. */
-static int solves(void *handle, const matrix *a)
+/* The structure of the C interface */
+static daskr_sparse_matrix view(const matrix *a)
 {
+    daskr_sparse_matrix m = {0};
+    m.neq = N;
+    m.nnz = a->colptr[N];
+    m.colptr = a->colptr;
+    m.rowind = a->rowind;
+    m.values = a->values;
+    return m;
+}
+
+static int initialize(const matrix *a, void **memory)
+{
+    const daskr_sparse_matrix m = view(a);
+    return f.initialize(&m, NULL, memory);
+}
+
+static int factorize(void *memory, const matrix *a)
+{
+    const daskr_sparse_matrix m = view(a);
+    return f.factorize(&m, memory);
+}
+
+/* Factorizes and solves; returns 1 if the solution is right. */
+static int solves(void *memory, const matrix *a)
+{
+    const daskr_sparse_matrix m = view(a);
     double x[N], b[N] = {0.0}, error = 0.0;
     int j, k;
 
     for (j = 0; j < N; j++) x[j] = 1.0 + j % 7;
     for (j = 0; j < N; j++)
         for (k = a->colptr[j]; k < a->colptr[j + 1]; k++) b[a->rowind[k]] += a->values[k] * x[j];
-    if (daskr_superlu_factorize(handle, a->values) != 0) return 0;
-    if (daskr_superlu_solve(handle, b) != 0) return 0;
+    if (factorize(memory, a) != 0) return 0;
+    if (f.solve(&m, b, memory) != 0) return 0;
     for (j = 0; j < N; j++) error = fmax(error, fabs(b[j] - x[j]));
     return error < 1.0e-9;
 }
@@ -112,40 +136,39 @@ static void constrained(matrix *a, int stored)
 static void test_factorization(void)
 {
     static matrix a;
-    void *handle;
+    void *memory = NULL;
     double saved;
-    int ierr, k, stored;
+    int k, stored;
 
+    daskr_superlu_functions(&f);
     badly_scaled(&a);
-    handle = daskr_superlu_create(N, a.colptr, a.rowind, 0, &ierr);
-    CHECK(ierr == 0);
-    CHECK(solves(handle, &a));
+    CHECK(initialize(&a, &memory) == 0);
+    CHECK(solves(memory, &a));
 
     /* Errors, and the same object afterwards */
     saved = a.values[10];
     a.values[10] = NAN;
-    CHECK(daskr_superlu_factorize(handle, a.values) == 1);
+    CHECK(factorize(memory, &a) == 1);
     a.values[10] = INFINITY;
-    CHECK(daskr_superlu_factorize(handle, a.values) == 1);
+    CHECK(factorize(memory, &a) == 1);
     a.values[10] = saved;
-    CHECK(solves(handle, &a));
+    CHECK(solves(memory, &a));
     for (k = 0; k < a.colptr[N]; k++)
         if (a.rowind[k] == 5) a.values[k] = 0.0; /* a row of zeros */
-    CHECK(daskr_superlu_factorize(handle, a.values) == 1);
+    CHECK(factorize(memory, &a) == 1);
     badly_scaled(&a);
     for (k = a.colptr[7]; k < a.colptr[8]; k++) a.values[k] = 0.0; /* a column of zeros */
-    CHECK(daskr_superlu_factorize(handle, a.values) == 1);
+    CHECK(factorize(memory, &a) == 1);
     badly_scaled(&a);
-    CHECK(solves(handle, &a));
-    daskr_superlu_free(handle);
+    CHECK(solves(memory, &a));
+    f.destroy(memory);
 
     /* With `stored`, the second factorization changes the order of the columns */
     for (stored = 0; stored <= 1; stored++) {
         constrained(&a, stored);
-        handle = daskr_superlu_create(N, a.colptr, a.rowind, 0, &ierr);
-        CHECK(ierr == 0);
-        for (k = 0; k < 3; k++) CHECK(solves(handle, &a));
-        daskr_superlu_free(handle);
+        CHECK(initialize(&a, &memory) == 0);
+        for (k = 0; k < 3; k++) CHECK(solves(memory, &a));
+        f.destroy(memory);
     }
 }
 
