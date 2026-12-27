@@ -6,7 +6,7 @@
      results are compared bit by bit;
    - an iterative method, against the dense one;
    - the matrix of the library with a factorization written in C
-     (daskr_custom_dense_solver(), daskr_custom_banded_solver());
+     (daskr_user_dense_solver(), daskr_user_banded_solver());
    - a preconditioner written in C (daskr_user_preconditioner()), with the same functions;
    - the memory: each `initialize` has its `destroy`;
    - failures of each function, and illegal tables. */
@@ -382,7 +382,7 @@ static int band_jac(int neq, double t, const double *y, const double *ydot, doub
 
 static void test_custom(void)
 {
-    daskr_matrix_functions f = {0}, g = {0};
+    daskr_user_matrix_functions f = {0}, g = {0};
     int fd, k;
 
     f.factorize = custom_factorize;
@@ -397,13 +397,13 @@ static void test_custom(void)
         control c = {0}, b = {0};
 
         daskr_linear_solver_destroy(ls);
-        ls = daskr_custom_dense_solver(fd ? NULL : robertson_jac, &f, &c);
+        ls = daskr_user_dense_solver(fd ? NULL : robertson_jac, &f, &c);
         mine = robertson(ls, 0);
         check_same(&mine, &library);
         CHECK(c.nsetup == mine.st.nje && c.nsolve == mine.st.nni);
         daskr_linear_solver_destroy(ls);
 
-        ls = daskr_custom_banded_solver(2, 2, fd ? NULL : band_jac, &g, &b);
+        ls = daskr_user_banded_solver(2, 2, fd ? NULL : band_jac, &g, &b);
         mine = robertson(ls, 0);
         check_same(&mine, &library);
         CHECK(b.nsetup == mine.st.nje && b.nsolve == mine.st.nni);
@@ -413,7 +413,7 @@ static void test_custom(void)
     { /* Failures */
         control c = {0};
         outcome o;
-        daskr_linear_solver *ls = daskr_custom_dense_solver(NULL, &f, &c);
+        daskr_linear_solver *ls = daskr_user_dense_solver(NULL, &f, &c);
 
         c.fail_setup = 5;
         c.fail_code = 3;
@@ -424,10 +424,10 @@ static void test_custom(void)
         CHECK(robertson(ls, 0).code == DASKR_CALLBACK_STOP);
         daskr_linear_solver_destroy(ls);
 
-        ls = daskr_custom_banded_solver(2, 3, NULL, &g, &c);
+        ls = daskr_user_banded_solver(2, 3, NULL, &g, &c);
         CHECK(robertson(ls, 0).detail == DASKR_ILLEGAL_MU);
         daskr_linear_solver_destroy(ls);
-        ls = daskr_custom_banded_solver(2, 2, NULL, &g, &c);
+        ls = daskr_user_banded_solver(2, 2, NULL, &g, &c);
         c.fail_initialize = 1;
         CHECK(robertson(ls, 0).code == DASKR_OUT_OF_MEMORY);
         c.fail_initialize = -1;
@@ -435,14 +435,14 @@ static void test_custom(void)
         daskr_linear_solver_destroy(ls);
 
         for (k = 0; k < 4; k++) { /* incomplete tables */
-            daskr_matrix_functions h = g;
+            daskr_user_matrix_functions h = g;
             if (k == 1) h.factorize = NULL;
             if (k == 2) h.solve = NULL;
             if (k == 3) h.initialize = NULL;
-            ls = daskr_custom_dense_solver(NULL, k == 0 ? NULL : &h, &c);
+            ls = daskr_user_dense_solver(NULL, k == 0 ? NULL : &h, &c);
             CHECK(robertson(ls, 0).detail == DASKR_ILLEGAL_CALLBACK);
             daskr_linear_solver_destroy(ls);
-            ls = daskr_custom_banded_solver(2, 2, NULL, k == 0 ? NULL : &h, &c);
+            ls = daskr_user_banded_solver(2, 2, NULL, k == 0 ? NULL : &h, &c);
             CHECK(robertson(ls, 0).detail == DASKR_ILLEGAL_CALLBACK);
             daskr_linear_solver_destroy(ls);
         }

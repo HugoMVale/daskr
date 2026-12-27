@@ -49,12 +49,14 @@
     X(order_next)
 
 #define KRYLOV_MEMBERS(X) \
+    X(size) \
     X(max_dimension) \
     X(orthogonalization) \
     X(max_restarts) \
     X(tolerance)
 
 #define ILU_MEMBERS(X) \
+    X(size) \
     X(ml) \
     X(mu) \
     X(lenpfac) \
@@ -186,9 +188,9 @@ extern int daskr_test_illegal_reasons(int *values, int cap);
 #define OFFSET_SYSTEM(m) (int)offsetof(daskr_newton_system, m),
 #define OFFSET_PRECOND(m) (int)offsetof(daskr_user_preconditioner_functions, m),
 #define OFFSET_MATRIX(m) (int)offsetof(daskr_sparse_matrix, m),
-#define OFFSET_SPARSE(m) (int)offsetof(daskr_sparse_solver_functions, m),
+#define OFFSET_SPARSE(m) (int)offsetof(daskr_user_sparse_functions, m),
 #define OFFSET_DENSE(m) (int)offsetof(daskr_matrix, m),
-#define OFFSET_FACTOR(m) (int)offsetof(daskr_matrix_functions, m),
+#define OFFSET_FACTOR(m) (int)offsetof(daskr_user_matrix_functions, m),
 #define OFFSET_FUNCTIONS(m) (int)offsetof(daskr_user_solver_functions, m),
 
 #define COMPARE(NAMEU, namel, type)                                                      \
@@ -217,11 +219,9 @@ static void compare_illegal_reasons(void)
 
     CHECK(daskr_test_illegal_reasons(f_values, 64) == n);
     for (i = 0; i < n; i++) {
-        /* The only difference, until the next version of the ABI */
-        const int expected = c_values[i] == DASKR_ILLEGAL_PRECONDITIONER ? 47 : c_values[i];
-        if (f_values[i] != expected)
+        if (f_values[i] != c_values[i])
             printf("%s is %d in C and %d in Fortran\n", names[i], c_values[i], f_values[i]);
-        CHECK(f_values[i] == expected);
+        CHECK(f_values[i] == c_values[i]);
     }
 }
 
@@ -235,9 +235,9 @@ int main(void)
     COMPARE(FUNCTIONS, solver_functions, daskr_user_solver_functions);
     COMPARE(PRECOND, preconditioner_functions, daskr_user_preconditioner_functions);
     COMPARE(MATRIX, sparse_matrix, daskr_sparse_matrix);
-    COMPARE(SPARSE, sparse_functions, daskr_sparse_solver_functions);
+    COMPARE(SPARSE, sparse_functions, daskr_user_sparse_functions);
     COMPARE(DENSE, matrix, daskr_matrix);
-    COMPARE(FACTOR, matrix_functions, daskr_matrix_functions);
+    COMPARE(FACTOR, matrix_functions, daskr_user_matrix_functions);
     compare_illegal_reasons();
 
     if (nfail != 0) {

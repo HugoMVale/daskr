@@ -40,9 +40,9 @@ static void test_problem(int web, int n, int use_jac)
 }
 
 /* The factorization, as daskr_superlu.f90 gets it */
-void daskr_superlu_functions(daskr_sparse_solver_functions *functions);
+void daskr_superlu_functions(daskr_user_sparse_functions *functions);
 
-static daskr_sparse_solver_functions f;
+static daskr_user_sparse_functions f;
 
 enum { N = 120, NNZ_MAX = 6 * N };
 

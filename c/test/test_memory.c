@@ -139,7 +139,7 @@ static void check_overflows(const run_t *ref)
     check_recovers(s, ref);
 
     /* Krylov subspace: neq*(maxl + 1) > INT_MAX */
-    daskr_krylov_options_defaults(&krylov);
+    daskr_krylov_options_defaults(&krylov, sizeof krylov);
     krylov.max_dimension = 50000;
     code = initialize(s, 50000, daskr_krylov_solver(NULL, &krylov), NULL, &config);
     check_oom(s, code, "krylov");
@@ -154,7 +154,7 @@ static void check_overflows(const run_t *ref)
     check_recovers(s, ref);
 
     /* ILU preconditioner */
-    daskr_ilu_options_defaults(&ilu);
+    daskr_ilu_options_defaults(&ilu, sizeof ilu);
     ilu.ml = ilu.mu = 1;
     ilu.lenpfac = 715827883; /* 3 equations: 3*lenpfac > INT_MAX */
     ilu.lenplufac = 2;
@@ -172,7 +172,7 @@ static void check_overflows(const run_t *ref)
 
     /* The names and values of the code */
     CHECK(DASKR_OUT_OF_MEMORY == -20);
-    CHECK(DASKR_ABI_VERSION == 2 && daskr_abi_version() == 2);
+    CHECK(DASKR_ABI_VERSION == 3 && daskr_abi_version() == 3);
 
     daskr_destroy(s);
 }
@@ -357,7 +357,7 @@ static int solve_diagonal(const daskr_sparse_matrix *matrix, double *b, void *me
    copies stopped the program if there was no memory for them. */
 static void check_limited_sparse(void)
 {
-    daskr_sparse_solver_functions f = {0};
+    daskr_user_sparse_functions f = {0};
     daskr_config config;
     double rtol = 1.0e-4, atol = 1.0e-4, t;
     int *colptr = malloc((BIG + 1) * sizeof(int)), *rowind = malloc(2 * BIG * sizeof(int));
@@ -383,7 +383,7 @@ static void check_limited_sparse(void)
         daskr_linear_solver *ls;
 
         set_limit(vm_size() + k * (1LL << 20));
-        ls = daskr_sparse_solver(BIG, colptr, rowind, NULL, &f, NULL);
+        ls = daskr_user_sparse_solver(BIG, colptr, rowind, NULL, &f, NULL);
         code = ls == NULL ? DASKR_OUT_OF_MEMORY
                           : daskr_initialize(s, decay, BIG, &config, NULL, 0, ls, NULL);
         if (ls == NULL) {

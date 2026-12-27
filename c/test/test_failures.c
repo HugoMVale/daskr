@@ -336,7 +336,7 @@ static void test_limits(void)
     /* ILU: large half-bandwidths mean the full width; too little space has its own status */
     for (k = 0; k < 4; k++) {
         const int width = k == 0 ? 4 : INT_MAX - (k - 1);
-        daskr_ilu_options_defaults(&ilu);
+        daskr_ilu_options_defaults(&ilu, sizeof ilu);
         ilu.ml = width;
         ilu.mu = k == 1 ? 1 : width;
         ilu.lenpfac = 4;
@@ -358,7 +358,7 @@ static void test_limits(void)
         enum { N = 30 };
         double u[N], udot[N];
 
-        daskr_ilu_options_defaults(&ilu);
+        daskr_ilu_options_defaults(&ilu, sizeof ilu);
         ilu.ml = ilu.mu = 2;
         ilu.lenpfac = 2; /* there are almost 3 elements in each row */
         ilu.lenplufac = 2;
@@ -390,9 +390,9 @@ static void test_limits(void)
 
     /* Column pointers that would read outside of `rowind` */
     for (k = 0; k < 3; k++) {
-        daskr_sparse_solver_functions f = {0};
+        daskr_user_sparse_functions f = {0};
         f.factorize = (int (*)(const daskr_sparse_matrix *, void *))NULL;
-        ls = daskr_sparse_solver(4, k == 0 ? big : k == 1 ? falling : large, rowind, NULL, &f,
+        ls = daskr_user_sparse_solver(4, k == 0 ? big : k == 1 ? falling : large, rowind, NULL, &f,
                                  NULL);
         CHECK(ls != NULL);
         daskr_linear_solver_destroy(ls);
@@ -489,6 +489,74 @@ static void test_root_codes(void)
     }
 }
 
+/* daskr_initialize() with a Krylov solver with these options */
+static int initialize_krylov(daskr_solver *s, const daskr_krylov_options *krylov,
+                             const daskr_ilu_options *ilu)
+{
+    daskr_config config;
+    daskr_preconditioner *p = ilu == NULL ? NULL : daskr_ilu_preconditioner(ilu);
+    daskr_linear_solver *ls = daskr_krylov_solver(p, krylov);
+    int code;
+
+    CHECK(ls != NULL && (ilu == NULL || p != NULL));
+    set_config(&config);
+    code = daskr_initialize(s, decay, 1, &config, NULL, 0, ls, NULL);
+    daskr_linear_solver_destroy(ls);
+    daskr_preconditioner_destroy(p);
+    return code;
+}
+
+static void refused_size(daskr_solver *s, int code)
+{
+    CHECK(code == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_SIZE);
+    CHECK(strstr(daskr_message(s), "options->size") != NULL);
+}
+
+static void test_option_sizes(daskr_solver *s)
+{
+    struct {
+        daskr_krylov_options options;
+        double new_option;
+    } krylov;
+    struct {
+        daskr_ilu_options options;
+        double new_option;
+    } ilu;
+
+    /* Newer programs: accepted if what this version does not know is not used */
+    krylov.new_option = ilu.new_option = 1.0;
+    daskr_krylov_options_defaults(&krylov.options, sizeof krylov);
+    daskr_ilu_options_defaults(&ilu.options, sizeof ilu);
+    CHECK(krylov.options.size == sizeof krylov && krylov.options.max_restarts == 5);
+    CHECK(ilu.options.size == sizeof ilu && ilu.options.method == DASKR_ILU_ILUT);
+    CHECK(krylov.new_option == 0.0 && ilu.new_option == 0.0);
+    ilu.options.ml = ilu.options.mu = 1;
+    ilu.options.lenpfac = ilu.options.lenplufac = 5;
+    CHECK(initialize_krylov(s, &krylov.options, &ilu.options) == 0);
+    krylov.new_option = 1.0;
+    refused_size(s, initialize_krylov(s, &krylov.options, &ilu.options));
+    krylov.new_option = 0.0;
+    ilu.new_option = 1.0;
+    refused_size(s, initialize_krylov(s, &krylov.options, &ilu.options));
+    refused_size(s, initialize_krylov(s, NULL, &ilu.options));
+    ilu.new_option = 0.0;
+
+    /* Older programs: the last members are not read (this value would be illegal) */
+    ilu.options.method = DASKR_ILU_ILUTP;
+    ilu.options.permtol = -1.0;
+    CHECK(initialize_krylov(s, NULL, &ilu.options) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_PRECONDITIONER);
+    ilu.options.size = offsetof(daskr_ilu_options, permtol);
+    CHECK(initialize_krylov(s, NULL, &ilu.options) == 0);
+
+    /* The functions that set the default values were not called */
+    memset(&krylov, 0, sizeof krylov);
+    memset(&ilu, 0, sizeof ilu);
+    refused_size(s, initialize_krylov(s, &krylov.options, NULL));
+    refused_size(s, initialize_krylov(s, NULL, &ilu.options));
+}
+
 /* Programs compiled with another version of the header, with fewer or more members */
 static void test_sizes(void)
 {
@@ -532,6 +600,9 @@ static void test_sizes(void)
     CHECK(daskr_initialize(s, decay, 1, &config, NULL, 0, NULL, NULL) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_SIZE);
     CHECK(strstr(daskr_message(s), "daskr_config_defaults") != NULL);
+
+    /* The options of the linear solver and of the preconditioner have a size, too */
+    test_option_sizes(s);
 
     /* Statistics */
     set_config(&config);

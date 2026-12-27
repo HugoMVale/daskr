@@ -13,14 +13,14 @@ extern "C" {
 #endif
 
 /**
- * @brief daskr_sparse_solver() with the factorization of SuperLU (experimental: the interface
+ * @brief daskr_user_sparse_solver() with the factorization of SuperLU (experimental: the interface
  *        can still change).
  *
  * The order of the elimination depends on the pattern and on the pivots: that of a nearly
  * symmetric matrix, or COLAMD.
  *
  * @param neq     Problem size.
- * @param colptr  The pattern, by columns; see daskr_sparse_solver().
+ * @param colptr  The pattern, by columns; see daskr_user_sparse_solver().
  * @param rowind  Row of each element.
  * @param jac     Evaluates the elements; NULL: finite differences.
  * @return The linear solver, or NULL if memory runs out; release it with

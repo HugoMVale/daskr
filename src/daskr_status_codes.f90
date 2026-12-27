@@ -6,8 +6,9 @@ module daskr_status_codes
 !!   component `detail` tells the reason, with the codes `DASKR_ILLEGAL_*`.
 !! * The reasons of illegal input. 1 to 31 are the message numbers of the original DASKR
 !!   (the numbers 16, 28 and 29 do not exist; 1, 4 and 5 concern only its calling sequence
-!!   and do not occur here), 40 and above are those of this library (50, 51 and 53 occur
-!!   only in the C API, and are defined in `daskr_capi`).
+!!   and do not occur here), 40 and above are those of this library (50 and 51 occur only
+!!   in the C API, and are defined in `daskr_capi`; do not use 53, which was 47 in its
+!!   version 2).
 !! * `DASKR_OUT_OF_MEMORY = -20`, outside the values of `idid` (-15 was an internal error
 !!   of DASKR): an allocation failed. The library never stops the program for it.
 
@@ -87,8 +88,7 @@ module daskr_status_codes
    integer, parameter, public :: DASKR_ILLEGAL_LINEAR_SOLVER = 46
       !! the linear solver has an illegal option, or does not fit the problem
    integer, parameter, public :: DASKR_ILLEGAL_PRECONDITIONER = 47
-      !! the preconditioner has an illegal option, or does not fit the problem (in C, this
-      !! name has the value 53)
+      !! the preconditioner has an illegal option, or does not fit the problem
    integer, parameter, public :: DASKR_ILLEGAL_AFTER_FAILURE = 48
       !! the last call failed, and the integration cannot go on: call `start`
    integer, parameter, public :: DASKR_ILLEGAL_NOT_FINITE = 49

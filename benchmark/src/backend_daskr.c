@@ -188,7 +188,7 @@ static int daskr_run(const bench_problem *p, void *ctx, int neq, const bench_opt
       ls = daskr_banded_solver(d.ml, d.mu, jac);
       break;
    default:
-      daskr_krylov_options_defaults(&krylov);
+      daskr_krylov_options_defaults(&krylov, sizeof krylov);
       if (o->matched) {
          krylov.max_dimension = neq < 5 ? neq : 5;
          krylov.max_restarts = 5;

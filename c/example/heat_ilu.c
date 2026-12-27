@@ -102,7 +102,7 @@ int main(void)
     /* Krylov method, preconditioned by the incomplete LU factorization of a sparse
        approximation of the iteration matrix, with half-bandwidths 1 (at least 1 is
        required). daskr_krylov_solver() copies the preconditioner. */
-    daskr_ilu_options_defaults(&ilu);
+    daskr_ilu_options_defaults(&ilu, sizeof ilu);
     ilu.ml = 1;
     ilu.mu = 1;
     ilu.lenpfac = 5;     /* average number of nonzeros per row of the approximation */

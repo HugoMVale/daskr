@@ -106,12 +106,12 @@ int main(void)
         daskr_krylov_options krylov;
         daskr_ilu_options ilu;
 
-        daskr_krylov_options_defaults(&krylov);
+        daskr_krylov_options_defaults(&krylov, sizeof krylov);
         CHECK(krylov.max_restarts == 5 && krylov.tolerance == 0.05);
-        daskr_ilu_options_defaults(&ilu);
+        daskr_ilu_options_defaults(&ilu, sizeof ilu);
         CHECK(ilu.method == DASKR_ILU_ILUT && ilu.lenpfac == 0);
-        daskr_krylov_options_defaults(NULL);
-        daskr_ilu_options_defaults(NULL);
+        daskr_krylov_options_defaults(NULL, sizeof(daskr_krylov_options));
+        daskr_ilu_options_defaults(NULL, sizeof(daskr_ilu_options));
     }
 
     /* Scalar tolerances, without and with the Jacobian, and with roots */

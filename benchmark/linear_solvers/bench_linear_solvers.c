@@ -340,7 +340,7 @@ static daskr_linear_solver *make_solver(const problem *p, int which)
    case 6: pre = daskr_banded_preconditioner(1, 1); break;
    case 7: {
       daskr_ilu_options o;
-      daskr_ilu_options_defaults(&o);
+      daskr_ilu_options_defaults(&o, sizeof o);
       o.ml = o.mu = p->band;
       o.lenpfac = p->kind == HEAT3D ? 8 : 6;
       o.lenplufac = 12;

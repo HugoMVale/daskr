@@ -10,6 +10,25 @@ How to change a program that uses an older version, or the original DASKR (Fortr
   `initialize`. With a direct solver, it accepted 3 even if `max_order` was 1 or 2. To raise the
   order later, give the highest one to `initialize`, and lower it with `set_max_order` after `start`.
 
+## From 0.3.0, in C
+
+`DASKR_ABI_VERSION` is 3: compile the program again.
+
+| 0.3.0 | Now |
+| ----- | --- |
+| `daskr_krylov_options_defaults(&options)` | `daskr_krylov_options_defaults(&options, sizeof options)` |
+| `daskr_ilu_options_defaults(&options)` | `daskr_ilu_options_defaults(&options, sizeof options)` |
+| `DASKR_ILLEGAL_PRECONDITIONER = 53` | `DASKR_ILLEGAL_PRECONDITIONER = 47`, as in Fortran |
+| `daskr_custom_dense_solver` | `daskr_user_dense_solver` |
+| `daskr_custom_banded_solver` | `daskr_user_banded_solver` |
+| `daskr_sparse_solver` | `daskr_user_sparse_solver` |
+| `daskr_matrix_functions` | `daskr_user_matrix_functions` |
+| `daskr_sparse_solver_functions` | `daskr_user_sparse_functions` |
+
+`daskr_krylov_options` and `daskr_ilu_options` have the new first member `size`, as `daskr_config`. A
+program that sets their members without calling the function for the default values is refused, with
+the reason `DASKR_ILLEGAL_SIZE`.
+
 ## Behavior that has changed since 0.2.0
 
 - After a failure of the integration, `solve` and `step` are refused until the next `start`. The
@@ -96,7 +115,7 @@ For the reaction-based ones, `factorize` replaces `setup` if you have the reacti
 
 ## From 0.2.0, in C
 
-The changes are the same. `DASKR_ABI_VERSION` is 2: compile the program again.
+The changes are the same. Compile the program again.
 
 ```c
 /* 0.2.0 */
@@ -123,11 +142,11 @@ daskr_linear_solver_destroy(ls);
 | `cb.psetup`, `cb.psolve` | `daskr_user_preconditioner(&functions, data)`, with a `daskr_user_preconditioner_functions` |
 | `config.linear_solver = DASKR_DENSE` | `daskr_dense_solver(NULL)`, or `NULL` |
 | `config.linear_solver = DASKR_BANDED`, `config.ml`, `config.mu` | `daskr_banded_solver(ml, mu, NULL)` |
-| `config.linear_solver = DASKR_KRYLOV` | `daskr_krylov_solver(preconditioner, &options)` |
+| `config.linear_solver = DASKR_KRYLOV` | `daskr_krylov_solver(preconditioner, &options)`, after `daskr_krylov_options_defaults(&options, sizeof options)` |
 | `config.krylov_*` | members of `daskr_krylov_options`, without the prefix |
 | `config.preconditioner = DASKR_PRECOND_USER` | `daskr_user_preconditioner(&functions, data)`, or `NULL` for none |
 | `config.preconditioner = DASKR_PRECOND_BANDED`, `config.precond_ml`, `config.precond_mu` | `daskr_banded_preconditioner(ml, mu)` |
-| `config.preconditioner = DASKR_PRECOND_ILU` | `daskr_ilu_preconditioner(&options)` |
+| `config.preconditioner = DASKR_PRECOND_ILU` | `daskr_ilu_preconditioner(&options)`, after `daskr_ilu_options_defaults(&options, sizeof options)` |
 | `config.precond_ml`, `config.precond_mu`, `config.ilu_*` | members of `daskr_ilu_options`, without the prefix |
 
 The types `daskr_psetup_fn` and `daskr_psolve_fn` are removed. `daskr_linear_solver` and

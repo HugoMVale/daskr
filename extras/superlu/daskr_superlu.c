@@ -182,7 +182,7 @@ static int solve(const daskr_sparse_matrix *matrix, double *b, void *memory)
 }
 
 /* For the Fortran module */
-void daskr_superlu_functions(daskr_sparse_solver_functions *functions)
+void daskr_superlu_functions(daskr_user_sparse_functions *functions)
 {
    functions->initialize = initialize;
    functions->factorize = factorize;
@@ -193,7 +193,7 @@ void daskr_superlu_functions(daskr_sparse_solver_functions *functions)
 daskr_linear_solver *daskr_superlu_solver(int neq, const int *colptr, const int *rowind,
                                           daskr_sparse_jac_fn jac)
 {
-   daskr_sparse_solver_functions functions;
+   daskr_user_sparse_functions functions;
    daskr_superlu_functions(&functions);
-   return daskr_sparse_solver(neq, colptr, rowind, jac, &functions, NULL);
+   return daskr_user_sparse_solver(neq, colptr, rowind, jac, &functions, NULL);
 }

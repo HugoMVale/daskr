@@ -171,7 +171,7 @@ the calls are refused with the reason `DASKR_ILLEGAL_AFTER_FAILURE`.
 - **Defaults.** `daskr_config_defaults` sets every member; only `ntol`, `rtol` and `atol`
   (scalar tolerances if `ntol == 1`, otherwise `ntol == neq`) are required. For most numerical controls
   0 means "let the solver choose". `daskr_krylov_options` and `daskr_ilu_options`
-  have their own functions for the defaults. The ILU options `ml`, `mu`, `lenpfac` and
+  have their own functions for the defaults, which must be called, too. The ILU options `ml`, `mu`, `lenpfac` and
   `lenplufac` have no default: they are required.
 - **Callbacks.** The return value of `res` and `jac` is 0 for success; a
   positive value means that the evaluation failed or the input is illegal in a way that a
@@ -196,10 +196,11 @@ the calls are refused with the reason `DASKR_ILLEGAL_AFTER_FAILURE`.
   [Fortran guide](https://hugomvale.github.io/daskr/page/fortran.html) says what the search finds and what it can miss.
 - **Versions.** `DASKR_ABI_VERSION` changes when a program or a binding made for the old version
   would not work any more. Bindings that mirror the declarations should compare it with
-  `daskr_abi_version()`. The shared library has the number in its name (`libdaskr.so.2`), so that
+  `daskr_abi_version()`. The shared library has the number in its name (`libdaskr.so.3`), so that
   a program never loads one that does not fit. New options and results are added at the end of
-  `daskr_config` and `daskr_statistics`. The sizes that the program gives to
-  `daskr_config_defaults` and `daskr_get_statistics` tell the library which members it knows.
+  `daskr_config`, `daskr_krylov_options`, `daskr_ilu_options` and `daskr_statistics`. The sizes that
+  the program gives to the functions for the default values and to `daskr_get_statistics` tell the
+  library which members it knows.
 - **Counters** have the type `int64_t`. To print one: `printf("%ld", (long)stats.nst)`, or `PRId64` of
   `<inttypes.h>`.
 
@@ -218,8 +219,8 @@ creates and `daskr_initialize` receives:
 | `daskr_banded_solver(ml, mu, jac)` | direct, banded matrix with half-bandwidths `ml` and `mu` |
 | `daskr_krylov_solver(preconditioner, &options)` | preconditioned GMRES |
 | `daskr_lapack_dense_solver(jac)`, `daskr_lapack_banded_solver(ml, mu, jac)` | as above, with LAPACK, in the separate library `daskr_lapack` |
-| `daskr_custom_dense_solver(jac, &functions, data)`, `daskr_custom_banded_solver(ml, mu, jac, &functions, data)` | as above, with the factorization of another library: see [below](#lapack-and-other-libraries-experimental) |
-| `daskr_sparse_solver(neq, colptr, rowind, jac, &functions, data)` | direct, sparse matrix, with the factorization of another library: see [below](#sparse-solvers-experimental) |
+| `daskr_user_dense_solver(jac, &functions, data)`, `daskr_user_banded_solver(ml, mu, jac, &functions, data)` | as above, with the factorization of another library: see [below](#lapack-and-other-libraries-experimental) |
+| `daskr_user_sparse_solver(neq, colptr, rowind, jac, &functions, data)` | direct, sparse matrix, with the factorization of another library: see [below](#sparse-solvers-experimental) |
 | `daskr_klu_solver(neq, colptr, rowind, jac)` | the same with KLU, in the separate library `daskr_klu` |
 | `daskr_superlu_solver(neq, colptr, rowind, jac)` | the same with SuperLU, in the separate library `daskr_superlu` |
 | `daskr_user_solver(&functions, data)` | your own, see [below](#writing-a-linear-solver-experimental) |
@@ -240,7 +241,7 @@ preconditioner: `ml`, `mu`, `lenpfac` and `lenplufac` are required.
 
 ```c
 daskr_ilu_options ilu;
-daskr_ilu_options_defaults(&ilu);
+daskr_ilu_options_defaults(&ilu, sizeof ilu);
 ilu.ml = ilu.mu = mx;        /* half-bandwidths: here, a 2D grid with mx points in a row */
 ilu.lenpfac = 6;             /* space for the matrix, elements per row */
 ilu.lenplufac = 12;          /* space for the factors */
@@ -277,8 +278,8 @@ built with `-Dlapack=enabled`, as a static library.
 daskr_linear_solver *ls = daskr_lapack_dense_solver(jac);   /* or NULL: finite differences */
 ```
 
-For another library, `daskr_custom_dense_solver` and `daskr_custom_banded_solver` receive a
-table of functions, `daskr_matrix_functions`, with `factorize` and `solve`, and optionally
+For another library, `daskr_user_dense_solver` and `daskr_user_banded_solver` receive a
+table of functions, `daskr_user_matrix_functions`, with `factorize` and `solve`, and optionally
 `initialize` and `destroy`. daskr evaluates the matrix, and the functions receive it as a
 `daskr_matrix`, in the storage of LAPACK. `factorize` can write the factors over the matrix.
 
@@ -308,8 +309,8 @@ daskr_linear_solver *ls = daskr_klu_solver(3, colptr, rowind, NULL);
   rows of each column are in increasing order. `daskr_initialize` checks it, and the reason of
   an illegal one is `DASKR_ILLEGAL_LINEAR_SOLVER`. It cannot see that an element is missing.
 - **`jac`** is a `daskr_sparse_jac_fn`: it sets `values[k]` for each element `k` of the pattern.
-- **Another library:** `daskr_sparse_solver` receives a table of functions,
-  `daskr_sparse_solver_functions`, with `initialize`, `factorize`, `solve` and `destroy`. They
+- **Another library:** `daskr_user_sparse_solver` receives a table of functions,
+  `daskr_user_sparse_functions`, with `initialize`, `factorize`, `solve` and `destroy`. They
   receive the matrix as a `daskr_sparse_matrix`. The end of
   [`daskr_klu.c`](../extras/klu/daskr_klu.c) is an example.
 - **SuperLU:** `daskr_superlu_solver`, in the library `daskr_superlu` (`-Dsuperlu=enabled`), has the

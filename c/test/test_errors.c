@@ -267,7 +267,7 @@ int main(void)
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, ls, &config), DASKR_ILLEGAL_MU,
                  "mu");
     daskr_linear_solver_destroy(ls);
-    daskr_krylov_options_defaults(&krylov);
+    daskr_krylov_options_defaults(&krylov, sizeof krylov);
     krylov.max_dimension = 4;
     ls = daskr_krylov_solver(NULL, &krylov);
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, ls, &config),
@@ -279,7 +279,7 @@ int main(void)
     check_precond(s, &config, daskr_banded_preconditioner(1, -1), "illegal mu of the");
     check_precond(s, &config, daskr_banded_preconditioner(1, 1), NULL);
     check_precond(s, &config, daskr_ilu_preconditioner(NULL), "illegal ml of the");
-    daskr_ilu_options_defaults(&ilu);
+    daskr_ilu_options_defaults(&ilu, sizeof ilu);
     ilu.ml = 1;
     ilu.mu = 1;
     check_precond(s, &config, daskr_ilu_preconditioner(&ilu), "illegal lenpfac of the");

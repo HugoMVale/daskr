@@ -59,8 +59,7 @@ the module `daskr` and of `daskr.h`:
 if (status%code == DASKR_ILLEGAL_INPUT .and. status%detail == DASKR_ILLEGAL_TOUT_EQUAL_T) then
 ```
 
-The names and values are the same in Fortran and C, except `DASKR_ILLEGAL_PRECONDITIONER`: 47 in
-Fortran, and 53 in C.
+The names and values are the same in Fortran and C.
 
 | Name | Value | Meaning |
 |------|------:|---------|
@@ -92,15 +91,14 @@ Fortran, and 53 in C.
 | `DASKR_ILLEGAL_NOT_INITIALIZED` | 40 | the solver was not initialized, or its initialization failed |
 | `DASKR_ILLEGAL_NOT_STARTED` | 41 | no integration was started (`start`) |
 | `DASKR_ILLEGAL_CALLBACK` | 42 | a required procedure is not given |
-| `DASKR_ILLEGAL_SIZE` | 43 | an array has a wrong size (in C: `ntol` is not 1 or `neq`, or `daskr_config_defaults` was not called) |
+| `DASKR_ILLEGAL_SIZE` | 43 | an array has a wrong size (in C: `ntol` is not 1 or `neq`, or the function that sets the default values of the configuration or of the options was not called) |
 | `DASKR_ILLEGAL_OPTION` | 44 | a member of the configuration has an illegal value |
 | `DASKR_ILLEGAL_IC_AFTER_STEP` | 45 | the initial conditions can only be corrected before the first step |
 | `DASKR_ILLEGAL_LINEAR_SOLVER` | 46 | the linear solver has an illegal option or pattern, or does not fit the problem |
-| `DASKR_ILLEGAL_PRECONDITIONER` | 47 | the preconditioner has an illegal option, or does not fit the problem (Fortran) |
+| `DASKR_ILLEGAL_PRECONDITIONER` | 47 | the preconditioner has an illegal option, or does not fit the problem (in C, the message names the option) |
 | `DASKR_ILLEGAL_AFTER_FAILURE` | 48 | the last call failed, and the integration cannot go on: call `start` |
 | `DASKR_ILLEGAL_NOT_FINITE` | 49 | `t0`, `y0`, `ydot0`, `tout` or `tstop` is a NaN (or infinite, except `tstop`) |
 | `DASKR_ILLEGAL_NULL_HANDLE` | 50 | the handle is NULL (C) |
 | `DASKR_ILLEGAL_NULL_POINTER` | 51 | a required pointer argument, or a required pointer of the configuration, is NULL (C) |
 | `DASKR_ILLEGAL_REENTRANT_CALL` | 52 | a procedure of the problem called the solver that was calling it |
-| `DASKR_ILLEGAL_PRECONDITIONER` | 53 | an option of the preconditioner is illegal; the message names it (C) |
 | `DASKR_ILLEGAL_ORDER_CHANGE` | 54 | `set_max_order`: the order is below that of the next step, or above the value given to `initialize` |

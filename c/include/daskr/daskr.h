@@ -45,11 +45,12 @@
  *
  * It changes when a program or a binding made for the old version would not work any more: for
  * example, if a signature or a member of a structure changes. New functions, new codes, and new
- * members at the end of daskr_config and daskr_statistics do not change it. The shared
+ * members at the end of daskr_config, daskr_krylov_options, daskr_ilu_options and
+ * daskr_statistics, whose size the library receives, do not change it. The shared
  * library has this number in its name. Bindings that mirror the declarations (for example,
  * Python's `ctypes`) should compare it with daskr_abi_version() before calling anything else.
  */
-#define DASKR_ABI_VERSION 2
+#define DASKR_ABI_VERSION 3
 
 /** @brief Length of the text of daskr_message(), without the terminating null character. */
 #define DASKR_MESSAGE_LEN 160
@@ -189,20 +190,24 @@ enum daskr_illegal_reason {
     /** No integration was started (daskr_start()). */
     DASKR_ILLEGAL_NOT_STARTED = 41,
     /** A required callback is NULL (`res`, `roots` if `nroots > 0`, or of a
-     *  table of functions: daskr_user_solver_functions, daskr_matrix_functions, ...), or a
+     *  table of functions: daskr_user_solver_functions, daskr_user_matrix_functions, ...), or a
      *  table has `destroy` without `initialize`. */
     DASKR_ILLEGAL_CALLBACK = 42,
-    /** An array has a wrong size (`ntol` is not 1 or `neq`), or `size` of the configuration is
-     *  wrong: daskr_config_defaults() was not called, or the program uses an option that this
-     *  version of the library does not have. */
+    /** An array has a wrong size (`ntol` is not 1 or `neq`), or `size` of the configuration, or
+     *  of the options of the linear solver or preconditioner, is wrong: the function that sets
+     *  the default values was not called, or the program uses an option that this version of
+     *  the library does not have. */
     DASKR_ILLEGAL_SIZE = 43,
     /** A member of the configuration has an illegal value. */
     DASKR_ILLEGAL_OPTION = 44,
     /** The initial conditions can only be corrected before the first step. */
     DASKR_ILLEGAL_IC_AFTER_STEP = 45,
-    /** The pattern of daskr_sparse_solver() is illegal, or `initialize` of the linear solver
+    /** The pattern of daskr_user_sparse_solver() is illegal, or `initialize` of the linear solver
      *  returned a negative value. */
     DASKR_ILLEGAL_LINEAR_SOLVER = 46,
+    /** An option of the preconditioner is illegal (the message names it), or the preconditioner
+     *  does not fit the problem. */
+    DASKR_ILLEGAL_PRECONDITIONER = 47,
     /** The last call failed, and the integration cannot go on: call daskr_start(). */
     DASKR_ILLEGAL_AFTER_FAILURE = 48,
     /** `t0`, `y0`, `ydot0`, `tout` or `tstop` is a NaN (or infinite, except `tstop`). */
@@ -213,8 +218,6 @@ enum daskr_illegal_reason {
     DASKR_ILLEGAL_NULL_POINTER = 51,
     /** A callback called a function of this header on its own handle. */
     DASKR_ILLEGAL_REENTRANT_CALL = 52,
-    /** An option of the preconditioner is illegal; the message names it. */
-    DASKR_ILLEGAL_PRECONDITIONER = 53,
     /** daskr_set_max_order(): the order is below that of the next step, or above the value given
      *  to daskr_initialize(). */
     DASKR_ILLEGAL_ORDER_CHANGE = 54
@@ -280,7 +283,7 @@ typedef int (*daskr_jac_fn)(int neq, double t, const double *y, const double *yd
                             double cj, int ldpd, double *pd, void *data);
 
 /**
- * @brief Iteration matrix `dG/dy + cj*dG/dydot`, for daskr_sparse_solver(): the `nnz` elements
+ * @brief Iteration matrix `dG/dy + cj*dG/dydot`, for daskr_user_sparse_solver(): the `nnz` elements
  *        of the pattern, in its order. `values` is zero on entry.
  */
 typedef int (*daskr_sparse_jac_fn)(int neq, double t, const double *y, const double *ydot,
@@ -370,8 +373,11 @@ typedef struct {
     double initial_step_tolerance;
 } daskr_config;
 
-/** @brief Options of daskr_krylov_solver(); daskr_krylov_options_defaults() sets them. */
+/** @brief Options of daskr_krylov_solver(); daskr_krylov_options_defaults() sets all of them. */
 typedef struct {
+    /** Size of the structure in bytes, as in daskr_config; set by
+     *  daskr_krylov_options_defaults(). */
+    size_t size;
     /** Maximum dimension of the Krylov subspace; default 0: `min(5, neq)`. */
     int max_dimension;
     /** Number of vectors of the orthogonalization; default 0: `max_dimension`. */
@@ -385,10 +391,13 @@ typedef struct {
 } daskr_krylov_options;
 
 /**
- * @brief Options of daskr_ilu_preconditioner(). daskr_ilu_options_defaults() sets them;
+ * @brief Options of daskr_ilu_preconditioner(). daskr_ilu_options_defaults() sets all of them;
  *        `ml`, `mu`, `lenpfac` and `lenplufac` are required (their default 0 is illegal).
  */
 typedef struct {
+    /** Size of the structure in bytes, as in daskr_config; set by
+     *  daskr_ilu_options_defaults(). */
+    size_t size;
     /** Lower half-bandwidth of the approximation, `>= 1`; a value `>= neq` means the full
      *  width. */
     int ml;
@@ -499,8 +508,8 @@ typedef struct {
 } daskr_user_solver_functions;
 
 /**
- * @brief A dense or banded matrix, as the functions of daskr_custom_dense_solver() and
- *        daskr_custom_banded_solver() see it. The arrays stay valid, at the same address,
+ * @brief A dense or banded matrix, as the functions of daskr_user_dense_solver() and
+ *        daskr_user_banded_solver() see it. The arrays stay valid, at the same address,
  *        until `destroy`.
  */
 typedef struct {
@@ -521,7 +530,7 @@ typedef struct {
 } daskr_matrix;
 
 /**
- * @brief The factorization of daskr_custom_dense_solver() and daskr_custom_banded_solver().
+ * @brief The factorization of daskr_user_dense_solver() and daskr_user_banded_solver().
  *        `factorize` and `solve` are required.
  *
  * The return values of `factorize` and `solve`, and the `memory`, are as in
@@ -538,10 +547,10 @@ typedef struct {
     int (*solve)(const daskr_matrix *matrix, double *b, void *memory);
     /** Releases `memory`. NULL if there is nothing to release. */
     void (*destroy)(void *memory);
-} daskr_matrix_functions;
+} daskr_user_matrix_functions;
 
 /**
- * @brief A sparse matrix, by columns, as the functions of daskr_sparse_solver() see it. All
+ * @brief A sparse matrix, by columns, as the functions of daskr_user_sparse_solver() see it. All
  *        indices start at 0. The arrays stay valid, at the same address, until `destroy`.
  */
 typedef struct {
@@ -559,14 +568,14 @@ typedef struct {
 } daskr_sparse_matrix;
 
 /**
- * @brief The factorization of daskr_sparse_solver(). `factorize` and `solve` are required.
+ * @brief The factorization of daskr_user_sparse_solver(). `factorize` and `solve` are required.
  *
  * The return values of `factorize` and `solve`, and the `memory`, are as in
  * daskr_user_solver_functions.
  */
 typedef struct {
     /** Allocates the memory of a copy, and prepares the library for the pattern of `matrix`
-     *  (symbolic analysis). `data` is that of daskr_sparse_solver(). Returns as
+     *  (symbolic analysis). `data` is that of daskr_user_sparse_solver(). Returns as
      *  `initialize` of daskr_user_solver_functions. */
     int (*initialize)(const daskr_sparse_matrix *matrix, void *data, void **memory);
     /** Factorizes the matrix. The pattern is always the same. */
@@ -576,7 +585,7 @@ typedef struct {
     int (*solve)(const daskr_sparse_matrix *matrix, double *b, void *memory);
     /** Releases `memory`. NULL if there is nothing to release. */
     void (*destroy)(void *memory);
-} daskr_sparse_solver_functions;
+} daskr_user_sparse_functions;
 
 /**
  * @brief The functions of a preconditioner of the user, for daskr_user_preconditioner(). Set
@@ -687,15 +696,15 @@ DASKR_EXTERN daskr_linear_solver *daskr_krylov_solver(
  *                   illegal).
  * @param data       As in daskr_user_solver().
  */
-DASKR_EXTERN daskr_linear_solver *daskr_custom_dense_solver(
-    daskr_jac_fn jac, const daskr_matrix_functions *functions, void *data);
+DASKR_EXTERN daskr_linear_solver *daskr_user_dense_solver(
+    daskr_jac_fn jac, const daskr_user_matrix_functions *functions, void *data);
 
 /**
  * @brief daskr_banded_solver() with the factorization of another library; see
- *        daskr_custom_dense_solver().
+ *        daskr_user_dense_solver().
  */
-DASKR_EXTERN daskr_linear_solver *daskr_custom_banded_solver(
-    int ml, int mu, daskr_jac_fn jac, const daskr_matrix_functions *functions, void *data);
+DASKR_EXTERN daskr_linear_solver *daskr_user_banded_solver(
+    int ml, int mu, daskr_jac_fn jac, const daskr_user_matrix_functions *functions, void *data);
 
 /**
  * @brief Direct method with a sparse iteration matrix (experimental: the interface can still
@@ -713,9 +722,9 @@ DASKR_EXTERN daskr_linear_solver *daskr_custom_banded_solver(
  *                   illegal).
  * @param data       As in daskr_user_solver().
  */
-DASKR_EXTERN daskr_linear_solver *daskr_sparse_solver(
+DASKR_EXTERN daskr_linear_solver *daskr_user_sparse_solver(
     int neq, const int *colptr, const int *rowind, daskr_sparse_jac_fn jac,
-    const daskr_sparse_solver_functions *functions, void *data);
+    const daskr_user_sparse_functions *functions, void *data);
 
 /**
  * @brief Linear solver of the user (experimental: the interface can still change).
@@ -747,8 +756,13 @@ DASKR_EXTERN int daskr_eval_residual(daskr_newton_system *system, const double *
 /** @brief Releases a linear solver. NULL is ignored. */
 DASKR_EXTERN void daskr_linear_solver_destroy(daskr_linear_solver *linear_solver);
 
-/** @brief Fills the options of the Krylov method with the default values. */
-DASKR_EXTERN void daskr_krylov_options_defaults(daskr_krylov_options *options);
+/**
+ * @brief Fills the options of the Krylov method with the default values.
+ *
+ * @param options  Options.
+ * @param size     `sizeof(daskr_krylov_options)`.
+ */
+DASKR_EXTERN void daskr_krylov_options_defaults(daskr_krylov_options *options, size_t size);
 
 /**
  * @brief Preconditioner of the user.
@@ -780,8 +794,13 @@ DASKR_EXTERN daskr_preconditioner *daskr_ilu_preconditioner(
 /** @brief Releases a preconditioner. NULL is ignored. */
 DASKR_EXTERN void daskr_preconditioner_destroy(daskr_preconditioner *preconditioner);
 
-/** @brief Fills the options of the ILU preconditioner with the default values. */
-DASKR_EXTERN void daskr_ilu_options_defaults(daskr_ilu_options *options);
+/**
+ * @brief Fills the options of the ILU preconditioner with the default values.
+ *
+ * @param options  Options.
+ * @param size     `sizeof(daskr_ilu_options)`.
+ */
+DASKR_EXTERN void daskr_ilu_options_defaults(daskr_ilu_options *options, size_t size);
 
 /**
  * @brief Checks the configuration, allocates, and prepares the solver. Calling it again
@@ -825,8 +844,7 @@ DASKR_EXTERN int daskr_start(daskr_solver *s, double t0, const double *y0,
  *               step size, which the calculation uses).
  * @param y      NULL, or `neq` elements: the computed `y`.
  * @param ydot   NULL, or `neq` elements: the computed `ydot`.
- * @return DASKR_INITIAL_CONDITIONS on success, or a negative code (DASKR_OUT_OF_MEMORY if
- *         a temporary array cannot be allocated: nothing was done).
+ * @return DASKR_INITIAL_CONDITIONS on success, or a negative code.
  */
 DASKR_EXTERN int daskr_correct_initial(daskr_solver *s, double tout, const double *tstop,
                                        double *y, double *ydot);
