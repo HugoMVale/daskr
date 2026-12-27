@@ -743,7 +743,7 @@ contains
 
       call self%dense_solver%initialize(neq, ierr)
       if (ierr /= 0) return
-      call make_dense_matrix(self, matrix)
+      matrix = matrix_view(self%matrix, self%pivots, neq - 1, neq - 1)
       call self%memory%create(self%functions%initialize, self%functions%destroy, neq, &
                               ierr, c_loc(matrix))
    end subroutine c_dense_solver_initialize
@@ -753,8 +753,10 @@ contains
       integer, intent(out) :: ierr
 
       type(matrix_c) :: matrix
+      integer :: n
 
-      call make_dense_matrix(self, matrix)
+      n = size(self%matrix, 2)
+      matrix = matrix_view(self%matrix, self%pivots, n - 1, n - 1)
       call call_factorize(self%functions%factorize, matrix, self%memory%pointer, ierr)
    end subroutine c_dense_solver_factorize
 
@@ -764,8 +766,10 @@ contains
       integer, intent(out) :: ierr
 
       type(matrix_c) :: matrix
+      integer :: n
 
-      call make_dense_matrix(self, matrix)
+      n = size(self%matrix, 2)
+      matrix = matrix_view(self%matrix, self%pivots, n - 1, n - 1)
       call call_backsolve(self%functions%solve, matrix, self%memory%pointer, b, ierr)
    end subroutine c_dense_solver_backsolve
 
@@ -775,19 +779,6 @@ contains
 
       call self%memory%release()
    end subroutine c_dense_solver_final
-
-   impure subroutine make_dense_matrix(solver, matrix)
-   !! The structure of C for the matrix of `solver` (see `make_matrix`).
-      class(c_dense_solver), intent(in), target :: solver
-      type(matrix_c), intent(out) :: matrix
-
-      matrix%neq = size(solver%matrix, 2)
-      matrix%ml = matrix%neq - 1
-      matrix%mu = matrix%neq - 1
-      matrix%ld = size(solver%matrix, 1)
-      matrix%values = c_loc(solver%matrix)
-      matrix%pivots = c_loc(solver%pivots)
-   end subroutine make_dense_matrix
 
    impure subroutine c_banded_solver_initialize(self, neq, ierr)
    !! Allocates the matrix, and calls the `initialize` of the user.
@@ -799,7 +790,7 @@ contains
 
       call self%banded_solver%initialize(neq, ierr)
       if (ierr /= 0) return
-      call make_banded_matrix(self, matrix)
+      matrix = matrix_view(self%matrix, self%pivots, self%ml, self%mu)
       call self%memory%create(self%functions%initialize, self%functions%destroy, neq, &
                               ierr, c_loc(matrix))
    end subroutine c_banded_solver_initialize
@@ -810,7 +801,7 @@ contains
 
       type(matrix_c) :: matrix
 
-      call make_banded_matrix(self, matrix)
+      matrix = matrix_view(self%matrix, self%pivots, self%ml, self%mu)
       call call_factorize(self%functions%factorize, matrix, self%memory%pointer, ierr)
    end subroutine c_banded_solver_factorize
 
@@ -821,7 +812,7 @@ contains
 
       type(matrix_c) :: matrix
 
-      call make_banded_matrix(self, matrix)
+      matrix = matrix_view(self%matrix, self%pivots, self%ml, self%mu)
       call call_backsolve(self%functions%solve, matrix, self%memory%pointer, b, ierr)
    end subroutine c_banded_solver_backsolve
 
@@ -832,18 +823,21 @@ contains
       call self%memory%release()
    end subroutine c_banded_solver_final
 
-   impure subroutine make_banded_matrix(solver, matrix)
-   !! The structure of C for the matrix of `solver` (see `make_matrix`).
-      class(c_banded_solver), intent(in), target :: solver
-      type(matrix_c), intent(out) :: matrix
+   impure function matrix_view(values, pivots, ml, mu) result(matrix)
+   !! The structure of C for the matrix of a dense or banded solver (see `make_matrix`).
+      real(dp), intent(in), contiguous, target :: values(:, :)
+      integer, intent(in), contiguous, target :: pivots(:)
+      integer, intent(in) :: ml
+      integer, intent(in) :: mu
+      type(matrix_c) :: matrix
 
-      matrix%neq = size(solver%matrix, 2)
-      matrix%ml = solver%ml
-      matrix%mu = solver%mu
-      matrix%ld = size(solver%matrix, 1)
-      matrix%values = c_loc(solver%matrix)
-      matrix%pivots = c_loc(solver%pivots)
-   end subroutine make_banded_matrix
+      matrix%neq = size(values, 2)
+      matrix%ml = ml
+      matrix%mu = mu
+      matrix%ld = size(values, 1)
+      matrix%values = c_loc(values)
+      matrix%pivots = c_loc(pivots)
+   end function matrix_view
 
    impure subroutine call_factorize(fn, matrix, memory, ierr)
    !! Calls the `matrix_factorize_c` `fn`.
@@ -1916,40 +1910,18 @@ contains
       type(capi_context), pointer :: ctx
       logical :: ok
       real(c_double), pointer :: ts, yp(:), ydp(:)
-      real(c_double), allocatable, target :: ytmp(:), ydtmp(:)
       type(daskr_status) :: status
-      integer :: ierr
 
       if (.not. enter(s, ctx, code)) return
       call ready(ctx, code, ok)
       if (.not. ok) return
-      if (c_associated(y)) then
-         call c_f_pointer(y, yp, [ctx%neq])
-      else
-         allocate (ytmp(ctx%neq), stat=ierr)
-         if (ierr /= 0) then
-            call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
-            return
-         end if
-         yp => ytmp
-      end if
-      if (c_associated(ydot)) then
-         call c_f_pointer(ydot, ydp, [ctx%neq])
-      else
-         allocate (ydtmp(ctx%neq), stat=ierr)
-         if (ierr /= 0) then
-            call store(ctx, daskr_status(DASKR_OUT_OF_MEMORY, 0), code)
-            return
-         end if
-         ydp => ydtmp
-      end if
+      ! (A null pointer is an absent optional argument)
+      nullify (ts, yp, ydp)
+      if (c_associated(tstop)) call c_f_pointer(tstop, ts)
+      if (c_associated(y)) call c_f_pointer(y, yp, [ctx%neq])
+      if (c_associated(ydot)) call c_f_pointer(ydot, ydp, [ctx%neq])
       ctx%busy = .true.
-      if (c_associated(tstop)) then
-         call c_f_pointer(tstop, ts)
-         status = ctx%solver%correct_initial(tout, yp, ydp, tstop=ts)
-      else
-         status = ctx%solver%correct_initial(tout, yp, ydp)
-      end if
+      status = ctx%solver%correct_initial(tout, yp, ydp, tstop=ts)
       ctx%busy = .false.
       call store(ctx, status, code)
    end function daskr_correct_initial
@@ -1991,13 +1963,14 @@ contains
       call c_f_pointer(t, tp)
       call c_f_pointer(y, yp, [ctx%neq])
       call c_f_pointer(ydot, ydp, [ctx%neq])
+      nullify (ts) ! an absent optional argument
+      if (c_associated(tstop)) call c_f_pointer(tstop, ts)
 
       ctx%busy = .true.
-      if (c_associated(tstop)) then
-         call c_f_pointer(tstop, ts)
-         call advance(ctx, intermediate, tout, tl, yp, ydp, status, ts)
+      if (intermediate) then
+         status = ctx%solver%step(tout, tl, yp, ydp, tstop=ts, roots=ctx%jroot)
       else
-         call advance(ctx, intermediate, tout, tl, yp, ydp, status)
+         status = ctx%solver%solve(tout, tl, yp, ydp, tstop=ts, roots=ctx%jroot)
       end if
       ctx%busy = .false.
 
@@ -2010,24 +1983,6 @@ contains
       end if
       call store(ctx, status, code)
    end function run
-
-   impure subroutine advance(ctx, intermediate, tout, t, y, ydot, status, tstop)
-   !! Calls `solve` or `step` of the solver, with or without `tstop`.
-      type(capi_context), intent(inout) :: ctx
-      logical, intent(in) :: intermediate
-      real(dp), intent(in) :: tout
-      real(dp), intent(out) :: t
-      real(dp), intent(inout) :: y(:)
-      real(dp), intent(inout) :: ydot(:)
-      type(daskr_status), intent(out) :: status
-      real(dp), intent(in), optional :: tstop
-
-      if (intermediate) then
-         status = ctx%solver%step(tout, t, y, ydot, tstop=tstop, roots=ctx%jroot)
-      else
-         status = ctx%solver%solve(tout, t, y, ydot, tstop=tstop, roots=ctx%jroot)
-      end if
-   end subroutine advance
 
    impure function daskr_solve(s, tout, tstop, t, y, ydot, roots) &
       result(code) bind(C, name='daskr_solve')
