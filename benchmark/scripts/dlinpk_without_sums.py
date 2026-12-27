@@ -3,7 +3,7 @@ ddot and dnrm2. The benchmark takes these two from scripts/reference_blas.f90, w
 of the modern library: no duplicate symbols, and no difference between the two codes that
 comes from the order of the sums.
 
-Usage: python linpack_only.py <dlinpk.f> <output.f>
+Usage: python dlinpk_without_sums.py <dlinpk.f> <output.f>
 """
 import re
 import sys
@@ -22,6 +22,6 @@ for line in lines:
         out.append(line)
 found = {m.group(1).lower() for l in out if (m := start.match(l))}
 if found != KEEP:
-    sys.exit(f"linpack_only.py: found {sorted(found)}, expected {sorted(KEEP)}")
+    sys.exit(f"dlinpk_without_sums.py: found {sorted(found)}, expected {sorted(KEEP)}")
 with open(sys.argv[2], "w") as f:
     f.writelines(out)

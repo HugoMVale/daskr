@@ -197,10 +197,8 @@ int main(int argc, char **argv)
    if (!p) { fprintf(stderr, "unknown problem: %s\n", pname); return 2; }
    if (!strcmp(bname, "daskr")) be = &bench_backend_daskr;
    else if (!strcmp(bname, "ida")) be = &bench_backend_ida;
-#ifdef HAVE_DDASKR
    else if (!strcmp(bname, "ddaskr")) be = &bench_backend_ddaskr;
-#endif
-   if (!be) { fprintf(stderr, "unknown or unavailable backend: %s\n", bname); return 2; }
+   if (!be) { fprintf(stderr, "unknown backend: %s\n", bname); return 2; }
    if (repeat < 1) repeat = 1;
    o.rtol = rtol;
    o.atol = atol < 0.0 ? rtol : atol;
