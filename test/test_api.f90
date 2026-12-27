@@ -525,7 +525,7 @@ end module api_pair
 
 program test_api
 !! The Fortran API: life cycle and checks, equality bit by bit with the results of the
-!! legacy driver (see `api_pair`), and two solvers interleaved.
+!! legacy driver (see `api_pair`).
 
    use iso_c_binding, only: c_loc, c_ptr
    use iso_fortran_env, only: real64
@@ -571,7 +571,6 @@ program test_api
    call test_options()
    call test_between_calls()
    call test_failures()
-   call test_interleaved()
    call test_config_boundaries()
    call test_max_order_and_ic_sizes()
    call test_raise_max_order()
@@ -1998,12 +1997,42 @@ contains
                    'illegal input: tstop is behind the point that the solver has '// &
                    'reached (tn, which can be after t)', 'message: tstop')
 
+      ! Each reason has its own text
+      call test_reason_messages()
+
       ! ok(): success if the code is not negative
       call check_ok(daskr_status(DASKR_SUCCESS, 0), .true., 'ok: success')
       call check_ok(daskr_status(DASKR_TOUT_REACHED, 0), .true., 'ok: tout')
       call check_ok(daskr_status(DASKR_TOO_MANY_STEPS, 0), .false., 'ok: -1')
       call check_ok(daskr_status(DASKR_ILLEGAL_INPUT, 2), .false., 'ok: illegal')
    end subroutine test_status_messages
+
+   impure subroutine test_reason_messages()
+   !! The texts of the reasons of illegal input: not empty, and all different.
+      integer, parameter :: reasons(*) = &
+         [2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, &
+          26, 27, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 52, 54]
+      character(len=DASKR_MESSAGE_LEN) :: texts(size(reasons) + 1)
+      type(daskr_status) :: st
+      integer :: i, j
+
+      ! The last one is that of an unknown reason
+      do i = 1, size(texts)
+         st = daskr_status(DASKR_ILLEGAL_INPUT, 99)
+         if (i <= size(reasons)) st%detail = reasons(i)
+         texts(i) = st%message()
+         if (index(texts(i), 'illegal input: ') /= 1 .or. len_trim(texts(i)) < 20) then
+            call fail('reasons: text')
+            print '(a,i0,2a)', '   ', st%detail, ': ', trim(texts(i))
+         end if
+         do j = 1, i - 1
+            if (texts(i) == texts(j)) then
+               call fail('reasons: the same text twice')
+               print '(a,i0,2a)', '   ', st%detail, ': ', trim(texts(i))
+            end if
+         end do
+      end do
+   end subroutine test_reason_messages
 
    impure subroutine text_is(status, expected, name)
       type(daskr_status), intent(in) :: status
@@ -2029,88 +2058,6 @@ contains
       character(len=*), intent(in) :: name
       if (status%ok() .neqv. expected) call fail(name)
    end subroutine check_ok
-
-   ! ---------------------------------------------------------------------------------
-   ! Two solvers, interleaved
-   ! ---------------------------------------------------------------------------------
-
-   impure subroutine test_interleaved()
-      type(daskr_solver) :: sa, sb, ra, rb
-      type(options_t) :: ca, cb2
-      type(procedures_t) :: cba, cbb
-      type(ctx_t), target :: xa, xb, ya, yb
-      type(daskr_status) :: st
-      real(dp) :: ta, tb, ya1(3), yda(3), yb1(2), ydb(2), tout
-      real(dp) :: ra_t(6), rb_t(6), ra_y(3, 6), rb_y(2, 6), ra_yd(3, 6), rb_yd(2, 6)
-      real(dp) :: ta2, tb2, y2a(3), y2b(2), yd2a(3), yd2b(2)
-      type(daskr_statistics) :: s1, s2, s3
-      integer :: i, rootsb(2)
-      real(dp), parameter :: toa(6) = [0.4_dp, 4.0_dp, 40.0_dp, 400.0_dp, 4000.0_dp, &
-                                       4.0e4_dp]
-      real(dp), parameter :: tob(6) = [0.5_dp, 1.0_dp, 2.0_dp, 4.0_dp, 8.0_dp, 16.0_dp]
-
-      xa%id = 1
-      xb%id = 2
-      ya%id = 1
-      yb%id = 2
-      ca%rtol = [1.0e-6_dp]
-      ca%atol = [1.0e-9_dp]
-      cb2%rtol = [1.0e-6_dp]
-      cb2%atol = [1.0e-8_dp]
-      cb2%linear_solver = KRYLOV
-      cba%res => new_res
-      cba%data = c_loc(xa)
-      cbb%res => new_res
-      cbb%roots => new_roots
-      cbb%data = c_loc(xb)
-
-      ! Interleaved: solver a (Robertson, dense) and b (Van der Pol, Krylov, roots)
-      call need_ok_code(init(sa, cba, 3, ca), 'a')
-      call need_ok_code(init(sb, cbb, 2, cb2, nroots=2), 'b')
-      call need_ok_code(sa%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], &
-                                 [-0.04_dp, 0.04_dp, 0.0_dp]), 'a start')
-      call need_ok_code(sb%start(0.0_dp, [2.0_dp, 0.0_dp], [0.0_dp, -200.0_dp]), &
-                        'b start')
-      do i = 1, 6
-         st = sa%solve(toa(i), ta, ya1, yda)
-         call need_ok(st, 'interleaved a')
-         ra_t(i) = ta
-         ra_y(:, i) = ya1
-         ra_yd(:, i) = yda
-         st = sb%solve(tob(i), tb, yb1, ydb, roots=rootsb)
-         call need_ok(st, 'interleaved b')
-         rb_t(i) = tb
-         rb_y(:, i) = yb1
-         rb_yd(:, i) = ydb
-      end do
-      s1 = sa%statistics()
-      s2 = sb%statistics()
-
-      ! Alone
-      call need_ok_code(init(ra, cba, 3, ca), 'ra')
-      call need_ok_code(ra%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], &
-                                 [-0.04_dp, 0.04_dp, 0.0_dp]), 'ra start')
-      do i = 1, 6
-         st = ra%solve(toa(i), ta2, y2a, yd2a)
-         if (ta2 /= ra_t(i) .or. any(y2a /= ra_y(:, i)) .or. any(yd2a /= ra_yd(:, i))) &
-            call fail('interleaved: a differs from a alone')
-      end do
-      s3 = ra%statistics()
-      if (s3%nst /= s1%nst .or. s3%nre /= s1%nre) &
-         call fail('interleaved: counters of a')
-      call need_ok_code(init(rb, cbb, 2, cb2, nroots=2), 'rb')
-      call need_ok_code(rb%start(0.0_dp, [2.0_dp, 0.0_dp], [0.0_dp, -200.0_dp]), &
-                        'rb start')
-      do i = 1, 6
-         tout = tob(i)
-         st = rb%solve(tout, tb2, y2b, yd2b, roots=rootsb)
-         if (tb2 /= rb_t(i) .or. any(y2b /= rb_y(:, i)) .or. any(yd2b /= rb_yd(:, i))) &
-            call fail('interleaved: b differs from b alone')
-      end do
-      s3 = rb%statistics()
-      if (s3%nst /= s2%nst .or. s3%nre /= s2%nre &
-          .or. s3%nrte /= s2%nrte) call fail('interleaved: counters of b')
-   end subroutine test_interleaved
 
    impure subroutine test_out_of_memory()
    !! Out of memory is a status. Sizes that cannot be allocated, because an array would

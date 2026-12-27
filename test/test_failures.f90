@@ -3,7 +3,7 @@ module failures_m
 
    use iso_c_binding, only: c_ptr
    use iso_fortran_env, only: real64
-   use daskr, only: daskr_solver, daskr_status
+   use daskr, only: daskr_config, daskr_solver, daskr_status
    implicit none
    integer, parameter :: dp = real64
    private
@@ -17,7 +17,7 @@ module failures_m
       !! In this call, `res` calls the methods of `solver`.
    integer :: stop_at = 0
       !! This call returns `ierr = -1`.
-   type(daskr_status) :: inner(5)
+   type(daskr_status) :: inner(6)
       !! Status of the inner calls.
 
 contains
@@ -32,6 +32,7 @@ contains
       integer, intent(inout) :: ierr
       type(c_ptr), value :: data
       real(dp) :: ty, yy(1), yd(1)
+      type(daskr_config) :: config
 
       ncalls = ncalls + 1
       if (ncalls == reenter_at) then
@@ -42,6 +43,9 @@ contains
          inner(3) = solver%start(0.0_dp, yy, yd)
          inner(4) = solver%set_max_step(1.0_dp)
          inner(5) = solver%correct_initial(1.0_dp)
+         config%rtol = [1.0e-3_dp]
+         config%atol = [1.0e-3_dp]
+         inner(6) = solver%initialize(res, 1, config)
       end if
       if (ncalls == stop_at) ierr = -1
       delta = ydot + y
