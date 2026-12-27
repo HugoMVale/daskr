@@ -572,6 +572,7 @@ program test_api
    call test_interleaved()
    call test_config_boundaries()
    call test_max_order_and_ic_sizes()
+   call test_raise_max_order()
    call test_start_resets()
    call test_status_messages()
    call test_out_of_memory()
@@ -1727,6 +1728,49 @@ contains
       call expect(s%correct_initial(1.0_dp, ydot=yd3), DASKR_INITIAL_CONDITIONS, 0, &
                   'ic: only ydot')
    end subroutine test_max_order_and_ic_sizes
+
+   impure subroutine test_raise_max_order()
+   !! `set_max_order` raises the order after steps at the maximum. The solution is smooth
+   !! and the step size constant, so that the estimate for order 2 is much smaller than
+   !! that for order 1: the next step has to choose order 2. The estimate needs the
+   !! correction of the previous step, which DASKR does not save at the maximum order.
+      type(daskr_solver) :: s
+      type(options_t) :: cfg
+      type(procedures_t) :: cb
+      type(ctx_t), target :: ctx
+      type(daskr_statistics) :: stats
+      real(dp) :: t, y(3), yd(3)
+      integer :: i, linsol
+      integer, parameter :: solvers(2) = [DENSE, KRYLOV]
+
+      ctx%id = 1
+      cb%res => new_res
+      cb%data = c_loc(ctx)
+      cfg%rtol = [1.0e-6_dp]
+      cfg%atol = [1.0e-8_dp]
+      cfg%hmax = 1.0e-3_dp
+      cfg%h0 = 1.0e-3_dp
+      cfg%max_steps = 10000
+      do linsol = 1, 2
+         cfg%linear_solver = solvers(linsol)
+         call expect(init(s, cb, 3, cfg), 0, 0, 'raise max order: initialize')
+         ! consistent values after the fast transient
+         call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
+                     0, 0, 'raise max order: start')
+         call need_ok(s%solve(1.0_dp, t, y, yd), 'raise max order: solve')
+         call expect(s%start(t, y, yd), 0, 0, 'raise max order: start again')
+         call expect(s%set_max_order(1), 0, 0, 'raise max order: 1')
+         do i = 1, 20
+            call need_ok(s%step(2.0_dp, t, y, yd), 'raise max order: step')
+         end do
+         stats = s%statistics()
+         if (stats%order_next /= 1) call fail('raise max order: order before')
+         call expect(s%set_max_order(5), 0, 0, 'raise max order: 5')
+         call need_ok(s%step(2.0_dp, t, y, yd), 'raise max order: step after')
+         stats = s%statistics()
+         if (stats%order_next /= 2) call fail('raise max order: order not raised')
+      end do
+   end subroutine test_raise_max_order
 
    impure subroutine test_start_resets()
    !! `start` resets `jroot` and the memory of a calculation of the initial values; a

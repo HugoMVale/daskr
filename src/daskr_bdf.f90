@@ -422,8 +422,10 @@ contains
 
       end if
 
-      ! Update the differences for the next step.
-      if (bdf%kold /= bdf%maxord) bdf%phi(:, kp2) = newton%e
+      ! Update the differences for the next step. The column `kp2` is needed to estimate
+      ! the error at order `k+1`. DASKR does not save it at the maximum order, but this
+      ! can be raised before the next step: save it whenever the column exists.
+      if (kp2 <= size(bdf%phi, 2)) bdf%phi(:, kp2) = newton%e
       bdf%phi(:, kp1) = bdf%phi(:, kp1) + newton%e
       do j = kp1 - 1, 1, -1
          bdf%phi(:, j) = bdf%phi(:, j) + bdf%phi(:, j + 1)
