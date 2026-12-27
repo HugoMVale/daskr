@@ -4,60 +4,15 @@ module daskr_status_codes
 !! * The status of the Fortran API, [[daskr_status]], and its codes `DASKR_*`. The codes
 !!   have the values of `idid` of DASKR; for illegal input, `DASKR_ILLEGAL_INPUT`, the
 !!   component `detail` tells the reason, with the codes `illegal_*`.
-!! * Named constants for the values of `idid` of DASKR, and for the reasons of illegal
-!!   input: 1 to 31 are the message numbers of the original DASKR (the numbers 16, 28 and
-!!   29 do not exist; 1, 4 and 5 concern only its calling sequence and do not occur
-!!   here), 40 and above are those of this library (50, 51 and 53 occur only in the C
-!!   API, and are defined in `daskr_capi`).
+!! * The reasons of illegal input. 1 to 31 are the message numbers of the original DASKR
+!!   (the numbers 16, 28 and 29 do not exist; 1, 4 and 5 concern only its calling sequence
+!!   and do not occur here), 40 and above are those of this library (50, 51 and 53 occur
+!!   only in the C API, and are defined in `daskr_capi`).
 !! * `DASKR_OUT_OF_MEMORY = -20`, outside the values of `idid` (-15 was an internal error
 !!   of DASKR): an allocation failed. The library never stops the program for it.
 
    implicit none
    private
-
-   ! Values of `idid`
-   integer, parameter, public :: idid_step_taken = 1
-      !! a step was taken in the intermediate-output mode, and `tout` was not reached yet
-   integer, parameter, public :: idid_tstop_reached = 2
-      !! the integration reached `tstop` by stepping exactly to it
-   integer, parameter, public :: idid_tout_reached = 3
-      !! the integration reached `tout` by stepping past it and interpolating
-   integer, parameter, public :: idid_initial_conditions = 4
-      !! the initial condition calculation was successful and `info(14) = 1`
-   integer, parameter, public :: idid_root_found = 5
-      !! one or more roots were found
-   integer, parameter, public :: idid_too_many_steps = -1
-      !! about 500 steps were taken on this call
-   integer, parameter, public :: idid_too_much_accuracy = -2
-      !! the error tolerances are too stringent for the precision of the machine
-   integer, parameter, public :: idid_zero_weight = -3
-      !! some error weight is zero (a zero `atol` and a zero solution component)
-   integer, parameter, public :: idid_preconditioner_failed = -5
-      !! repeated failures of the preconditioner evaluation (`jac`)
-   integer, parameter, public :: idid_error_test_failed = -6
-      !! repeated failures of the error test
-   integer, parameter, public :: idid_convergence_failed = -7
-      !! the nonlinear solver could not converge
-   integer, parameter, public :: idid_singular_matrix = -8
-      !! the iteration matrix is singular
-   integer, parameter, public :: idid_convergence_and_error_test_failed = -9
-      !! the nonlinear solver could not converge, after repeated error test failures
-   integer, parameter, public :: idid_res_ierr_recoverable = -10
-      !! the nonlinear solver could not converge because `res` returned `ires = -1`
-   integer, parameter, public :: idid_res_ierr_fatal = -11
-      !! `res` returned `ires = -2`
-   integer, parameter, public :: idid_initial_conditions_failed = -12
-      !! the initial condition calculation failed
-   integer, parameter, public :: idid_psol_failed = -13
-      !! `psol` returned a negative error flag
-   integer, parameter, public :: idid_krylov_failed = -14
-      !! the Krylov solver could not converge
-   integer, parameter, public :: idid_preconditioner_space = -16
-      !! the arrays of a preconditioner of the library are too small (not in DASKR)
-   integer, parameter, public :: idid_roots_failed = -17
-      !! a root function is a NaN, or returned `ierr > 0` (not in DASKR)
-   integer, parameter, public :: idid_illegal_input = -33
-      !! illegal input; the reason is one of the codes `illegal_*`
 
    ! Codes of illegal input
    integer, parameter, public :: illegal_neq = 2
@@ -144,52 +99,50 @@ module daskr_status_codes
    ! Codes of the Fortran API
    integer, parameter, public :: DASKR_SUCCESS = 0
       !! `initialize`, `start`, `set_*`: success
-   integer, parameter, public :: DASKR_STEP_TAKEN = idid_step_taken
+   integer, parameter, public :: DASKR_STEP_TAKEN = 1
       !! `step`: a step was taken, and `tout` was not reached yet
-   integer, parameter, public :: DASKR_TSTOP_REACHED = idid_tstop_reached
+   integer, parameter, public :: DASKR_TSTOP_REACHED = 2
       !! the integration reached `tstop`
-   integer, parameter, public :: DASKR_TOUT_REACHED = idid_tout_reached
+   integer, parameter, public :: DASKR_TOUT_REACHED = 3
       !! the integration reached `tout`
-   integer, parameter, public :: DASKR_INITIAL_CONDITIONS = idid_initial_conditions
+   integer, parameter, public :: DASKR_INITIAL_CONDITIONS = 4
       !! `correct_initial`: the initial conditions were computed
-   integer, parameter, public :: DASKR_ROOT_FOUND = idid_root_found
+   integer, parameter, public :: DASKR_ROOT_FOUND = 5
       !! one or more roots were found
-   integer, parameter, public :: DASKR_TOO_MANY_STEPS = idid_too_many_steps
+   integer, parameter, public :: DASKR_TOO_MANY_STEPS = -1
       !! `max_steps` steps were taken in this call before `tout` was reached
-   integer, parameter, public :: DASKR_TOO_MUCH_ACCURACY = idid_too_much_accuracy
+   integer, parameter, public :: DASKR_TOO_MUCH_ACCURACY = -2
       !! the tolerances are too small for the machine precision; the solver increased
       !! them, and the integration can be continued
-   integer, parameter, public :: DASKR_ZERO_WEIGHT = idid_zero_weight
+   integer, parameter, public :: DASKR_ZERO_WEIGHT = -3
       !! an error weight became zero (a zero `atol` and a zero solution component)
-   integer, parameter, public :: DASKR_PRECONDITIONER_FAILED = idid_preconditioner_failed
+   integer, parameter, public :: DASKR_PRECONDITIONER_FAILED = -5
       !! repeated failures of the preconditioner setup
-   integer, parameter, public :: DASKR_ERROR_TEST_FAILED = idid_error_test_failed
+   integer, parameter, public :: DASKR_ERROR_TEST_FAILED = -6
       !! repeated failures of the error test
-   integer, parameter, public :: DASKR_CONVERGENCE_FAILED = idid_convergence_failed
+   integer, parameter, public :: DASKR_CONVERGENCE_FAILED = -7
       !! repeated failures of the convergence of the Newton iteration
-   integer, parameter, public :: DASKR_SINGULAR_MATRIX = idid_singular_matrix
+   integer, parameter, public :: DASKR_SINGULAR_MATRIX = -8
       !! the iteration matrix is singular
-   integer, parameter, public :: DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED = &
-      idid_convergence_and_error_test_failed
+   integer, parameter, public :: DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED = -9
       !! failures of the convergence of the Newton iteration, after failures of the
       !! error test
-   integer, parameter, public :: DASKR_CALLBACK_RECOVERABLE = idid_res_ierr_recoverable
+   integer, parameter, public :: DASKR_CALLBACK_RECOVERABLE = -10
       !! the Newton iteration failed, because a callback returned `ierr > 0` repeatedly
-   integer, parameter, public :: DASKR_CALLBACK_STOP = idid_res_ierr_fatal
+   integer, parameter, public :: DASKR_CALLBACK_STOP = -11
       !! a callback returned `ierr < 0`
-   integer, parameter, public :: DASKR_INITIAL_CONDITIONS_FAILED = &
-      idid_initial_conditions_failed
+   integer, parameter, public :: DASKR_INITIAL_CONDITIONS_FAILED = -12
       !! the calculation of the initial conditions failed
-   integer, parameter, public :: DASKR_PSOLVE_FAILED = idid_psol_failed
+   integer, parameter, public :: DASKR_PSOLVE_FAILED = -13
       !! the iterative linear solver, or its preconditioner, returned `ierr < 0`
-   integer, parameter, public :: DASKR_KRYLOV_FAILED = idid_krylov_failed
+   integer, parameter, public :: DASKR_KRYLOV_FAILED = -14
       !! the Krylov iteration did not converge, or `solve` of a user-written linear solver
       !! returned `ierr > 0` repeatedly
-   integer, parameter, public :: DASKR_PRECONDITIONER_SPACE = idid_preconditioner_space
+   integer, parameter, public :: DASKR_PRECONDITIONER_SPACE = -16
       !! the ILU preconditioner needs more space: increase `lenpfac` or `lenplufac`
-   integer, parameter, public :: DASKR_ROOTS_FAILED = idid_roots_failed
+   integer, parameter, public :: DASKR_ROOTS_FAILED = -17
       !! a root function is a NaN, or returned `ierr > 0`
-   integer, parameter, public :: DASKR_ILLEGAL_INPUT = idid_illegal_input
+   integer, parameter, public :: DASKR_ILLEGAL_INPUT = -33
       !! illegal input; the reason is in `detail`
    integer, parameter, public :: DASKR_OUT_OF_MEMORY = -20
       !! the memory for the arrays of the solver could not be allocated (or their size is

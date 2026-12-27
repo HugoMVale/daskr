@@ -9,10 +9,10 @@ module daskr_state
    use iso_fortran_env, only: int64
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
-   use daskr_status_codes, only: idid_initial_conditions, idid_root_found, &
-      idid_res_ierr_fatal, idid_step_taken, idid_too_many_steps, &
-      idid_too_much_accuracy, idid_tout_reached, idid_roots_failed, idid_tstop_reached, &
-      idid_zero_weight, illegal_roots_too_close, illegal_tout_behind_t, &
+   use daskr_status_codes, only: DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS, &
+      DASKR_ROOT_FOUND, DASKR_ROOTS_FAILED, DASKR_STEP_TAKEN, DASKR_TOO_MANY_STEPS, &
+      DASKR_TOO_MUCH_ACCURACY, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, &
+      DASKR_ZERO_WEIGHT, illegal_roots_too_close, illegal_tout_behind_t, &
       illegal_tout_equal_t, illegal_tout_too_close, illegal_tstop_behind_t, &
       illegal_tstop_behind_tout, illegal_weight
    use daskr_norms, only: error_weights, weighted_rms_norm, invert_weights
@@ -31,10 +31,8 @@ module daskr_state
    type :: solver_options
    !! Options of an integration; [[daskr_solver]] makes them from [[daskr_config]] and
    !! from the arguments of each call.
-      integer :: tolerance_kind = 0
-         !! `info(2)`: `0` scalar tolerances, `1` vectors. Kept as the integer, because
-         !! DASKR tests it in two ways: the weights use vectors if it is not `0`, the test
-         !! for too much accuracy only if it is `1`.
+      logical :: vector_tolerances = .false.
+         !! The tolerances are vectors (`info(2) = 1`).
       logical :: intermediate_output = .false.
          !! Return after each step (`info(3) /= 0`).
       logical :: use_tstop = .false.
@@ -52,13 +50,13 @@ module daskr_state
          !! Initial step size (`rwork(3)` at the first call).
       integer :: max_order = 5
          !! Maximum order of the method (`iwork(3)`).
-      integer :: nonneg = 0
-         !! `1` if the solution must be non-negative (`info(10) = 2` or `3`).
-      integer :: icnflg = 0
-         !! `1` if constraints are checked in the initial condition calculation
+      logical :: nonneg = .false.
+         !! The solution must be non-negative (`info(10) = 2` or `3`).
+      logical :: constrained = .false.
+         !! Constraints are checked in the initial condition calculation
          !! (`info(10) = 1` or `3`).
       integer, allocatable :: icnstr(:)
-         !! Types of the constraints of the variables, if `icnflg = 1` (`iwork(41:)`).
+         !! Types of the constraints of the variables, if `constrained` (`iwork(41:)`).
       integer :: ic_mode = 0
          !! Initial condition calculation: `0` none, `1` compute `y` of the algebraic
          !! variables and `ydot` of the differential ones, `2` compute `y` (`info(11)`).
@@ -309,7 +307,7 @@ contains
          call integrate(self, solver, problem, t, tout, y, ydot, rtol, atol, idid, &
                         jroot, tn, h, tstop)
       end if
-      self%root_returned = idid == idid_root_found
+      self%root_returned = idid == DASKR_ROOT_FOUND
    end subroutine solver_state_run
 
    !--------------------------------------------------------------------------------------
@@ -344,7 +342,7 @@ contains
       h = zero
       h0 = zero
       tn = t
-      idid = 1
+      idid = DASKR_STEP_TAKEN
 
       ! Set error weight array `wt` and altered weight array `vt`.
       call set_weights(state, rtol, atol, y, .true., ier)
@@ -383,7 +381,7 @@ contains
 
          ! If `stop_after_ic`, return now with `idid = 4`.
          if (state%config%stop_after_ic) then
-            idid = idid_initial_conditions
+            idid = DASKR_INITIAL_CONDITIONS
             h = h0
             if (state%config%ic_mode == 1) state%bdf%hold = h0
             call success_return(state, tn, t, h)
@@ -395,7 +393,7 @@ contains
          call set_weights(state, rtol, atol, y, .true., ier)
          if (ier /= 0) then
             ! (A failure, not illegal input: `y` has changed)
-            idid = idid_zero_weight
+            idid = DASKR_ZERO_WEIGHT
             call failure_return(state, tn, h, t)
             finished = .true.
             return
@@ -416,7 +414,7 @@ contains
 
       ! Initialize `t0`; check for a zero of `r` near the initial `t`.
       state%roots%t0 = t
-      state%roots%irfnd = 0
+      state%roots%found = .false.
       state%bdf%psi(1) = h
       state%bdf%psi(2) = 2.0_dp*h
       state%bdf%kold = 1
@@ -555,7 +553,8 @@ contains
 
       integer :: i
 
-      call error_weights(state%neq, state%config%tolerance_kind, rtol, atol, y, state%wt)
+      call error_weights(state%neq, state%config%vector_tolerances, rtol, atol, y, &
+                         state%wt)
       call invert_weights(state%neq, state%wt, ier)
       if (ier /= 0) return
       if (with_vt .and. state%config%exclude_algebraic) then
@@ -599,7 +598,7 @@ contains
          nwt = 2
          call set_weights(state, rtol, atol, y, .false., ier)
          if (ier /= 0) then
-            idid = idid_zero_weight
+            idid = DASKR_ZERO_WEIGHT
             return
          end if
       end do
@@ -622,7 +621,7 @@ contains
                     state%newton%e, state%yic, state%ypic, &
                     state%config%mxnit, state%config%mxnj, state%config%mxnh, &
                     state%config%lsoff, state%config%epli, epconi, &
-                    state%config%stptol, state%config%icnflg, state%config%icnstr)
+                    state%config%stptol, state%config%constrained, state%config%icnstr)
    end subroutine call_ic_solve
 
    impure subroutine start_continuation(state, problem, t, tout, y, ydot, idid, jroot, &
@@ -712,7 +711,7 @@ contains
 
          ! Check for too many steps.
          if ((state%stats%nst - state%nstl) >= state%config%max_steps) then
-            idid = idid_too_many_steps
+            idid = DASKR_TOO_MANY_STEPS
             call solution_at_tn(state, tn, y, ydot)
             call failure_return(state, tn, h, t)
             return
@@ -721,7 +720,7 @@ contains
          ! Update `wt` and `vt`.
          call set_weights(state, rtol, atol, state%bdf%phi(:, 1), .true., ier)
          if (ier /= 0) then
-            idid = idid_zero_weight
+            idid = DASKR_ZERO_WEIGHT
             call solution_at_tn(state, tn, y, ydot)
             call failure_return(state, tn, h, t)
             return
@@ -730,7 +729,7 @@ contains
          ! Test for too much accuracy requested.
          call check_accuracy(state, rtol, atol, ok)
          if (.not. ok) then
-            idid = idid_too_much_accuracy
+            idid = DASKR_TOO_MUCH_ACCURACY
             call solution_at_tn(state, tn, y, ydot)
             call failure_return(state, tn, h, t)
             return
@@ -788,7 +787,7 @@ contains
       ok = r <= one
       if (ok) return
       if (.not. (r <= huge(one))) r = 1/state%uround ! The norm overflowed
-      if (state%config%tolerance_kind == 1) then
+      if (state%config%vector_tolerances) then
          do i = 1, state%neq
             rtol(i) = r*rtol(i)
             atol(i) = r*atol(i)
@@ -855,7 +854,7 @@ contains
 
       ierr = 0
       done = .false.
-      code = idid_tout_reached
+      code = DASKR_TOUT_REACHED
 
       if (state%config%use_tstop) then
          tstop = state%config%tstop
@@ -868,7 +867,7 @@ contains
             return
          end if
          ! (As after a step. DASKR returns another code here)
-         if (tstop == tout) code = idid_tstop_reached
+         if (tstop == tout) code = DASKR_TSTOP_REACHED
       end if
 
       if (.not. state%config%intermediate_output .or. t == tout) then
@@ -882,7 +881,7 @@ contains
          if ((tn - tout)*h >= zero) then
             call interpolate_output(state, tout, code, tn, y, ydot, t, idid)
          else
-            call interpolate_output(state, tn, idid_step_taken, tn, y, ydot, t, idid)
+            call interpolate_output(state, tn, DASKR_STEP_TAKEN, tn, y, ydot, t, idid)
          end if
          done = .true.
       end if
@@ -896,7 +895,7 @@ contains
             state%h = h
          end if
       else
-         call interpolate_output(state, tstop, idid_tstop_reached, tn, y, ydot, t, idid)
+         call interpolate_output(state, tstop, DASKR_TSTOP_REACHED, tn, y, ydot, t, idid)
          done = .true.
       end if
    end subroutine stop_tests_before_step
@@ -920,18 +919,18 @@ contains
       if (state%config%use_tstop .and. .not. ((tstop - tout)*h > zero &
                                               .and. (tn - tout)*h >= zero)) then
          if (abs(tn - tstop) <= 100.0_dp*state%uround*(abs(tn) + abs(h))) then
-            call interpolate_output(state, tstop, idid_tstop_reached, tn, y, ydot, t, &
+            call interpolate_output(state, tstop, DASKR_TSTOP_REACHED, tn, y, ydot, t, &
                                     idid)
             return
          end if
       end if
       if ((tn - tout)*h >= zero) then
-         call interpolate_output(state, tout, idid_tout_reached, tn, y, ydot, t, idid)
+         call interpolate_output(state, tout, DASKR_TOUT_REACHED, tn, y, ydot, t, idid)
          return
       end if
       if (state%config%intermediate_output) then
          t = tn
-         idid = idid_step_taken
+         idid = DASKR_STEP_TAKEN
          return
       end if
 
@@ -966,8 +965,8 @@ contains
       real(dp), intent(out) :: t
       integer, intent(out) :: idid
 
-      state%roots%irfnd = 1
-      idid = idid_root_found
+      state%roots%found = .true.
+      idid = DASKR_ROOT_FOUND
       t = state%roots%t0
    end subroutine root_found
 
@@ -996,8 +995,8 @@ contains
 
       call bdf_interpolate(tn, tn, y, ydot, state%neq, state%bdf%kold, state%bdf%phi, &
                            state%bdf%psi)
-      idid = idid_roots_failed
-      if (irt == -4) idid = idid_res_ierr_fatal
+      idid = DASKR_ROOTS_FAILED
+      if (irt == -4) idid = DASKR_CALLBACK_STOP
       call failure_return(state, tn, h, t)
    end subroutine roots_failed
 

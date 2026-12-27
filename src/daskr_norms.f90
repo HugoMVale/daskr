@@ -10,22 +10,20 @@ module daskr_norms
 
 contains
 
-   pure subroutine error_weights(neq, iwt, rtol, atol, y, wt)
+   pure subroutine error_weights(neq, vector_tolerances, rtol, atol, y, wt)
    !! This subroutine sets the error weight vector, `wt`, according to:
    !!```
    !!     wt(i) = rtol(i) * abs(y(i)) + atol(i)
    !!```
-   !! where `rtol` and `atol` are scalars if `iwt = 0`, and vectors if `iwt = 1`.
+   !! where `rtol` and `atol` are vectors if `vector_tolerances`, and scalars otherwise.
    !!
    !! In DASKR: `DDAWTS`.
 
 
       integer, intent(in) :: neq
          !! Problem size.
-      integer, intent(in) :: iwt
-         !! Flag indicating whether `rtol` and `atol` are scalars or vectors.
-         !! If `iwt = 0`, then `rtol` and `atol` are scalars.
-         !! If `iwt = 1`, then `rtol` and `atol` are vectors.
+      logical, intent(in) :: vector_tolerances
+         !! `rtol` and `atol` are vectors; else, only their first element is used.
       real(dp), intent(in) :: rtol(*)
          !! Relative error tolerance.
       real(dp), intent(in) :: atol(*)
@@ -35,10 +33,10 @@ contains
       real(dp), intent(out) :: wt(neq)
          !! Error weight vector.
 
-      if (iwt == 0) then
-         wt = rtol(1)*abs(y) + atol(1)
-      else
+      if (vector_tolerances) then
          wt = rtol(1:neq)*abs(y) + atol(1:neq)
+      else
+         wt = rtol(1)*abs(y) + atol(1)
       end if
 
    end subroutine error_weights
@@ -100,12 +98,12 @@ contains
 
       vmax = zero
       do i = 1, neq
-         if (abs(v(i)*rwt(i)) .gt. vmax) then
+         if (abs(v(i)*rwt(i)) > vmax) then
             vmax = abs(v(i)*rwt(i))
          end if
       end do
 
-      if (vmax .le. zero) then
+      if (vmax <= zero) then
          ! All the products are zero or NaN (which is not `> vmax`): return 0 or NaN.
          weighted_rms_norm = zero
          do i = 1, neq
@@ -123,7 +121,7 @@ contains
 
    end function weighted_rms_norm
 
-   pure subroutine check_constraints(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
+   pure subroutine check_constraints(neq, y, ynew, icnstr, tau, rlx, violated)
    !! This subroutine checks for constraint violations in the proposed new approximate
    !! solution `ynew`. If a constraint violation occurs, then a new step length, `tau`, is
    !! calculated, and this value is given to the linesearch routine to calculate a new
@@ -145,12 +143,9 @@ contains
       real(dp), intent(inout) :: tau
          !! On entry, the current step length for the linesearch. On return, the
          !! adjusted step length if a constraint violation occurred.
-      integer, intent(out) :: iret
-         !! Output flag.
-         !! `0`: `ynew` satisfied all constraints.
-         !! `1`: `ynew` did not satisfy all the constraints, requiring a new linesearch.
-      integer, intent(out) :: ivar
-         !! Index of variable causing the constraint to be violated.
+      logical, intent(out) :: violated
+         !! `ynew` does not satisfy all the constraints, or changes too much: a new
+         !! linesearch is needed.
 
       real(dp), parameter :: fac = 0.6_dp, fac2 = 0.9_dp
 
@@ -159,60 +154,49 @@ contains
 
       ! Check constraints for proposed new step YNEW.  If a constraint has been violated,
       ! then calculate a new step length, TAU, to be used in the linesearch routine.
-      iret = 0
+      violated = .false.
       rdymx = zero
-      ivar = 0
 
       do i = 1, neq
 
-         if (icnstr(i) .eq. 2) then
+         if (icnstr(i) == 2) then
             rdy = abs((ynew(i) - y(i))/y(i))
-            if (rdy .gt. rdymx) then
-               rdymx = rdy
-               ivar = i
-            end if
-            if (ynew(i) .le. zero) then
+            if (rdy > rdymx) rdymx = rdy
+            if (ynew(i) <= zero) then
                tau = fac*tau
-               ivar = i
-               iret = 1
+               violated = .true.
                return
             end if
 
-         elseif (icnstr(i) .eq. 1) then
-            if (ynew(i) .lt. zero) then
+         else if (icnstr(i) == 1) then
+            if (ynew(i) < zero) then
                tau = fac*tau
-               ivar = i
-               iret = 1
+               violated = .true.
                return
             end if
 
-         elseif (icnstr(i) .eq. -1) then
-            if (ynew(i) .gt. zero) then
+         else if (icnstr(i) == -1) then
+            if (ynew(i) > zero) then
                tau = fac*tau
-               ivar = i
-               iret = 1
+               violated = .true.
                return
             end if
 
-         elseif (icnstr(i) .eq. -2) then
+         else if (icnstr(i) == -2) then
             rdy = abs((ynew(i) - y(i))/y(i))
-            if (rdy .gt. rdymx) then
-               rdymx = rdy
-               ivar = i
-            end if
-            if (ynew(i) .ge. zero) then
+            if (rdy > rdymx) rdymx = rdy
+            if (ynew(i) >= zero) then
                tau = fac*tau
-               ivar = i
-               iret = 1
+               violated = .true.
                return
             end if
 
          end if
       end do
 
-      if (rdymx .ge. rlx) then
+      if (rdymx >= rlx) then
          tau = fac2*tau*rlx/rdymx
-         iret = 1
+         violated = .true.
       end if
 
    end subroutine check_constraints
@@ -245,23 +229,23 @@ contains
 
       iret = 0
       do i = 1, neq
-         if (icnstr(i) .eq. 2) then
-            if (y(i) .le. zero) then
+         if (icnstr(i) == 2) then
+            if (y(i) <= zero) then
                iret = i
                exit
             end if
-         elseif (icnstr(i) .eq. 1) then
-            if (y(i) .lt. zero) then
+         else if (icnstr(i) == 1) then
+            if (y(i) < zero) then
                iret = i
                exit
             end if
-         elseif (icnstr(i) .eq. -1) then
-            if (y(i) .gt. zero) then
+         else if (icnstr(i) == -1) then
+            if (y(i) > zero) then
                iret = i
                exit
             end if
-         elseif (icnstr(i) .eq. -2) then
-            if (y(i) .ge. zero) then
+         else if (icnstr(i) == -2) then
+            if (y(i) >= zero) then
                iret = i
                exit
             end if

@@ -7,6 +7,8 @@ module daskr_bdf
    use daskr_linear_solver, only: linear_solver
    use daskr_norms, only: weighted_rms_norm
    use daskr_nonlinear, only: newton_state, nonlinear_solve
+   use daskr_status_codes, only: DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, &
+      DASKR_CONVERGENCE_FAILED, DASKR_ERROR_TEST_FAILED, DASKR_STEP_TAKEN
    implicit none
    private
 
@@ -153,8 +155,8 @@ contains
          !! ([[daskr_config]]: `krylov_tolerance`).
       real(dp), intent(in) :: epscon
          !! Tolerance for convergence of the Newton iteration.
-      integer, intent(in) :: nonneg
-         !! Flag indicating whether nonnegativity constraints are imposed on the solution.
+      logical, intent(in) :: nonneg
+         !! Impose nonnegativity constraints on the solution.
 
       integer :: i, iernls, j, kdiff, km1, knew, kp1, kp2, ncf, nef, nsp1
       real(dp) :: alpha0, alphas, cjlast, ck, enorm, erk, erkm1, erkm2, erkp1, err, est, &
@@ -236,7 +238,7 @@ contains
          end do
 
          t = t + h
-         idid = 1
+         idid = DASKR_STEP_TAKEN
 
          !--------------------------------------------------------------------------------
          ! Solve the nonlinear system to obtain the solution and its derivative.
@@ -316,8 +318,8 @@ contains
             h = h*r
             retry = ncf < 10 .and. abs(h) >= hmin
             if (.not. retry) then
-               if (idid == 1) idid = -7
-               if (nef >= 3) idid = -9
+               if (idid == DASKR_STEP_TAKEN) idid = DASKR_CONVERGENCE_FAILED
+               if (nef >= 3) idid = DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED
             end if
 
          else
@@ -341,7 +343,7 @@ contains
             end if
             h = h*r
             retry = abs(h) >= hmin
-            if (.not. retry) idid = -6
+            if (.not. retry) idid = DASKR_ERROR_TEST_FAILED
 
          end if
 
@@ -350,7 +352,7 @@ contains
             ! could have changed `idid` to a nonnegative value.
             call bdf_interpolate(t, t, y, ydot, neq, bdf%k, bdf%phi, bdf%psi)
             first_step = .false.
-            if (idid >= 0) idid = -7
+            if (idid >= 0) idid = DASKR_CONVERGENCE_FAILED
             return
          end if
 
@@ -366,7 +368,7 @@ contains
       ! The step is successful. Determine the best order and step size for the next step.
       !-----------------------------------------------------------------------------------
 
-      idid = 1
+      idid = DASKR_STEP_TAKEN
       stats%nst = stats%nst + 1
       kdiff = bdf%k - bdf%kold
       bdf%kold = bdf%k
