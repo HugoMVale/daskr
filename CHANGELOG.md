@@ -21,6 +21,9 @@ change.
 
 - `klu_solver`: a copy of a solver already in use, such as that of `get_linear_solver`, shared its
   memory of KLU, which was released twice.
+- `set_max_order`: after it raised the maximum order, the solver could choose the order of the next
+  step with an error estimate from values that no step had computed. The number of steps after such
+  a call can change. Inherited from DASKR.
 
 ## [0.3.0] - 2026-12-24
 

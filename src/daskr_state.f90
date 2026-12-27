@@ -145,8 +145,8 @@ contains
 
    pure function phi_columns(max_order, iterative) result(ncphi)
    !! Number of columns of `phi`, which the first call fixes: the maximum order + 1, and
-   !! at least 4 for the direct methods, whose initial condition calculation uses the
-   !! columns 3 and 4 as work arrays.
+   !! at least 4 for the direct methods, so that `set_max_order` always accepts 3. (DASKR
+   !! used the columns 3 and 4 as work arrays of the initial condition calculation.)
       integer, intent(in) :: max_order
          !! Maximum order of the method.
       logical, intent(in) :: iterative
@@ -623,13 +623,6 @@ contains
                     state%config%mxnit, state%config%mxnj, state%config%mxnh, &
                     state%config%lsoff, state%config%epli, epconi, &
                     state%config%stptol, state%config%icnflg, state%config%icnstr)
-
-      ! DASKR keeps the results of a direct method in the columns 3 and 4 of `phi`, which
-      ! are not used before the first step.
-      if (.not. state%config%iterative) then
-         state%bdf%phi(:, 3) = state%yic
-         state%bdf%phi(:, 4) = state%ypic
-      end if
    end subroutine call_ic_solve
 
    impure subroutine start_continuation(state, problem, t, tout, y, ydot, idid, jroot, &
