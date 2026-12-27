@@ -42,7 +42,7 @@ module daskr_capi
    public :: config_c, statistics_c, krylov_options_c, ilu_options_c
    public :: newton_system_c, solver_functions_c
    public :: preconditioner_functions_c, matrix_c, matrix_functions_c, sparse_matrix_c, &
-      sparse_functions_c
+      sparse_functions_c, c_sparse_solver
    public :: res_c, jac_c, sparse_jac_c, roots_c
    public :: ABI_VERSION
    public :: illegal_null_handle, illegal_null_pointer, illegal_reentrant_call, &
@@ -419,14 +419,17 @@ module daskr_capi
    end type c_banded_solver
 
    type, extends(sparse_solver) :: c_sparse_solver
-   !! Sparse solver with the factorization of the user, in C.
-      type(sparse_functions_c) :: functions
-      type(c_memory) :: memory
-      integer(c_int), allocatable :: colptr0(:)
+   !! Sparse solver with the factorization of the user, in C. The solvers of `extras` with a
+   !! library of C extend it: their `analyze` calls `set_functions`, and then that of this
+   !! type.
+      type(sparse_functions_c), private :: functions
+      type(c_memory), private :: memory
+      integer(c_int), allocatable, private :: colptr0(:)
          !! `colptr`, from 0.
-      integer(c_int), allocatable :: rowind0(:)
+      integer(c_int), allocatable, private :: rowind0(:)
          !! `rowind`, from 0.
    contains
+      procedure :: set_functions => c_sparse_solver_set_functions
       procedure :: clone => c_sparse_solver_clone
       procedure :: analyze => c_sparse_solver_analyze
       procedure :: factorize => c_sparse_solver_factorize
@@ -867,19 +870,20 @@ contains
    end subroutine call_backsolve
 
    impure subroutine c_sparse_solver_clone(self, copy, ierr)
-   !! Copies the pattern and the functions. (There are no extensions of this type.)
+   !! Copies the pattern and the functions, but not the memory of the user. An extension with
+   !! components of its own needs its own `clone`.
       class(c_sparse_solver), intent(in) :: self
       class(base_linear_solver), allocatable, intent(out) :: copy
       integer, intent(out) :: ierr
 
-      type(c_sparse_solver), allocatable :: new
+      class(c_sparse_solver), allocatable :: new
       integer :: i
 
-      allocate (new, stat=ierr)
+      allocate (new, mold=self, stat=ierr)
       if (ierr /= 0) return
       new%jac => self%jac
       new%functions = self%functions
-      new%memory = self%memory
+      new%memory%data = self%memory%data
       if (allocated(self%colptr) .and. allocated(self%rowind)) then
          allocate (new%colptr(size(self%colptr)), new%rowind(size(self%rowind)), stat=ierr)
          if (ierr /= 0) return
@@ -892,6 +896,14 @@ contains
       end if
       call move_alloc(new, copy)
    end subroutine c_sparse_solver_clone
+
+   pure subroutine c_sparse_solver_set_functions(self, functions)
+   !! Sets the functions of C, before `initialize` or in `analyze`.
+      class(c_sparse_solver), intent(inout) :: self
+      type(sparse_functions_c), intent(in) :: functions
+
+      self%functions = functions
+   end subroutine c_sparse_solver_set_functions
 
    impure subroutine c_sparse_solver_analyze(self, ierr)
    !! Makes the pattern of C, and calls the `initialize` of the user.

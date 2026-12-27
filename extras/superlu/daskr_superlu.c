@@ -23,9 +23,9 @@ typedef struct {
    SuperLUStat_t stat;
    int factorized;                 /* `l` and `u` exist */
    int reorder;                    /* use COLAMD for the next factorization */
-} daskr_superlu;
+} superlu_memory;
 
-static void free_factors(daskr_superlu *s)
+static void free_factors(superlu_memory *s)
 {
    if (!s->factorized) return;
    Destroy_SuperNode_Matrix(&s->l);
@@ -33,9 +33,9 @@ static void free_factors(daskr_superlu *s)
    s->factorized = 0;
 }
 
-void daskr_superlu_free(void *handle)
+static void destroy(void *memory)
 {
-   daskr_superlu *s = handle;
+   superlu_memory *s = memory;
    if (s == NULL) return;
    free_factors(s);
    if (s->ac.Store != NULL) Destroy_CompCol_Permuted(&s->ac);
@@ -75,7 +75,7 @@ static int nearly_symmetric(int n, const int_t *ap, const int_t *ai, int_t *next
  * unless they are very small. It gives far fewer nonzeros in the factors of a grid or a
  * network, but far more if many pivots are not on the diagonal. Otherwise: COLAMD, with
  * partial pivoting. */
-static void order(daskr_superlu *s, int symmetric)
+static void order(superlu_memory *s, int symmetric)
 {
    if (s->ac.Store != NULL) Destroy_CompCol_Permuted(&s->ac);
    s->ac.Store = NULL;
@@ -90,14 +90,14 @@ static void order(daskr_superlu *s, int symmetric)
    sp_preorder(&s->options, &s->a, s->perm_c, s->etree, &s->ac);
 }
 
-/* colptr and rowind count from `base`. If the result is NULL, memory ran out, and `*ierr` is
- * 1. (But if it runs out in SuperLU, that can stop the program.) */
-void *daskr_superlu_create(int n, const int *colptr, const int *rowind, int base, int *ierr)
+/* 0: success; 1: out of memory. (But if it runs out in SuperLU, that can stop the program.) */
+static int initialize(const daskr_sparse_matrix *matrix, void *data, void **memory)
 {
-   const size_t size = (size_t)n + 1, nnz = (size_t)(colptr[n] - base);
+   const int n = matrix->neq;
+   const size_t size = (size_t)n + 1, nnz = (size_t)matrix->nnz;
    int_t *work = malloc(size * sizeof *work);
-   daskr_superlu *s = calloc(1, sizeof *s);
-   *ierr = 1;
+   superlu_memory *s = calloc(1, sizeof *s);
+   (void)data;
    if (s != NULL) {
       s->n = n;
       s->ap = malloc(size * sizeof *s->ap);
@@ -111,24 +111,24 @@ void *daskr_superlu_create(int n, const int *colptr, const int *rowind, int base
    if (work == NULL || s == NULL || s->ap == NULL || s->ai == NULL || s->values == NULL ||
        s->scale == NULL || s->perm_c == NULL || s->perm_r == NULL || s->etree == NULL) {
       free(work);
-      daskr_superlu_free(s);
-      return NULL;
+      destroy(s);
+      return 1;
    }
-   for (int j = 0; j <= n; j++) s->ap[j] = colptr[j] - base;
-   for (size_t k = 0; k < nnz; k++) s->ai[k] = rowind[k] - base;
+   for (int j = 0; j <= n; j++) s->ap[j] = matrix->colptr[j];
+   for (size_t k = 0; k < nnz; k++) s->ai[k] = matrix->rowind[k];
    StatInit(&s->stat);
    dCreate_CompCol_Matrix(&s->a, n, n, s->ap[n], s->values, s->ai, s->ap, SLU_NC, SLU_D,
                           SLU_GE);
    order(s, nearly_symmetric(n, s->ap, s->ai, work));
    free(work);
-   *ierr = 0;
-   return s;
+   *memory = s;
+   return 0;
 }
 
 /* Divides each row by its largest element: the algebraic equations often have another scale
  * than the differential ones, and the choice of the pivots depends on it. Returns 1 if a row
  * is zero, or an element is not finite. */
-static int scale_rows(daskr_superlu *s, const double *elements)
+static int scale_rows(superlu_memory *s, const double *elements)
 {
    const int_t nnz = s->ap[s->n];
    for (int i = 0; i < s->n; i++) s->scale[i] = 0.0;
@@ -145,13 +145,13 @@ static int scale_rows(daskr_superlu *s, const double *elements)
 
 /* 0: success; 1: singular matrix or out of memory (which can also stop the program). The
  * pivots of the last factorization are not reused: with SuperLU that saves no time. */
-int daskr_superlu_factorize(void *handle, const double *elements)
+static int factorize(const daskr_sparse_matrix *matrix, void *memory)
 {
-   daskr_superlu *s = handle;
+   superlu_memory *s = memory;
    int_t info;
    int moved = 0;
    free_factors(s);
-   if (scale_rows(s, elements)) return 1;
+   if (scale_rows(s, matrix->values)) return 1;
    if (s->reorder) order(s, 0);
    s->reorder = 0;
    dgstrf(&s->options, &s->ac, sp_ienv(2), sp_ienv(1), s->etree, NULL, 0, s->perm_c, s->perm_r,
@@ -169,45 +169,31 @@ int daskr_superlu_factorize(void *handle, const double *elements)
    return 0;
 }
 
-int daskr_superlu_solve(void *handle, double *b)
+static int solve(const daskr_sparse_matrix *matrix, double *b, void *memory)
 {
-   daskr_superlu *s = handle;
+   superlu_memory *s = memory;
    DNformat store = {s->n, b};
    SuperMatrix x = {SLU_DN, SLU_D, SLU_GE, s->n, 1, &store};
    int info;
+   (void)matrix;
    for (int i = 0; i < s->n; i++) b[i] /= s->scale[i];
    dgstrs(NOTRANS, &s->l, &s->u, s->perm_c, s->perm_r, &x, &s->stat, &info);
    return info != 0;
 }
 
-/* ---- C interface -------------------------------------------------------------------------- */
-
-static int c_initialize(const daskr_sparse_matrix *matrix, void *data, void **memory)
+/* For the Fortran module */
+void daskr_superlu_functions(daskr_sparse_solver_functions *functions)
 {
-   int ierr;
-   (void)data;
-   *memory = daskr_superlu_create(matrix->neq, matrix->colptr, matrix->rowind, 0, &ierr);
-   return ierr;
-}
-
-static int c_factorize(const daskr_sparse_matrix *matrix, void *memory)
-{
-   return daskr_superlu_factorize(memory, matrix->values);
-}
-
-static int c_solve(const daskr_sparse_matrix *matrix, double *b, void *memory)
-{
-   (void)matrix;
-   return daskr_superlu_solve(memory, b);
+   functions->initialize = initialize;
+   functions->factorize = factorize;
+   functions->solve = solve;
+   functions->destroy = destroy;
 }
 
 daskr_linear_solver *daskr_superlu_solver(int neq, const int *colptr, const int *rowind,
                                           daskr_sparse_jac_fn jac)
 {
-   daskr_sparse_solver_functions f = {0};
-   f.initialize = c_initialize;
-   f.factorize = c_factorize;
-   f.solve = c_solve;
-   f.destroy = daskr_superlu_free;
-   return daskr_sparse_solver(neq, colptr, rowind, jac, &f, NULL);
+   daskr_sparse_solver_functions functions;
+   daskr_superlu_functions(&functions);
+   return daskr_sparse_solver(neq, colptr, rowind, jac, &functions, NULL);
 }
