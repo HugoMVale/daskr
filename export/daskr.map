@@ -1,40 +1,9 @@
 # Version script for the shared library (ELF linkers): export only the functions of the C API
-# (c/include/daskr/daskr.h). Everything else, notably the
-# Fortran module procedures, stays local to the library. Keep it in step with the header:
-# the test 'exports' checks it.
+# (c/include/daskr/daskr.h), whose names begin with `daskr_`. Everything else, notably the
+# Fortran module procedures, stays local to the library. The test 'exports' checks it.
 {
   global:
-    daskr_abi_version;
-    daskr_create;
-    daskr_destroy;
-    daskr_config_defaults;
-    daskr_dense_solver;
-    daskr_banded_solver;
-    daskr_krylov_solver;
-    daskr_custom_dense_solver;
-    daskr_custom_banded_solver;
-    daskr_sparse_solver;
-    daskr_user_solver;
-    daskr_eval_residual;
-    daskr_linear_solver_destroy;
-    daskr_krylov_options_defaults;
-    daskr_user_preconditioner;
-    daskr_banded_preconditioner;
-    daskr_ilu_preconditioner;
-    daskr_preconditioner_destroy;
-    daskr_ilu_options_defaults;
-    daskr_initialize;
-    daskr_start;
-    daskr_correct_initial;
-    daskr_solve;
-    daskr_step;
-    daskr_set_max_step;
-    daskr_set_max_order;
-    daskr_get_statistics;
-    daskr_get_tolerances;
-    daskr_status_detail;
-    daskr_message;
-    daskr_status_string;
+    daskr_*;
   local:
     *;
 };

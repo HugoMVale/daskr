@@ -1,4 +1,5 @@
-; Exports of the DLL on Windows; see 'daskr.map'.
+; Exports of the DLL on Windows; see 'daskr.map'. This format has no patterns: list here each
+; function of the C API. The test 'export_def' checks it.
 EXPORTS
     daskr_abi_version
     daskr_create
