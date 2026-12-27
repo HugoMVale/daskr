@@ -3,7 +3,7 @@ module daskr_status_codes
 !!
 !! * The status of the Fortran API, [[daskr_status]], and its codes `DASKR_*`. The codes
 !!   have the values of `idid` of DASKR; for illegal input, `DASKR_ILLEGAL_INPUT`, the
-!!   component `detail` tells the reason, with the codes `illegal_*`.
+!!   component `detail` tells the reason, with the codes `DASKR_ILLEGAL_*`.
 !! * The reasons of illegal input. 1 to 31 are the message numbers of the original DASKR
 !!   (the numbers 16, 28 and 29 do not exist; 1, 4 and 5 concern only its calling sequence
 !!   and do not occur here), 40 and above are those of this library (50, 51 and 53 occur
@@ -14,85 +14,88 @@ module daskr_status_codes
    implicit none
    private
 
-   ! Codes of illegal input
-   integer, parameter, public :: illegal_neq = 2
+   ! Reasons of illegal input
+   integer, parameter, public :: DASKR_ILLEGAL_NONE = 0
+      !! no illegal input
+   integer, parameter, public :: DASKR_ILLEGAL_NEQ = 2
       !! `neq <= 0`
-   integer, parameter, public :: illegal_maxord = 3
+   integer, parameter, public :: DASKR_ILLEGAL_MAX_ORDER = 3
       !! `max_order` is not in `1:5`
-   integer, parameter, public :: illegal_rtol = 6
+   integer, parameter, public :: DASKR_ILLEGAL_RTOL = 6
       !! some element of `rtol` is negative, infinite or a NaN
-   integer, parameter, public :: illegal_atol = 7
+   integer, parameter, public :: DASKR_ILLEGAL_ATOL = 7
       !! some element of `atol` is negative, infinite or a NaN
-   integer, parameter, public :: illegal_tol_zero = 8
+   integer, parameter, public :: DASKR_ILLEGAL_TOL_ZERO = 8
       !! all elements of `rtol` and `atol` are zero
-   integer, parameter, public :: illegal_tstop_behind_tout = 9
+   integer, parameter, public :: DASKR_ILLEGAL_TSTOP_BEHIND_TOUT = 9
       !! `tstop` is behind `tout`
-   integer, parameter, public :: illegal_hmax = 10
+   integer, parameter, public :: DASKR_ILLEGAL_HMAX = 10
       !! `hmax` is negative or a NaN
-   integer, parameter, public :: illegal_tout_behind_t = 11
+   integer, parameter, public :: DASKR_ILLEGAL_TOUT_BEHIND_T = 11
       !! `tout` is behind `t` (in the direction of integration), or `h0` has the wrong
       !! sign
-   integer, parameter, public :: illegal_h0 = 12
+   integer, parameter, public :: DASKR_ILLEGAL_H0 = 12
       !! `h0` is infinite or a NaN (in DASKR: zero; here, `h0 = 0` means automatic)
-   integer, parameter, public :: illegal_weight = 13
+   integer, parameter, public :: DASKR_ILLEGAL_WEIGHT = 13
       !! some error weight is not positive at the start of the problem
-   integer, parameter, public :: illegal_tout_too_close = 14
+   integer, parameter, public :: DASKR_ILLEGAL_TOUT_TOO_CLOSE = 14
       !! `tout` is too close to `t` to start the integration
-   integer, parameter, public :: illegal_tstop_behind_t = 15
+   integer, parameter, public :: DASKR_ILLEGAL_TSTOP_BEHIND_T = 15
       !! `tstop` is behind the point that the solver has reached internally (`tn` of the
       !! statistics), which can be after `t`
-   integer, parameter, public :: illegal_ml = 17
+   integer, parameter, public :: DASKR_ILLEGAL_ML = 17
       !! `ml` is negative or not smaller than `neq` (banded matrix)
-   integer, parameter, public :: illegal_mu = 18
+   integer, parameter, public :: DASKR_ILLEGAL_MU = 18
       !! `mu` is negative or not smaller than `neq` (banded matrix)
-   integer, parameter, public :: illegal_tout_equal_t = 19
+   integer, parameter, public :: DASKR_ILLEGAL_TOUT_EQUAL_T = 19
       !! `tout = t` (allowed only after a root exactly at `tout`)
-   integer, parameter, public :: illegal_maxl = 20
+   integer, parameter, public :: DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION = 20
       !! the maximum dimension of the Krylov subspace is not in `1:neq`
-   integer, parameter, public :: illegal_kmp = 21
+   integer, parameter, public :: DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION = 21
       !! the number of vectors of the orthogonalization is not in `1:max_dimension`
-   integer, parameter, public :: illegal_nrmax = 22
+   integer, parameter, public :: DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS = 22
       !! the maximum number of restarts of the Krylov method is negative
-   integer, parameter, public :: illegal_epli = 23
+   integer, parameter, public :: DASKR_ILLEGAL_KRYLOV_TOLERANCE = 23
       !! the tolerance of an iterative linear solver is not in the open interval `(0, 1)`
-   integer, parameter, public :: illegal_id = 24
+   integer, parameter, public :: DASKR_ILLEGAL_ALGEBRAIC = 24
       !! `algebraic` is needed (`DASKR_IC_ALGEBRAIC` or `exclude_algebraic`), but not
       !! given
-   integer, parameter, public :: illegal_ic_controls = 25
+   integer, parameter, public :: DASKR_ILLEGAL_IC_CONTROLS = 25
       !! a control of the initial condition calculation (`initial_*`) is negative
-   integer, parameter, public :: illegal_icnstr = 26
+   integer, parameter, public :: DASKR_ILLEGAL_CONSTRAINTS = 26
       !! an element of `constraints` is not in `-2:2`
-   integer, parameter, public :: illegal_y_constraints = 27
+   integer, parameter, public :: DASKR_ILLEGAL_Y_CONSTRAINTS = 27
       !! the initial `y` violates `constraints`
-   integer, parameter, public :: illegal_nrt = 30
+   integer, parameter, public :: DASKR_ILLEGAL_NROOTS = 30
       !! the number of root functions is negative
-   integer, parameter, public :: illegal_roots_too_close = 31
+   integer, parameter, public :: DASKR_ILLEGAL_ROOTS_TOO_CLOSE = 31
       !! a root function is zero at the start of the integration, and also just after it
 
    ! Reasons of illegal input that are not in DASKR
-   integer, parameter, public :: illegal_not_initialized = 40
+   integer, parameter, public :: DASKR_ILLEGAL_NOT_INITIALIZED = 40
       !! the solver was not initialized, or its initialization failed
-   integer, parameter, public :: illegal_not_started = 41
+   integer, parameter, public :: DASKR_ILLEGAL_NOT_STARTED = 41
       !! no integration was started (`start`)
-   integer, parameter, public :: illegal_callback = 42
+   integer, parameter, public :: DASKR_ILLEGAL_CALLBACK = 42
       !! a required procedure is not given
-   integer, parameter, public :: illegal_size = 43
+   integer, parameter, public :: DASKR_ILLEGAL_SIZE = 43
       !! an array argument or component has a wrong size
-   integer, parameter, public :: illegal_option = 44
+   integer, parameter, public :: DASKR_ILLEGAL_OPTION = 44
       !! a component of the configuration has an illegal value
-   integer, parameter, public :: illegal_ic_after_step = 45
+   integer, parameter, public :: DASKR_ILLEGAL_IC_AFTER_STEP = 45
       !! the initial conditions can only be corrected before the first step
-   integer, parameter, public :: illegal_linear_solver = 46
+   integer, parameter, public :: DASKR_ILLEGAL_LINEAR_SOLVER = 46
       !! the linear solver has an illegal option, or does not fit the problem
-   integer, parameter, public :: illegal_preconditioner = 47
-      !! the preconditioner has an illegal option, or does not fit the problem
-   integer, parameter, public :: illegal_after_failure = 48
+   integer, parameter, public :: DASKR_ILLEGAL_PRECONDITIONER = 47
+      !! the preconditioner has an illegal option, or does not fit the problem (in C, this
+      !! name has the value 53)
+   integer, parameter, public :: DASKR_ILLEGAL_AFTER_FAILURE = 48
       !! the last call failed, and the integration cannot go on: call `start`
-   integer, parameter, public :: illegal_not_finite = 49
+   integer, parameter, public :: DASKR_ILLEGAL_NOT_FINITE = 49
       !! `t0`, `y0`, `ydot0`, `tout` or `tstop` is a NaN (or infinite, except `tstop`)
-   integer, parameter, public :: illegal_reentrant_call = 52
+   integer, parameter, public :: DASKR_ILLEGAL_REENTRANT_CALL = 52
       !! a procedure of the user called a method of the solver that is calling it
-   integer, parameter, public :: illegal_order_change = 54
+   integer, parameter, public :: DASKR_ILLEGAL_ORDER_CHANGE = 54
       !! `set_max_order`: the order is below that of the next step, or above the value of
       !! `initialize`
 
@@ -157,7 +160,8 @@ module daskr_status_codes
       integer :: code = DASKR_SUCCESS
          !! A code `DASKR_*`. Success if it is not negative.
       integer :: detail = 0
-         !! If `code = DASKR_ILLEGAL_INPUT`: the reason, a code `illegal_*`; else `0`.
+         !! If `code = DASKR_ILLEGAL_INPUT`: the reason, a code `DASKR_ILLEGAL_*`; else
+         !! `0`.
    contains
       procedure :: ok => daskr_status_ok
       procedure :: message => daskr_status_message
@@ -235,80 +239,80 @@ contains
       character(len=DASKR_MESSAGE_LEN) :: text
 
       select case (detail)
-      case (illegal_neq)
+      case (DASKR_ILLEGAL_NEQ)
          text = 'neq <= 0'
-      case (illegal_maxord)
+      case (DASKR_ILLEGAL_MAX_ORDER)
          text = 'the maximum order is not in 1:5'
-      case (illegal_rtol)
+      case (DASKR_ILLEGAL_RTOL)
          text = 'an element of rtol is negative or not finite'
-      case (illegal_atol)
+      case (DASKR_ILLEGAL_ATOL)
          text = 'an element of atol is negative or not finite'
-      case (illegal_tol_zero)
+      case (DASKR_ILLEGAL_TOL_ZERO)
          text = 'all elements of rtol and atol are zero'
-      case (illegal_tstop_behind_tout)
+      case (DASKR_ILLEGAL_TSTOP_BEHIND_TOUT)
          text = 'tstop is behind tout'
-      case (illegal_hmax)
+      case (DASKR_ILLEGAL_HMAX)
          text = 'hmax is negative or a NaN'
-      case (illegal_tout_behind_t)
+      case (DASKR_ILLEGAL_TOUT_BEHIND_T)
          text = 'tout is behind t, or h0 has the wrong sign'
-      case (illegal_h0)
+      case (DASKR_ILLEGAL_H0)
          text = 'h0 is not a finite number'
-      case (illegal_weight)
+      case (DASKR_ILLEGAL_WEIGHT)
          text = 'an error weight is not positive at the start'
-      case (illegal_tout_too_close)
+      case (DASKR_ILLEGAL_TOUT_TOO_CLOSE)
          text = 'tout is too close to t to start the integration'
-      case (illegal_tstop_behind_t)
+      case (DASKR_ILLEGAL_TSTOP_BEHIND_T)
          text = 'tstop is behind the point that the solver has reached (tn, which '// &
                 'can be after t)'
-      case (illegal_ml)
+      case (DASKR_ILLEGAL_ML)
          text = 'ml is not in 0:neq-1'
-      case (illegal_mu)
+      case (DASKR_ILLEGAL_MU)
          text = 'mu is not in 0:neq-1'
-      case (illegal_tout_equal_t)
+      case (DASKR_ILLEGAL_TOUT_EQUAL_T)
          text = 'tout = t: there is nothing to integrate'
-      case (illegal_maxl)
+      case (DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION)
          text = 'the maximum dimension of the Krylov subspace is not in 1:neq'
-      case (illegal_kmp)
+      case (DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION)
          text = 'the number of orthogonalized vectors is not in 1:max_dimension'
-      case (illegal_nrmax)
+      case (DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS)
          text = 'the maximum number of Krylov restarts is negative'
-      case (illegal_epli)
+      case (DASKR_ILLEGAL_KRYLOV_TOLERANCE)
          text = 'the tolerance factor of the Krylov iteration is not in (0, 1)'
-      case (illegal_id)
+      case (DASKR_ILLEGAL_ALGEBRAIC)
          text = 'the algebraic components are needed, but not given'
-      case (illegal_ic_controls)
+      case (DASKR_ILLEGAL_IC_CONTROLS)
          text = 'a control of the initial condition calculation is illegal'
-      case (illegal_icnstr)
+      case (DASKR_ILLEGAL_CONSTRAINTS)
          text = 'a constraint type is not in -2:2'
-      case (illegal_y_constraints)
+      case (DASKR_ILLEGAL_Y_CONSTRAINTS)
          text = 'y violates its constraints'
-      case (illegal_nrt)
+      case (DASKR_ILLEGAL_NROOTS)
          text = 'the number of root functions is negative'
-      case (illegal_roots_too_close)
+      case (DASKR_ILLEGAL_ROOTS_TOO_CLOSE)
          text = 'a root function is zero at the start and just after it'
-      case (illegal_not_initialized)
+      case (DASKR_ILLEGAL_NOT_INITIALIZED)
          text = 'the solver is not initialized'
-      case (illegal_not_started)
+      case (DASKR_ILLEGAL_NOT_STARTED)
          text = 'no integration was started'
-      case (illegal_callback)
+      case (DASKR_ILLEGAL_CALLBACK)
          text = 'a required callback is missing'
-      case (illegal_size)
+      case (DASKR_ILLEGAL_SIZE)
          text = 'an array has a wrong size'
-      case (illegal_option)
+      case (DASKR_ILLEGAL_OPTION)
          text = 'an option of the configuration is illegal'
-      case (illegal_ic_after_step)
+      case (DASKR_ILLEGAL_IC_AFTER_STEP)
          text = 'the initial conditions can only be corrected before the first step'
-      case (illegal_linear_solver)
+      case (DASKR_ILLEGAL_LINEAR_SOLVER)
          text = 'the linear solver has an illegal option, or does not fit the problem'
-      case (illegal_after_failure)
+      case (DASKR_ILLEGAL_AFTER_FAILURE)
          text = 'the last call failed, and the integration cannot go on: call start'
-      case (illegal_not_finite)
+      case (DASKR_ILLEGAL_NOT_FINITE)
          text = 'an initial value, tout or tstop is not a finite number'
-      case (illegal_order_change)
+      case (DASKR_ILLEGAL_ORDER_CHANGE)
          text = 'the maximum order is below the order in use, or above that of initialize'
-      case (illegal_reentrant_call)
+      case (DASKR_ILLEGAL_REENTRANT_CALL)
          text = 'a callback called a method of the solver that is calling it'
-      case (illegal_preconditioner)
+      case (DASKR_ILLEGAL_PRECONDITIONER)
          text = 'the preconditioner has an illegal option, or does not fit the problem'
       case default
          text = 'unknown reason'

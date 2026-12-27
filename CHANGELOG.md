@@ -12,6 +12,8 @@ change.
 
 - Optional library `daskr_superlu`, a sparse solver with SuperLU, for Fortran and C. For large grids
   it is faster than KLU.
+- The reasons of `DASKR_ILLEGAL_INPUT` have names in Fortran, too: the constants `DASKR_ILLEGAL_*`, for
+  `detail` of `daskr_status`.
 
 ### Changed
 

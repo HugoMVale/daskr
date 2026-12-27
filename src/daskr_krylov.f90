@@ -6,8 +6,9 @@ module daskr_krylov
    use daskr_solver_types, only: apply_preconditioner, base_linear_solver, &
       base_preconditioner, newton_system, setup_preconditioner, SOLVER_RECOVERABLE, &
       SOLVER_STOP, SOLVER_SUCCESS
-   use daskr_status_codes, only: illegal_kmp, illegal_maxl, illegal_nrmax, &
-      illegal_preconditioner
+   use daskr_status_codes, only: DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION, &
+      DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION, DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS, &
+      DASKR_ILLEGAL_PRECONDITIONER
    implicit none
    private
 
@@ -140,11 +141,11 @@ contains
       if (maxl == 0) maxl = min(5, neq)
       ierr = 0
       if (maxl < 1 .or. maxl > neq) then
-         ierr = -illegal_maxl
+         ierr = -DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION
       else if (self%orthogonalization < 0 .or. self%orthogonalization > maxl) then
-         ierr = -illegal_kmp
+         ierr = -DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION
       else if (self%max_restarts < 0) then
-         ierr = -illegal_nrmax
+         ierr = -DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS
       end if
       if (ierr /= 0) return
       self%maxl = maxl
@@ -167,7 +168,7 @@ contains
       end if
       if (allocated(self%preconditioner)) then
          call self%preconditioner%initialize(neq, ierr)
-         if (ierr < 0) ierr = -illegal_preconditioner
+         if (ierr < 0) ierr = -DASKR_ILLEGAL_PRECONDITIONER
          self%has_setup = self%preconditioner%has_setup
       end if
    end subroutine krylov_solver_initialize

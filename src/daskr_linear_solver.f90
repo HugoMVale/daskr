@@ -9,7 +9,7 @@ module daskr_linear_solver
    use daskr_solver_types, only: base_linear_solver, close_system, newton_system, &
       open_system
    use daskr_stats, only: daskr_statistics
-   use daskr_status_codes, only: illegal_epli
+   use daskr_status_codes, only: DASKR_ILLEGAL_KRYLOV_TOLERANCE
    implicit none
    private
 
@@ -62,7 +62,7 @@ contains
       self%has_setup = self%solver%has_setup
       if (ierr == 0 .and. self%iterative) then
          if (.not. (self%solver%tolerance > zero .and. self%solver%tolerance < one)) then
-            ierr = -illegal_epli
+            ierr = -DASKR_ILLEGAL_KRYLOV_TOLERANCE
          end if
       end if
       if (ierr /= 0) call release_linear_solver(self%solver)

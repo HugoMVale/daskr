@@ -27,9 +27,9 @@ module daskr_capi
       DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, DASKR_CALLBACK_RECOVERABLE, &
       DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS_FAILED, DASKR_PSOLVE_FAILED, &
       DASKR_KRYLOV_FAILED, DASKR_PRECONDITIONER_SPACE, DASKR_ROOTS_FAILED, &
-      DASKR_ILLEGAL_INPUT, DASKR_OUT_OF_MEMORY, illegal_callback, illegal_reentrant_call, &
-      illegal_neq, illegal_not_initialized, illegal_nrt, illegal_size, &
-      illegal_fortran_preconditioner => illegal_preconditioner
+      DASKR_ILLEGAL_INPUT, DASKR_OUT_OF_MEMORY, DASKR_ILLEGAL_CALLBACK, &
+      DASKR_ILLEGAL_REENTRANT_CALL, DASKR_ILLEGAL_NEQ, DASKR_ILLEGAL_NOT_INITIALIZED, &
+      DASKR_ILLEGAL_NROOTS, DASKR_ILLEGAL_SIZE, DASKR_ILLEGAL_PRECONDITIONER
    use daskr_api, only: daskr_solver, daskr_config
    use daskr_solver_types, only: banded_solver, base_linear_solver, base_preconditioner, &
       dense_solver, newton_system, sparse_solver
@@ -45,18 +45,18 @@ module daskr_capi
       sparse_functions_c, c_sparse_solver
    public :: res_c, jac_c, sparse_jac_c, roots_c
    public :: ABI_VERSION
-   public :: illegal_null_handle, illegal_null_pointer, illegal_reentrant_call, &
-      illegal_preconditioner
+   public :: c_illegal_null_handle, c_illegal_null_pointer, c_illegal_preconditioner, &
+      DASKR_ILLEGAL_REENTRANT_CALL
 
    integer(c_int), parameter :: ABI_VERSION = 2
       !! Version of the ABI; equal to `DASKR_ABI_VERSION` of the header.
 
    ! Reasons of illegal input of the C API (`enum daskr_illegal_reason`, from 50)
-   integer, parameter :: illegal_null_handle = 50
+   integer, parameter :: c_illegal_null_handle = 50
       !! The handle is NULL.
-   integer, parameter :: illegal_null_pointer = 51
+   integer, parameter :: c_illegal_null_pointer = 51
       !! A required pointer argument or member of the configuration is NULL.
-   integer, parameter :: illegal_preconditioner = 53
+   integer, parameter :: c_illegal_preconditioner = 53
       !! An option of the preconditioner is illegal.
 
    type, bind(C) :: config_c
@@ -1125,7 +1125,7 @@ contains
       character(len=*), intent(in) :: name
       integer(c_int), intent(out) :: code
 
-      call reject(ctx, illegal_null_pointer, name//' is NULL', code)
+      call reject(ctx, c_illegal_null_pointer, name//' is NULL', code)
    end subroutine null_pointer
 
    impure function enter(s, ctx, code) result(ok)
@@ -1142,7 +1142,7 @@ contains
       if (.not. c_associated(s)) return
       call c_f_pointer(s, ctx)
       if (ctx%busy) then
-         call reject(ctx, illegal_reentrant_call, &
+         call reject(ctx, DASKR_ILLEGAL_REENTRANT_CALL, &
                      'a callback called a function of the C API on its own handle', &
                      code)
          return
@@ -1159,7 +1159,7 @@ contains
       ok = ctx%initialized
       code = 0
       if (.not. ok) call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, &
-                                                 illegal_not_initialized), code)
+                                                 DASKR_ILLEGAL_NOT_INITIALIZED), code)
    end subroutine ready
 
    ! ---------------------------------------------------------------------------------
@@ -1582,7 +1582,8 @@ contains
       end if
       call read_config(config, cfg, legal)
       if (.not. legal) then
-         call reject(ctx, illegal_size, 'config->size: use daskr_config_defaults()', code)
+         call reject(ctx, DASKR_ILLEGAL_SIZE, &
+                     'config->size: use daskr_config_defaults()', code)
          return
       end if
       n = neq
@@ -1590,18 +1591,18 @@ contains
       ! Checks that the Fortran API makes first, in its order, before it can read the
       ! configuration
       if (n <= 0) then
-         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_neq), code)
+         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, DASKR_ILLEGAL_NEQ), code)
          return
       end if
       if (nroots < 0) then
-         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_nrt), code)
+         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, DASKR_ILLEGAL_NROOTS), code)
          return
       end if
       ls => null()
       if (c_associated(linear_solver)) call c_f_pointer(linear_solver, ls)
       if (.not. c_associated(res) .or. (nroots > 0 .and. .not. c_associated(roots)) &
           .or. lacks_function(ls)) then
-         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_callback), code)
+         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, DASKR_ILLEGAL_CALLBACK), code)
          return
       end if
 
@@ -1615,7 +1616,7 @@ contains
          return
       end if
       if (cfg%ntol /= 1 .and. cfg%ntol /= n) then
-         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, illegal_size), code)
+         call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, DASKR_ILLEGAL_SIZE), code)
          return
       end if
 
@@ -1641,9 +1642,9 @@ contains
       end if
       ctx%busy = .false.
       if (status%code == DASKR_ILLEGAL_INPUT .and. &
-          status%detail == illegal_fortran_preconditioner) then
+          status%detail == DASKR_ILLEGAL_PRECONDITIONER) then
          call find_illegal_option(ls%solver, n, name)
-         call reject(ctx, illegal_preconditioner, &
+         call reject(ctx, c_illegal_preconditioner, &
                      'illegal '//trim(name)//' of the preconditioner', code)
          return
       end if
@@ -1901,9 +1902,9 @@ contains
       status = ctx%solver%start(t0, y, yd)
       ctx%busy = .false.
       if (status%code == DASKR_ILLEGAL_INPUT .and. &
-          status%detail == illegal_fortran_preconditioner) then
-         call reject(ctx, illegal_preconditioner, 'the preconditioner does not fit the '// &
-                     'problem', code)
+          status%detail == DASKR_ILLEGAL_PRECONDITIONER) then
+         call reject(ctx, c_illegal_preconditioner, &
+                     'the preconditioner does not fit the problem', code)
          return
       end if
       call store(ctx, status, code)
@@ -2147,7 +2148,7 @@ contains
       type(capi_context), pointer :: ctx
 
       if (.not. c_associated(s)) then
-         detail = illegal_null_handle
+         detail = c_illegal_null_handle
          return
       end if
       call c_f_pointer(s, ctx)
