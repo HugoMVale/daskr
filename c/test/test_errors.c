@@ -93,6 +93,40 @@ static void check_ntol_before_reading(void)
 }
 #endif
 
+/* daskr_correct_initial(): each output, and tstop, can be NULL. */
+static void check_correct_initial_outputs(void)
+{
+    const double rtol = 1e-6, atol = 1e-8, tstop = 2.0;
+    const double y0[3] = {1.0, 0.0, 1e-3}, ydot0[3] = {0.0, 0.0, 0.0};
+    const int algebraic[3] = {0, 0, 1};
+    double y[3], ydot[3], y1[3], ydot1[3];
+    int i, k;
+    daskr_config config;
+    daskr_solver *s = daskr_create();
+
+    CHECK(s != NULL);
+    daskr_config_defaults(&config, sizeof config);
+    config.ntol = 1;
+    config.rtol = &rtol;
+    config.atol = &atol;
+    config.initial_conditions = DASKR_IC_ALGEBRAIC;
+    config.algebraic = algebraic;
+    CHECK(INITIALIZE(s, 3, 0, NULL, &config) == DASKR_SUCCESS);
+    for (k = 0; k < 2; k++) {
+        const double *ts = k == 0 ? NULL : &tstop;
+        CHECK(daskr_start(s, 0.0, y0, ydot0) == DASKR_SUCCESS);
+        CHECK(daskr_correct_initial(s, 1.0, ts, y, ydot) == DASKR_INITIAL_CONDITIONS);
+        CHECK(fabs(y[2]) < 1e-6 && fabs(ydot[0] + 0.04) < 1e-6);
+        CHECK(daskr_start(s, 0.0, y0, ydot0) == DASKR_SUCCESS);
+        CHECK(daskr_correct_initial(s, 1.0, ts, y1, NULL) == DASKR_INITIAL_CONDITIONS);
+        CHECK(daskr_start(s, 0.0, y0, ydot0) == DASKR_SUCCESS);
+        CHECK(daskr_correct_initial(s, 1.0, ts, NULL, ydot1) == DASKR_INITIAL_CONDITIONS);
+        for (i = 0; i < 3; i++)
+            CHECK(y1[i] == y[i] && ydot1[i] == ydot[i]);
+    }
+    daskr_destroy(s);
+}
+
 int main(void)
 {
     static const int codes[] = {0, 1, 2, 3, 4, 5, -1, -2, -3, -5, -6, -7, -8, -9, -10, -11,
@@ -287,6 +321,7 @@ int main(void)
 #ifdef HAVE_GUARD_PAGE
     check_ntol_before_reading();
 #endif
+    check_correct_initial_outputs();
 
     if (nfail != 0) {
         printf("test_errors: %d FAILED\n", nfail);
