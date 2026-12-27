@@ -219,13 +219,13 @@ contains
       type(problem_t), target :: prob
 
       call fill_rhs(neq, x)
-      call banded_legacy(neq, 1, 1, x, ie1, s1)
+      call banded_expected(neq, 1, 1, x, ie1, s1)
       call banded_new(neq, 1, 1, x, ie2, s2, pre)
       call check(ie1 == 0 .and. ie2 == 0, 'banded: ierr')
-      call check(same(s1, s2), 'banded: solutions differ from the legacy ones')
+      call check(same(s1, s2), 'banded: solutions differ from the expected ones')
       call check(any(s2 /= x), 'banded: the solution is trivial')
       ! wider band than needed, and band covering the matrix
-      call banded_legacy(neq, 3, 2, x, ie1, s1)
+      call banded_expected(neq, 3, 2, x, ie1, s1)
       call banded_new(neq, 3, 2, x, ie2, s2, pre)
       call check(same(s1, s2) .and. ie1 == ie2, 'banded: ml=3, mu=2')
       ! errors of init
@@ -283,17 +283,17 @@ contains
       call fill_rhs(neq, x)
       o = ilu_options(ml=mx, mu=mx, lenpfac=5, lenplufac=10, method=ILU_METHOD_ILUT, &
                       lfil=4, tolilut=1e-3_dp)
-      call ilu_legacy(neq, mx, o, x, ie1, s1, n1)
+      call ilu_expected(neq, mx, o, x, ie1, s1, n1)
       call ilu_new(neq, mx, o, x, ie2, s2, pre, n2)
       call check(ie1 == 0 .and. ie2 == 0, 'ilu: ierr')
-      call check(same(s1, s2), 'ilu: solutions differ from the legacy ones')
+      call check(same(s1, s2), 'ilu: solutions differ from the expected ones')
       call check(any(s2 /= x), 'ilu: the solution is trivial')
       call check(n1 == n2 .and. n1 > 0, 'ilu: number of calls of res')
 
       o = ilu_options(ml=mx, mu=mx, lenpfac=5, lenplufac=10, method=ILU_METHOD_ILUTP, &
                       lfil=6, reorder=.true., row_norm=.true., norm_type=2, &
                       scale_columns=.true., tolilut=1e-4_dp, permtol=0.1_dp)
-      call ilu_legacy(neq, mx, o, x, ie1, s1, n1)
+      call ilu_expected(neq, mx, o, x, ie1, s1, n1)
       call ilu_new(neq, mx, o, x, ie2, s2, pre, n2)
       call check(ie1 == 0 .and. ie2 == 0, 'ilu (ilutp, reorder, scalings): ierr')
       call check(same(s1, s2), 'ilu (ilutp, reorder, scalings): solutions differ')
@@ -302,7 +302,7 @@ contains
       o = ilu_options(ml=mx, mu=mx, lenpfac=5, lenplufac=10, method=ILU_METHOD_ILUT, &
                       lfil=3, reorder=.true., row_norm=.true., norm_type=1, &
                       tolilut=1e-2_dp)
-      call ilu_legacy(neq, mx, o, x, ie1, s1, n1)
+      call ilu_expected(neq, mx, o, x, ie1, s1, n1)
       call ilu_new(neq, mx, o, x, ie2, s2, pre, n2)
       call check(same(s1, s2), 'ilu (ilut, reorder, row norm): solutions differ')
 
@@ -319,38 +319,38 @@ contains
       call check(ierr == 40, 'ilu: init neq')
       ! too few nonzeros allowed: lenpfac = 2 is below the 5 of the 2D Laplacian
       o = ilu_options(ml=mx, mu=mx, lenpfac=2, lenplufac=10, lfil=4, tolilut=1e-3_dp)
-      call ilu_legacy(neq, mx, o, x, ie1, s1, n1)
+      call ilu_expected(neq, mx, o, x, ie1, s1, n1)
       call ilu_new(neq, mx, o, x, ie2, s2, pre, n2)
       call check(ie1 /= 0 .and. ie2 == -1, 'ilu: storage of J exceeded')
    end subroutine test_ilu
 
-   impure subroutine banded_legacy(neq, ml, mu, x, ierr, sol)
+   impure subroutine banded_expected(neq, ml, mu, x, ierr, sol)
       integer, intent(in) :: neq, ml, mu
       real(dp), intent(in) :: x(:, :)
       integer, intent(out) :: ierr
       real(dp), intent(out) :: sol(:, :)
       integer :: nre
-      call legacy_result('banded', ierr, nre, sol)
-   end subroutine banded_legacy
+      call expected_result('banded', ierr, nre, sol)
+   end subroutine banded_expected
 
-   impure subroutine ilu_legacy(neq, mx, o, x, ierr, sol, nre)
+   impure subroutine ilu_expected(neq, mx, o, x, ierr, sol, nre)
       integer, intent(in) :: neq, mx
       type(ilu_options), intent(in) :: o
       real(dp), intent(in) :: x(:, :)
       integer, intent(out) :: ierr, nre
       real(dp), intent(out) :: sol(:, :)
-      call legacy_result('ilu', ierr, nre, sol)
-   end subroutine ilu_legacy
+      call expected_result('ilu', ierr, nre, sol)
+   end subroutine ilu_expected
 
-   impure subroutine rb_legacy(grouped, mx, my, ns, nsd, nxg, nyg, x, ierr, sol)
+   impure subroutine rb_expected(grouped, mx, my, ns, nsd, nxg, nyg, x, ierr, sol)
       logical, intent(in) :: grouped
       integer, intent(in) :: mx, my, ns, nsd, nxg, nyg
       real(dp), intent(in) :: x(:, :)
       integer, intent(out) :: ierr
       real(dp), intent(out) :: sol(:, :)
       integer :: nre
-      call legacy_result(merge('rbg', 'rbd', grouped), ierr, nre, sol)
-   end subroutine rb_legacy
+      call expected_result(merge('rbg', 'rbd', grouped), ierr, nre, sol)
+   end subroutine rb_expected
 
    impure logical function same(a, b)
    !! `a` equals `b` bit by bit, with `DASKR_STRICT=1`; otherwise to a relative 1e-8.
@@ -364,7 +364,7 @@ contains
       end if
    end function same
 
-   impure subroutine legacy_result(tag, ierr, nre, sol)
+   impure subroutine expected_result(tag, ierr, nre, sol)
    !! The next result of the legacy procedures in `expected_file`; its tag and size must
    !! match.
       character(len=*), intent(in) :: tag
@@ -393,7 +393,7 @@ contains
       end if
       read (unit, '(*(z16,1x))') r
       sol = reshape(transfer(r, 0.0_dp, size(sol)), shape(sol))
-   end subroutine legacy_result
+   end subroutine expected_result
 
 
    impure subroutine rbd_new(mx, my, ns, nsd, x, ierr, sol, pre)
@@ -446,10 +446,10 @@ contains
       type(rbd_preconditioner) :: pre
       integer :: ie1, ie2, ierr
       call fill_rhs(neq, x)
-      call rb_legacy(.false., mx, my, ns, nsd, 1, 1, x, ie1, s1)
+      call rb_expected(.false., mx, my, ns, nsd, 1, 1, x, ie1, s1)
       call rbd_new(mx, my, ns, nsd, x, ie2, s2, pre)
       call check(ie1 == 0 .and. ie2 == 0, 'rbd: ierr')
-      call check(same(s1, s2), 'rbd: solutions differ from the legacy ones')
+      call check(same(s1, s2), 'rbd: solutions differ from the expected ones')
       call check(any(s2 /= x), 'rbd: the solution is trivial')
       call init(pre, 0, my, ns, nsd, rates, ierr)
       call check(ierr == 1, 'rbd: init mx')
@@ -496,14 +496,14 @@ contains
       real(dp) :: x5(60, 63), s5(60, 63), t5(60, 63)
       integer :: ie1, ie2, ierr
       call fill_rhs(neq, x)
-      call rb_legacy(.true., mx, my, ns, nsd, 2, 2, x, ie1, s1)
+      call rb_expected(.true., mx, my, ns, nsd, 2, 2, x, ie1, s1)
       call rbg_new(mx, my, ns, nsd, 2, 2, x, ie2, s2, pre)
       call check(ie1 == 0 .and. ie2 == 0, 'rbg: ierr')
-      call check(same(s1, s2), 'rbg: solutions differ from the legacy ones')
+      call check(same(s1, s2), 'rbg: solutions differ from the expected ones')
       call check(any(s2 /= x), 'rbg: the solution is trivial')
       ! groups of unequal size
       call fill_rhs(60, x5)
-      call rb_legacy(.true., 5, 4, ns, nsd, 2, 3, x5, ie1, s5)
+      call rb_expected(.true., 5, 4, ns, nsd, 2, 3, x5, ie1, s5)
       call rbg_new(5, 4, ns, nsd, 2, 3, x5, ie2, t5, pre)
       call check(same(s5, t5) .and. ie1 == 0 .and. ie2 == 0, 'rbg: 5x4 mesh, 2x3 groups')
       call init(pre, mx, my, ns, nsd, 5, 1, rates, ierr)

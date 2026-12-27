@@ -5,6 +5,7 @@ tests = [
   'interleaved',
   'continue_before_step',
   'failures',
+  'rare_failures',
   'nan_and_roots',
   'after_root',
   'direct_solver',

@@ -1,12 +1,13 @@
 module interleaved_m
-!! Procedures for [[test_interleaved]]: two problems with different options, integrated
+!! Procedures for [[test_interleaved]]: three problems with different options, integrated
 !! with [[daskr_solver]] one after the other, and then call by call in alternation.
 
    use iso_c_binding, only: c_f_pointer, c_loc, c_ptr
    use iso_fortran_env, only: int64, real64
    use daskr, only: banded_solver, daskr_config, daskr_solver, daskr_statistics, &
-                    daskr_status, DASKR_IC_ALGEBRAIC, DASKR_ROOT_FOUND, &
-                    DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED
+                    daskr_status, banded_preconditioner, krylov_solver, &
+                    DASKR_IC_ALGEBRAIC, DASKR_ROOT_FOUND, DASKR_TOUT_REACHED, &
+                    DASKR_TSTOP_REACHED
    implicit none
    integer, parameter :: dp = real64
    real(dp), parameter :: zero = 0.0_dp
@@ -25,7 +26,8 @@ module interleaved_m
 
    type :: problem_t
       integer :: id = 0
-         !! 1 = Robertson, with roots, constraints and ID array; 2 = banded chain.
+         !! 1 = Robertson, with roots, constraints and ID array; 2 = banded chain; 3 = Van
+         !! der Pol, with the Krylov method.
       integer :: neq = 0
       integer :: nrt = 0
       integer :: ncalls = 0
@@ -111,6 +113,32 @@ contains
       rval(1) = y(1) - 0.5_dp
    end subroutine rt2
 
+   pure subroutine res3(neq, t, y, ydot, cj, delta, ierr, data)
+   !! Van der Pol's oscillator, stiff.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
+      real(dp), intent(in) :: cj
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+      delta(1) = ydot(1) - y(2)
+      delta(2) = 0.01_dp*ydot(2) - ((one - y(1)**2)*y(2) - y(1))
+   end subroutine res3
+
+   pure subroutine rt3(neq, t, y, ydot, nroots, rval, ierr, data)
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(neq)
+      real(dp), intent(in) :: ydot(neq)
+      integer, intent(in) :: nroots
+      real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+      rval(1) = y(1)
+   end subroutine rt3
+
    impure subroutine setup(p, id)
    !! Initial state of problem `id`, and the solver, initialized and started.
       type(problem_t), intent(out), target :: p
@@ -144,6 +172,22 @@ contains
          p%multiply = .true.
          p%dtout = 10.0_dp
          p%status = p%solver%initialize(res1, p%neq, config, roots=rt1, nroots=p%nrt)
+      case (3)
+         ! Van der Pol. Krylov method with a preconditioner, scalar tolerances, one root.
+         p%neq = 2
+         p%nrt = 1
+         allocate (p%y(2), p%ydot(2), p%jroot(p%nrt))
+         p%y = [2.0_dp, zero]
+         p%ydot = [zero, -200.0_dp]
+         config%rtol = [1.0e-6_dp]
+         config%atol = [1.0e-8_dp]
+         p%t = zero
+         p%tout = 0.5_dp
+         p%tend = 4.0_dp
+         p%dtout = 0.5_dp
+         p%status = p%solver%initialize(res3, p%neq, config, roots=rt3, nroots=p%nrt, &
+                                        linear_solver=krylov_solver( &
+                                        banded_preconditioner(1, 1)))
       case default
          ! Banded chain. Constraint checking in the initial values (`constraints`),
          ! algebraic variables excluded from the error test (all differential), maximum
@@ -180,7 +224,7 @@ contains
       if (.not. p%status%ok()) error stop trim(p%status%message())
       p%status = p%solver%start(p%t, p%y, p%ydot)
       if (.not. p%status%ok()) error stop trim(p%status%message())
-      allocate (p%log(2 + 2*p%neq + p%nrt + 13, maxcalls))
+      allocate (p%log(2 + 2*p%neq + p%nrt + 15, maxcalls))
       p%log = zero
 
    end subroutine setup
@@ -194,9 +238,10 @@ contains
 
       if (p%finished) return
 
-      ! Problem 1: to `tout`. Problem 2: one step towards `tout`, not beyond `tstop`.
+      ! Problems 1 and 3: to `tout`. Problem 2: one step towards `tout`, not beyond
+      ! `tstop`.
       select case (p%id)
-      case (1)
+      case (1, 3)
          p%status = p%solver%solve(p%tout, p%t, p%y, p%ydot, roots=p%jroot)
       case default
          p%status = p%solver%step(p%tout, p%t, p%y, p%ydot, tstop=p%tend, roots=p%jroot)
@@ -219,12 +264,12 @@ contains
       p%log(k + 1, p%ncalls) = stats%h_next
       p%log(k + 2, p%ncalls) = stats%tn
       p%log(k + 3, p%ncalls) = stats%h_last
-      p%log(k + 4:k + 13, p%ncalls) = real([int(stats%order_next, int64), &
+      p%log(k + 4:k + 15, p%ncalls) = real([int(stats%order_next, int64), &
                                             int(stats%order_last, int64), stats%nst, &
                                             stats%nre, stats%nje, stats%netf, &
                                             stats%ncfn, stats%ncfl, stats%nni, &
-                                            stats%nrte], dp)
-      if (k + 13 /= nlog) error stop 'log size'
+                                            stats%nrte, stats%nli, stats%nps], dp)
+      if (k + 15 /= nlog) error stop 'log size'
 
       if (.not. p%status%ok()) then
          print '(a, i0, a, i0, a, a)', 'problem ', p%id, ': status = ', p%status%code, &
@@ -272,50 +317,49 @@ contains
 end module interleaved_m
 
 program test_interleaved
-!! The state of [[daskr]] between calls must not be shared among integrations: two
+!! The state of [[daskr]] between calls must not be shared among integrations: three
 !! integrations with different options, run one after the other or call by call in
 !! alternation, must give bitwise identical results.
 
    use interleaved_m, only: problem_t, setup, advance, same_log
    implicit none
 
-   type(problem_t), target :: a1, b1, a2, b2
+   integer, parameter :: n = 3
+   type(problem_t), target :: alone(n), interleaved(n)
    logical :: ok
+   integer :: i
 
    ! One after the other
-   call setup(a1, 1)
-   do while (.not. a1%finished)
-      call advance(a1)
-   end do
-   call setup(b1, 2)
-   do while (.not. b1%finished)
-      call advance(b1)
+   do i = 1, n
+      call setup(alone(i), i)
+      do while (.not. alone(i)%finished)
+         call advance(alone(i))
+      end do
    end do
 
    ! Interleaved, call by call
-   call setup(a2, 1)
-   call setup(b2, 2)
-   do while (.not. (a2%finished .and. b2%finished))
-      call advance(a2)
-      call advance(b2)
+   do i = 1, n
+      call setup(interleaved(i), i)
+   end do
+   do while (.not. all(interleaved%finished))
+      do i = 1, n
+         call advance(interleaved(i))
+      end do
    end do
 
-   print '(a, i0, a, i0, a)', 'problem 1: ', a1%ncalls, ' calls, ', a1%nroots, ' roots'
-   print '(a, i0, a, i0, a)', 'problem 2: ', b1%ncalls, ' calls, ', b1%nroots, ' roots'
-
    ok = .true.
-   if (a1%nroots == 0 .or. b1%nroots == 0) then
-      print '(a)', 'FAIL: the problems must find roots'
-      ok = .false.
-   end if
-   if (.not. same_log(a1, a2)) then
-      print '(a)', 'FAIL: problem 1 differs when interleaved'
-      ok = .false.
-   end if
-   if (.not. same_log(b1, b2)) then
-      print '(a)', 'FAIL: problem 2 differs when interleaved'
-      ok = .false.
-   end if
+   do i = 1, n
+      print '(a, i0, a, i0, a, i0, a)', 'problem ', i, ': ', alone(i)%ncalls, &
+         ' calls, ', alone(i)%nroots, ' roots'
+      if (alone(i)%nroots == 0) then
+         print '(a, i0, a)', 'FAIL: problem ', i, ' must find roots'
+         ok = .false.
+      end if
+      if (.not. same_log(alone(i), interleaved(i))) then
+         print '(a, i0, a)', 'FAIL: problem ', i, ' differs when interleaved'
+         ok = .false.
+      end if
+   end do
 
    if (.not. ok) error stop 1
    print '(a)', 'OK'
