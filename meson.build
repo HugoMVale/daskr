@@ -40,10 +40,11 @@ daskr_source = files(
   'src/daskr_roots.f90',
   'src/daskr_state.f90',
   'src/daskr_api.f90',
+  'src/daskr_increment.f90',
   'src/daskr_banpre.f90',
   'src/daskr_ilupre.f90',
-  'src/daskr_rbdpre.f90',
   'src/daskr_rbgpre.f90',
+  'src/daskr_rbdpre.f90',
   'src/daskr_capi.f90',
   'src/daskr.f90',
 )

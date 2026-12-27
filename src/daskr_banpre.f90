@@ -35,7 +35,8 @@ module daskr_banpre
 !!
 !! The program [[example_heat]] demonstrates the use of this preconditioner.
 
-   use daskr_kinds, only: dp, i8, one
+   use daskr_kinds, only: dp, i8
+   use daskr_increment, only: perturb_components, restore_components
    use daskr_linpack, only: dgbfa, dgbsl
    use daskr_solver_types, only: base_preconditioner, newton_system
    implicit none
@@ -81,73 +82,31 @@ module daskr_banpre
 
 contains
 
-   pure subroutine ban_perturb(j, neq, mband, h, cj, rewt, y, ydot, ysave, ydsave)
-   !! Saves and perturbs the components `j, j + mband, ...` of `y` and `ydot`.
-      integer, intent(in) :: j
-      integer, intent(in) :: neq
-      integer, intent(in) :: mband
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: rewt(*)
-      real(dp), intent(inout) :: y(*)
-      real(dp), intent(inout) :: ydot(*)
-      real(dp), intent(out) :: ysave(*)
-      real(dp), intent(out) :: ydsave(*)
-
-      real(dp) :: del, sqrt_uround
-      integer :: k, n
-
-      sqrt_uround = sqrt(epsilon(one))
-      do n = j, neq, mband
-         k = (n - j)/mband + 1
-         ysave(k) = y(n)
-         ydsave(k) = ydot(n)
-         del = sqrt_uround*max(abs(y(n)), abs(h*ydot(n)), abs(1/rewt(n)))
-         del = sign(del, h*ydot(n))
-         del = (y(n) + del) - y(n)
-         y(n) = y(n) + del
-         ydot(n) = ydot(n) + cj*del
-      end do
-
-   end subroutine ban_perturb
-
-   pure subroutine ban_difference( &
-      j, neq, ml, mu, h, rewt, delta, savr, y, ydot, ysave, ydsave, p)
-   !! Restores the components of `y` and `ydot` perturbed by `ban_perturb`, and stores in
-   !! `p` the difference quotients of the residual `delta` of the perturbed state.
+   pure subroutine ban_difference(j, neq, ml, mu, delta, savr, delinv, p)
+   !! Stores in `p` the difference quotients of the residual `delta`, for the components
+   !! `j, j + ml + mu + 1, ...`.
       integer, intent(in) :: j
       integer, intent(in) :: neq
       integer, intent(in) :: ml
       integer, intent(in) :: mu
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: rewt(*)
       real(dp), intent(in) :: delta(*)
       real(dp), intent(in) :: savr(*)
-      real(dp), intent(inout) :: y(*)
-      real(dp), intent(inout) :: ydot(*)
-      real(dp), intent(in) :: ysave(*)
-      real(dp), intent(in) :: ydsave(*)
+      real(dp), intent(in) :: delinv(*)
+         !! Inverses of the increments, from [[restore_components]].
       real(dp), intent(inout) :: p(*)
 
-      real(dp) :: del, delinv, sqrt_uround
       integer :: i, i1, i2, ii, k, mband, meb1, n
 
       mband = ml + mu + 1
       meb1 = mband + ml - 1
-      sqrt_uround = sqrt(epsilon(one))
+      k = 0
       do n = j, neq, mband
-         k = (n - j)/mband + 1
-         y(n) = ysave(k)
-         ydot(n) = ydsave(k)
-         del = sqrt_uround*max(abs(y(n)), abs(h*ydot(n)), abs(1/rewt(n)))
-         del = sign(del, h*ydot(n))
-         del = (y(n) + del) - y(n)
-         delinv = 1/del
+         k = k + 1
          i1 = max(1, n - mu)
          i2 = min(neq, n + ml)
          ii = n*meb1 - ml
          do i = i1, i2
-            p(ii + i) = (delta(i) - savr(i))*delinv
+            p(ii + i) = (delta(i) - savr(i))*delinv(k)
          end do
       end do
 
@@ -252,13 +211,14 @@ contains
       self%ydw = system%ydot
 
       do j = 1, min(ml + mu + 1, neq)
-         call ban_perturb(j, neq, ml + mu + 1, system%h, system%cj, system%weights, &
-                          self%yw, self%ydw, self%ysave, self%ydsave)
+         call perturb_components(j, neq, ml + mu + 1, system%h, system%cj, &
+                                 system%weights, self%yw, self%ydw, self%ysave, &
+                                 self%ydsave)
          call system%eval_residual(self%yw, self%ydw, self%wk, ierr)
          if (ierr /= 0) return
-         call ban_difference(j, neq, ml, mu, system%h, system%weights, self%wk, &
-                             system%residual, self%yw, self%ydw, self%ysave, &
-                             self%ydsave, self%p)
+         call restore_components(j, neq, ml + mu + 1, system%h, system%weights, &
+                                 self%yw, self%ydw, self%ysave, self%ydsave)
+         call ban_difference(j, neq, ml, mu, self%wk, system%residual, self%ysave, self%p)
       end do
 
       call dgbfa(self%p, 2*ml + mu + 1, neq, ml, mu, self%ipvt, ierr)
