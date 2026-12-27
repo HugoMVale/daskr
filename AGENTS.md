@@ -20,7 +20,6 @@ src/        — library source files
 test/       — tests (test_*.f90)
 example/    — example programs
 extras/     — linear solvers that need other libraries (LAPACK, KLU, SuperLU), each one a library of its own
-external/   — vendored reference BLAS subset (only for the original DASKR in `benchmark/`)
 scripts/    — installation and development scripts
 original/   — untouched DASKR distribution: the reference for the numerical behavior
 ```
@@ -53,7 +52,7 @@ With fpm, `fpm test` runs the Fortran tests (not the C ones);
   report it; do not adapt a test to it.
 - Do not change reference data to make a test pass.
 - Stay within the files that your task names. Report other problems instead of fixing them.
-- Do not edit `original/`, `external/`, or generated directories (`_site/`, `build*/`).
+- Do not edit `original/` or generated directories (`_site/`, `build*/`).
 - Unless you are the orchestrator, do not commit, push, or switch branches.
 - Report failures and skipped steps as they are, with the output.
 
