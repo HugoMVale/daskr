@@ -508,6 +508,8 @@ program example_web_ilu
    close (unit=ldout)
    close (unit=lcout)
 
+   if (.not. status%ok()) error stop 1
+
 contains
 
    impure subroutine report(iout)

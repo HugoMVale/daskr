@@ -774,6 +774,8 @@ program example_web
       write (ldout, '(i3, a, i5, a)') &
          stats%ncfn, ' nonlinear conv. failures,', stats%ncfl, ' linear conv. failures'
 
+      if (.not. status%ok()) error stop 1
+
    end do
 
    close (unit=ldout)
