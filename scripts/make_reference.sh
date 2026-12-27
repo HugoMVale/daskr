@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Generates test/reference/*.txt with the ORIGINAL solver (original/), built with gfortran,
 # no optimization, and its own BLAS routines (dlinpk.f), except `ddot` and `dnrm2`: these use the
-# sums of the library (see reference_blas.f90). Usage: scripts/make_reference.sh [case ...]
+# sums of the library (see reference_sums.f90). Usage: scripts/make_reference.sh [case ...]
 # The data are committed; run this only when a case is added or changed.
 set -euo pipefail
 
@@ -15,14 +15,14 @@ legacy=(-g -O0 -std=legacy -w -fallow-argument-mismatch)
 (
    cd "$tmp"
    gfortran -g -O0 -c "$root"/src/{daskr_kinds,daskr_vector}.f90 \
-      "$root"/scripts/reference_blas.f90
-   gfortran "${legacy[@]}" -c "$root"/original/solver/{ddaskr,daux,dlinpk}.f
+      "$root"/scripts/reference_sums.f90
+   python3 -I "$root/scripts/dlinpk_without_sums.py" "$root/original/solver/dlinpk.f" \
+      dlinpk_without_sums.f
+   gfortran "${legacy[@]}" -c "$root"/original/solver/{ddaskr,daux}.f dlinpk_without_sums.f
    gfortran "${legacy[@]}" -c "$root"/original/preconds/{dbanpre,dilupre,drbdpre,drbgpre,dsparsk}.f
    gfortran -g -O0 -c "$root"/test/reference_cases.f90 \
       "$root"/scripts/make_reference.f90
-   # This one first: it replaces `ddot` and `dnrm2` of dlinpk.f
-   gfortran -g -O0 -Wl,--allow-multiple-definition -o make_reference \
-      reference_blas.o $(ls ./*.o | grep -v '/reference_blas\.o$')
+   gfortran -g -O0 -o make_reference ./*.o
 )
 
 mkdir -p "$root/test/reference"

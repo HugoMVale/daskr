@@ -1,7 +1,7 @@
 """Copies original/solver/dlinpk.f (LINPACK, and the BLAS routines that it needs) without
-ddot and dnrm2. The benchmark takes these two from scripts/reference_blas.f90, with the sums
-of the modern library: no duplicate symbols, and no difference between the two codes that
-comes from the order of the sums.
+ddot and dnrm2. make_reference.sh and the benchmark take these two from reference_sums.f90,
+with the sums of the library: no duplicate symbols, and no difference between the two codes
+that comes from the order of the sums.
 
 Usage: python dlinpk_without_sums.py <dlinpk.f> <output.f>
 """
