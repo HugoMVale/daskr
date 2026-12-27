@@ -35,7 +35,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         compiler: [gfortran]
-        compiler-version: ["14", "13"]
+        compiler-version: ["15", "13"]
                 
     steps:
       - name: Set up Fortran
