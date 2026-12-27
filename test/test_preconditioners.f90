@@ -457,7 +457,37 @@ contains
       call check(ierr == 4, 'rbd: init nsd')
       call solve(pre, x(:, 1), ierr)
       call check(ierr == -99, 'rbd: solve after a failed init')
+      call init(pre, mx, 0, ns, nsd, rates, ierr)
+      call check(ierr == 2, 'rbd: init my')
+      call init(pre, mx, my, 0, 0, rates, ierr)
+      call check(ierr == 3, 'rbd: init ns')
+      call init(pre, mx, my, ns, nsd, rates, ierr)
+      call check(ierr == 0 .and. pre%check(neq + 1) == 5, 'rbd: neq')
+      call check_one_group_per_point()
    end subroutine test_rbd
+
+   impure subroutine check_one_group_per_point()
+   !! rbd gives the results of rbg with one group per point, on meshes of 1 to 5 points in
+   !! each direction.
+      type(rbd_preconditioner) :: d
+      type(rbg_preconditioner) :: g
+      real(dp), allocatable :: x(:, :), sd(:, :), sg(:, :)
+      integer :: mx, my, neq, ie1, ie2
+      logical :: equal
+      equal = .true.
+      do my = 1, 5
+         do mx = 1, 5
+            neq = 3*mx*my
+            allocate (x(neq, neq + 3), sd(neq, neq + 3), sg(neq, neq + 3))
+            call fill_rhs(neq, x)
+            call rbd_new(mx, my, 3, 2, x, ie1, sd, d)
+            call rbg_new(mx, my, 3, 2, mx, my, x, ie2, sg, g)
+            equal = equal .and. same(sd, sg) .and. ie1 == 0 .and. ie2 == 0
+            deallocate (x, sd, sg)
+         end do
+      end do
+      call check(equal, 'rbd: rbg with one group per point')
+   end subroutine check_one_group_per_point
 
    impure subroutine test_rbg()
       integer, parameter :: mx = 4, my = 4, ns = 3, nsd = 2, neq = ns*mx*my

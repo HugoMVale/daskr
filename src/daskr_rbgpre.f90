@@ -6,39 +6,13 @@ module daskr_rbgpre
 !! type [[rbg_preconditioner]] is intended as an *auxiliary* tool for the user-supplied
 !! preconditioner of the Krylov method.
 !!
-!! These routines are meant for a DAE system obtained from a system of reaction-transport
-!! PDEs, in which some of the PDE variables obey differential equations, and the rest obey
-!! algebraic equations [2, section 4]. It is assumed that the right-hand sides of all the
-!! equations have the form of a sum of a reaction term \(R\) and a transport term \(S\),
-!! that the transport term is discretized by finite differences, and that in the spatial
-!! discretization the PDE variables at each spatial point are kept together. Thus, the DAE
-!! system function, in terms of a dependent variable vector \(u\), has the form:
-!!
-!!   $$  G(t,u,\dot{u}) = I_d \dot{u} - R(t,u) - S(t,u) $$
-!!
-!! where \(I_d\) is the identity matrix with zeros in the positions corresponding to the
-!! algebraic components and ones in those for the differential components, \(R(t,u)\)
-!! denotes the reaction terms (spatial coupling absent), and \(S(t,u)\) denotes the spatial
-!! transport terms.
-!!
-!! As shown in Brown et al. [2], two possible preconditioners for such a system are:
-!!
-!! * \(P_R = c_J I_d - \partial R/ \partial u\), based on the reaction term \(R\) alone.
-!! * \(P_{SR} = (I - c_J^{-1} \partial S/\partial u) (c_J I_d - \partial R / \partial u)\),
-!!   the product of two factors (in either order), one being \(P_R\) and the other being
-!!   based on the spatial term \(S\) alone.
-!!
-!! The routines given here can be used to compute the reaction-based factor \(P_R\). More
-!! precisely, they provide an approximation \(A_R\) to \(P_R\). The matrix \(P_R\) is
-!! block-diagonal, with each block corresponding to one spatial point. In \(A_R\), we
-!! compute each block by difference quotient approximations, by way of calls to a
-!! user-supplied subroutine `rblock`, that evaluates the reaction terms at a single spatial
-!! point. In addition, rather than evaluating a block at every spatial point in the mesh,
-!! we use a block-grouping scheme, described in Brown et al. [1]. In this scheme, the mesh
-!! points are grouped, as in domain decomposition, and only one block of \(\partial R / \partial u)\)
-!! is computed for each group; then in solving \(A_R x = b\), the inverse of the representative
-!! block is applied to all the blocks of unknowns in the group. Block-grouping greatly
-!! reduces the storage required for the preconditioner.
+!! The problem, the matrix \(P_R\) and its approximation \(A_R\) are those of
+!! [[daskr_rbdpre]]. But rather than evaluating a block at every spatial point in the
+!! mesh, we use a block-grouping scheme, described in Brown et al. [1]. In this scheme, the
+!! mesh points are grouped, as in domain decomposition, and only one block of
+!! \(\partial R / \partial u\) is computed for each group; then in solving \(A_R x = b\),
+!! the inverse of the representative block is applied to all the blocks of unknowns in the
+!! group. Block-grouping greatly reduces the storage required for the preconditioner.
 !!
 !! The routines given here are specialized to the case of a 2D problem on a rectangular mesh in
 !! the x-y plane, and for a block-grouping arrangement that is rectangular (i.e. the Cartesian
@@ -82,12 +56,30 @@ module daskr_rbgpre
 
    use daskr_kinds, only: dp, i8, one, half
    use iso_c_binding, only: c_ptr
-   use daskr_rbdpre, only: rblock_t
    use daskr_solver_types, only: base_preconditioner, newton_system
    implicit none
    private
 
-   public :: rbg_preconditioner
+   public :: rblock_t, rbg_preconditioner
+
+   abstract interface
+      impure subroutine rblock_t(t, jx, jy, uxy, rxy, data)
+      !! User routine that computes a single block of \(R\).
+         import :: c_ptr, dp
+         real(dp), intent(in) :: t
+            !! Current independent variable.
+         integer, intent(in) :: jx
+            !! Spatial index in x-direction.
+         integer, intent(in) :: jy
+            !! Spatial index in y-direction.
+         real(dp), intent(in) :: uxy(*)
+            !! Block of `ns` dependent variables at spatial point `(jx,jy)`.
+         real(dp), intent(out) :: rxy(*)
+            !! Block `(jx,jy)` of \(R\).
+         type(c_ptr), value :: data
+            !! User data.
+      end subroutine rblock_t
+   end interface
 
    type, extends(base_preconditioner) :: rbg_preconditioner
    !! Block-diagonal reaction-based preconditioner with block-grouping, for a 2D
@@ -95,10 +87,8 @@ module daskr_rbgpre
    !! blocks (one per group).
    !!
    !! Error flags `ierr` of `setup` and `solve`: `0` success; `k > 0` a zero pivot was
-   !! found
-   !! at the `k`-th stage in one of the LU factorizations (recoverable); `-99` the object
-   !! is
-   !! not initialized or the size of an argument is wrong.
+   !! found at the `k`-th stage in one of the LU factorizations (recoverable); `-99` the
+   !! object is not initialized or the size of an argument is wrong.
       private
       integer, public :: mx = 0
          !! Number of mesh points in x-direction, `>= 1`.
@@ -342,9 +332,9 @@ contains
    end function new_rbg_preconditioner
 
    pure function rbg_preconditioner_check(self, neq) result(ierr)
-   !! Checks the components for a problem of size `neq`: `0` legal; `1`, `2`, `3`, `4`, `5`, `6`: illegal `mx`, `my`,
-   !! `ns`, `nsd`, `nxg`, `nyg`; `7`:
-   !! `neq` is not `ns*mx*my`, or `rblock` is not associated.
+   !! Checks the components for a problem of size `neq`: `0` legal; `1`, `2`, `3`, `4`,
+   !! `5`, `6`: illegal `mx`, `my`, `ns`, `nsd`, `nxg`, `nyg`; `7`: `neq` is not
+   !! `ns*mx*my`, or `rblock` is not associated.
       class(rbg_preconditioner), intent(in) :: self
       integer, intent(in) :: neq
       integer :: ierr

@@ -46,7 +46,8 @@ module daskr_ilupre
 !!
 !! The program [[example_heat_ilu]] demonstrates the use of this preconditioner.
 
-   use daskr_kinds, only: dp, i8, zero, one
+   use daskr_kinds, only: dp, i8, zero
+   use daskr_increment, only: perturb_components, restore_components
    use daskr_solver_types, only: base_preconditioner, newton_system, out_of_space
    implicit none
    private
@@ -160,7 +161,7 @@ module daskr_ilupre
 contains
 
    pure subroutine ilu_factorize(neq, nnzmx, jac, ja, ia, ju, plu, jlu, rwk1, iwk1, &
-                                 lenplumx, tolilut, lfililut, permtol, premeth, iperm, &
+                                 lenplumx, tolilut, lfililut, permtol, method, iperm, &
                                  ierr)
    !! This subroutine computes the incomplete LU decomposition of the Jacobian matrix and
    !! returns it in any given storage format.
@@ -198,20 +199,20 @@ contains
          !! factors are kept, in addition to the original nonzeros.
       real(dp), intent(in) :: permtol
          !! Tolerance for permutation.
-      character(len=8), intent(in) :: premeth
-         !! Preconditioner method.
+      integer, intent(in) :: method
+         !! `ILU_METHOD_ILUT` or `ILU_METHOD_ILUTP`.
       integer, intent(inout) :: iperm(*)
-         !! Integer work space, `(2*neq)`; used only by `ILUTP`.
+         !! Integer work space, `(2*neq)`; used only by `ILU_METHOD_ILUTP`.
       integer, intent(out) :: ierr
          !! Error flag of [[ilut]] or [[ilutp]] (0 means success, else failure); see
          !! those procedures for the meaning of the values.
 
       ierr = 0
 
-      if (premeth == 'ILUT') then
+      if (method == ILU_METHOD_ILUT) then
          call ilut(neq, jac, ja, ia, lfililut, tolilut, plu, jlu, ju, lenplumx, &
                    rwk1, iwk1, ierr)
-      else if (premeth == 'ILUTP') then
+      else
          call ilutp(neq, jac, ja, ia, lfililut, tolilut, permtol, neq, plu, jlu, ju, &
                     lenplumx, rwk1, iwk1, iperm, ierr)
       end if
@@ -278,54 +279,19 @@ contains
 
    end subroutine ilu_reorder
 
-   pure subroutine ilu_perturb(j, neq, mband, h, cj, rewt, y, ydot, ysave, ydsave)
-   !! Saves and perturbs the components `j, j + mband, ...` of `y` and `ydot` (the saved
-   !! values are in the positions of the components).
-      integer, intent(in) :: j
-      integer, intent(in) :: neq
-      integer, intent(in) :: mband
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: rewt(*)
-      real(dp), intent(inout) :: y(*)
-      real(dp), intent(inout) :: ydot(*)
-      real(dp), intent(inout) :: ysave(*)
-      real(dp), intent(inout) :: ydsave(*)
-
-      real(dp) :: del, sqrt_uround
-      integer :: jj
-
-      sqrt_uround = sqrt(epsilon(one))
-      do jj = j, neq, mband
-         ysave(jj) = y(jj)
-         ydsave(jj) = ydot(jj)
-         del = sqrt_uround*max(abs(y(jj)), abs(h*ydot(jj)), abs(1/rewt(jj)))
-         del = sign(del, h*ydot(jj))
-         del = (y(jj) + del) - y(jj)
-         y(jj) = y(jj) + del
-         ydot(jj) = ydot(jj) + cj*del
-      end do
-
-   end subroutine ilu_perturb
-
    pure subroutine ilu_collect( &
-      j, neq, ml, mu, h, rewt, r1, r0, y, ydot, ysave, ydsave, nnzmx, rcoo, jcoo, icoo, &
-      nnz, overflow)
-   !! Restores the components of `y` and `ydot` perturbed by `ilu_perturb` and appends
-   !! the nonzero difference quotients to the coordinate format. `overflow` is `.true.` if
-   !! more than `nnzmx` nonzeros are found.
+      j, neq, ml, mu, r1, r0, delinv, nnzmx, rcoo, jcoo, icoo, nnz, overflow)
+   !! Appends the nonzero difference quotients of the residual `r1`, for the components
+   !! `j, j + ml + mu + 1, ...`, to the coordinate format. `overflow` is `.true.` if more
+   !! than `nnzmx` nonzeros are found.
       integer, intent(in) :: j
       integer, intent(in) :: neq
       integer, intent(in) :: ml
       integer, intent(in) :: mu
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: rewt(*)
       real(dp), intent(in) :: r1(*)
       real(dp), intent(in) :: r0(*)
-      real(dp), intent(inout) :: y(*)
-      real(dp), intent(inout) :: ydot(*)
-      real(dp), intent(in) :: ysave(*)
-      real(dp), intent(in) :: ydsave(*)
+      real(dp), intent(in) :: delinv(*)
+         !! Inverses of the increments, from [[restore_components]].
       integer, intent(in) :: nnzmx
       real(dp), intent(inout) :: rcoo(*)
       integer, intent(inout) :: jcoo(*)
@@ -333,25 +299,20 @@ contains
       integer, intent(inout) :: nnz
       logical, intent(out) :: overflow
 
-      real(dp) :: del, delinv, jacelem, sqrt_uround
-      integer :: i, i1, i2, jj, mband
+      real(dp) :: jacelem
+      integer :: i, i1, i2, jj, k, mband
 
       overflow = .false.
       mband = ml + mu + 1
-      sqrt_uround = sqrt(epsilon(one))
+      k = 0
       do jj = j, neq, mband
-         y(jj) = ysave(jj)
-         ydot(jj) = ydsave(jj)
-         del = sqrt_uround*max(abs(y(jj)), abs(h*ydot(jj)), abs(1/rewt(jj)))
-         del = sign(del, h*ydot(jj))
-         del = (y(jj) + del) - y(jj)
-         delinv = 1/del
+         k = k + 1
          i1 = max(1, (jj - mu))
          i2 = min(neq, (jj + ml))
          do i = i1, i2
             ! Calculate possibly nonzero Jacobian elements for this variable,
             ! and store nonzero elements in coordinate format.
-            jacelem = (r1(i) - r0(i))*delinv
+            jacelem = (r1(i) - r0(i))*delinv(k)
             if (jacelem /= zero) then
                if (nnz > nnzmx) then
                   overflow = .true.
@@ -379,7 +340,6 @@ contains
       integer, intent(inout) :: ierr
       logical, intent(out) :: stop_res
 
-      character(len=8), parameter :: pmeth(2) = [character(len=8) :: 'ILUT', 'ILUTP']
       integer :: i, neq, nnzmx
       real(dp) :: sqrtn
 
@@ -418,7 +378,7 @@ contains
          ! Compute ILU decomposition.
          call ilu_factorize(neq, nnzmx, self%jac, self%jac_ja, self%jac_ia, self%ju, &
                             self%plu, self%jlu, self%rwk1, self%iwk1, self%lenplumx, &
-                            o%tolilut, o%lfil, o%permtol, pmeth(o%method), self%iperm, &
+                            o%tolilut, o%lfil, o%permtol, o%method, self%iperm, &
                             ierr)
          stop_res = (ierr == -2) .or. (ierr == -3)
 
@@ -652,14 +612,15 @@ contains
          self%ydw = system%ydot
          nnz = 1
          do j = 1, mba
-            call ilu_perturb(j, neq, mband, system%h, system%cj, system%weights, self%yw, &
-                             self%ydw, self%jac, self%jac(neq + 1:))
+            ! (`jac` is a work array here)
+            call perturb_components(j, neq, mband, system%h, system%cj, system%weights, &
+                                    self%yw, self%ydw, self%jac, self%jac(neq + 1:))
             call system%eval_residual(self%yw, self%ydw, self%wk, ierr)
             if (ierr /= 0) return
-            call ilu_collect(j, neq, ml, mu, system%h, system%weights, self%wk, &
-                             system%residual, self%yw, self%ydw, self%jac, &
-                             self%jac(neq + 1:), self%nnzmx, self%plu, self%jlu, &
-                             self%ju, nnz, overflow)
+            call restore_components(j, neq, mband, system%h, system%weights, self%yw, &
+                                    self%ydw, self%jac, self%jac(neq + 1:))
+            call ilu_collect(j, neq, ml, mu, self%wk, system%residual, self%jac, &
+                             self%nnzmx, self%plu, self%jlu, self%ju, nnz, overflow)
             if (overflow) then
                ierr = -1
                call out_of_space(system)

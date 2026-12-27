@@ -75,36 +75,18 @@ module daskr_rbdpre
 !!    Consistent Initial Condition Calculation for Differential-Algebraic Systems,
 !!    SIAM Journal on Scientific Computing 19.5 (1998): 1495-1512.
 
-   use iso_c_binding, only: c_ptr
-   use daskr_kinds, only: dp, i8, one
+   use daskr_kinds, only: dp
+   use daskr_rbgpre, only: rblock_t, rbg_preconditioner
    use daskr_solver_types, only: base_preconditioner, newton_system
    implicit none
    private
 
    public :: rblock_t, rbd_preconditioner
 
-   abstract interface
-      impure subroutine rblock_t(t, jx, jy, uxy, rxy, data)
-      !! User routine that computes a single block of \(R\).
-         import :: c_ptr, dp
-         real(dp), intent(in) :: t
-            !! Current independent variable.
-         integer, intent(in) :: jx
-            !! Spatial index in x-direction.
-         integer, intent(in) :: jy
-            !! Spatial index in y-direction.
-         real(dp), intent(in) :: uxy(*)
-            !! Block of `ns` dependent variables at spatial point `(jx,jy)`.
-         real(dp), intent(out) :: rxy(*)
-            !! Block `(jx,jy)` of \(R\).
-         type(c_ptr), value :: data
-            !! User data.
-      end subroutine rblock_t
-   end interface
-
    type, extends(base_preconditioner) :: rbd_preconditioner
    !! Block-diagonal reaction-based preconditioner without grouping, for a 2D rectangular
-   !! mesh. It owns the mesh parameters and the factors of the blocks.
+   !! mesh. It owns the mesh parameters and the factors of the blocks. It is an
+   !! [[rbg_preconditioner]] with one group for each mesh point.
    !!
    !! Error flags `ierr` of `setup` and `solve`: `0` success; `k > 0` a zero pivot was
    !! found at the `k`-th stage in one of the LU factorizations (recoverable); `-99` the
@@ -122,20 +104,8 @@ module daskr_rbdpre
          !! `0 <= nsd <= ns`.
       procedure(rblock_t), pointer, nopass, public :: rblock => null()
          !! User routine that computes a single block of \(R\).
-      logical :: ready = .false.
-         !! `initialize` succeeded.
-      real(dp), allocatable :: r0(:)
-         !! Reaction vector.
-      real(dp), allocatable :: bd(:)
-         !! LU factors of the diagonal blocks.
-      integer, allocatable :: ipbd(:)
-         !! Pivots of the LU factorizations.
-      real(dp), allocatable :: r1(:)
-         !! Work space of one block.
-      real(dp), allocatable :: uw(:)
-         !! Copy of `u`, which is perturbed.
-      logical, private :: factored = .false.
-         !! `factorize` succeeded since `initialize`: `solve` can be called.
+      type(rbg_preconditioner) :: points
+         !! The preconditioner: one group for each mesh point.
    contains
       procedure :: check => rbd_preconditioner_check
       procedure :: initialize => rbd_preconditioner_initialize
@@ -150,111 +120,19 @@ module daskr_rbdpre
 
 contains
 
-   impure subroutine rbd_factor(t, mx, my, mp, mpd, u, r0, rblock, r1, rewt, cj, bd, &
-                                ipbd, data, ierr)
-   !! Kernel of `rbd_preconditioner%factorize`: generates and factorizes the diagonal blocks
-   !! of \(c_J I_d - \partial R/ \partial u\) for a mesh of `mx` by `my` points, with `mp`
-   !! variables per point, the first `mpd` of them differential. `u` is perturbed and
-   !! restored.
-      use daskr_linpack, only: dgefa
+   pure function one_group_per_point(self) result(points)
+   !! [[rbg_preconditioner]] with the components of `self`, not initialized.
+      class(rbd_preconditioner), intent(in) :: self
+      type(rbg_preconditioner) :: points
 
-      real(dp), intent(in) :: t
-      integer, intent(in) :: mx
-      integer, intent(in) :: my
-      integer, intent(in) :: mp
-      integer, intent(in) :: mpd
-      real(dp), intent(inout) :: u(*)
-      real(dp), intent(in) :: r0(*)
-      procedure(rblock_t) :: rblock
-      real(dp), intent(inout) :: r1(*)
-      real(dp), intent(in) :: rewt(*)
-      real(dp), intent(in) :: cj
-      real(dp), intent(out) :: bd(*)
-      integer, intent(out) :: ipbd(*)
-      type(c_ptr), intent(in) :: data
-      integer, intent(inout) :: ierr
-
-      real(dp) :: del, dfac, fac, uj, srur
-      integer :: i, ibd, idiag, iip, j, j0, js, jx, jy, mpsq
-
-      srur = sqrt(epsilon(one))
-      mpsq = mp*mp
-
-      ! Make MP calls to RBLOCK to approximate each diagonal block of dR/du.
-      dfac = 1e-2_dp
-      ibd = 0
-      j0 = 0
-      do jy = 1, my
-         do jx = 1, mx
-            do js = 1, mp
-               j = j0 + js
-               uj = u(j)
-               del = max(srur*abs(uj), dfac/rewt(j))
-               u(j) = u(j) + del
-               fac = -one/del
-               call rblock(t, jx, jy, u(j0 + 1), r1, data)
-               do i = 1, mp
-                  bd(ibd + i) = (r1(i) - r0(j0 + i))*fac
-               end do
-               u(j) = uj
-               ibd = ibd + mp
-            end do
-            j0 = j0 + mp
-         end do
-      end do
-
-      ! Add matrix CJ*Id, and do LU decomposition on blocks.
-      ibd = 1
-      iip = 1
-      do j = 1, mx*my
-         idiag = ibd
-         do i = 1, mp
-            if (i <= mpd) bd(idiag) = bd(idiag) + cj
-            idiag = idiag + (mp + 1)
-         end do
-         call dgefa(bd(ibd), mp, mp, ipbd(iip), ierr)
-         if (ierr /= 0) exit
-         ibd = ibd + mpsq
-         iip = iip + mp
-      end do
-
-   end subroutine rbd_factor
-
-   pure subroutine rbd_solve(mx, my, mp, b, bd, ipbd)
-   !! Kernel of `rbd_preconditioner%solve`.
-      use daskr_linpack, only: dgesl
-
-      integer, intent(in) :: mx
-      integer, intent(in) :: my
-      integer, intent(in) :: mp
-      real(dp), intent(inout) :: b(*)
-      real(dp), intent(in) :: bd(*)
-      integer, intent(in) :: ipbd(*)
-
-      integer :: ib, ibd, jx, jy
-
-      ib = 1
-      ibd = 1
-      do jy = 1, my
-         do jx = 1, mx
-            call dgesl(bd(ibd), mp, mp, ipbd(ib), b(ib), 0)
-            ib = ib + mp
-            ibd = ibd + mp*mp
-         end do
-      end do
-
-   end subroutine rbd_solve
-
-   pure subroutine rbd_preconditioner_free(self)
-   !! Deallocates the arrays that are allocated.
-      type(rbd_preconditioner), intent(inout) :: self
-
-      if (allocated(self%bd)) deallocate (self%bd)
-      if (allocated(self%ipbd)) deallocate (self%ipbd)
-      if (allocated(self%r1)) deallocate (self%r1)
-      if (allocated(self%uw)) deallocate (self%uw)
-      if (allocated(self%r0)) deallocate (self%r0)
-   end subroutine rbd_preconditioner_free
+      points%mx = self%mx
+      points%my = self%my
+      points%ns = self%ns
+      points%nsd = self%nsd
+      points%nxg = self%mx
+      points%nyg = self%my
+      points%rblock => self%rblock
+   end function one_group_per_point
 
    impure function new_rbd_preconditioner(mx, my, ns, nsd, rblock) &
       result(preconditioner)
@@ -274,27 +152,19 @@ contains
    end function new_rbd_preconditioner
 
    pure function rbd_preconditioner_check(self, neq) result(ierr)
-   !! Checks the components for a problem of size `neq`: `0` legal; `1`, `2`, `3`, `4`: illegal `mx`, `my`,
-   !! `ns`, `nsd`; `5`:
-   !! `neq` is not `ns*mx*my`, or `rblock` is not associated.
+   !! Checks the components for a problem of size `neq`: `0` legal; `1`, `2`, `3`, `4`:
+   !! illegal `mx`, `my`, `ns`, `nsd`; `5`: `neq` is not `ns*mx*my`, or `rblock` is not
+   !! associated.
       class(rbd_preconditioner), intent(in) :: self
       integer, intent(in) :: neq
       integer :: ierr
 
-      if (self%mx < 1) then
-         ierr = 1
-      else if (self%my < 1) then
-         ierr = 2
-      else if (self%ns < 1) then
-         ierr = 3
-      else if (self%nsd < 0 .or. self%nsd > self%ns) then
-         ierr = 4
-      else if (int(self%ns, i8)*self%mx*self%my /= neq &
-               .or. .not. associated(self%rblock)) then
-         ierr = 5
-      else
-         ierr = 0
-      end if
+      type(rbg_preconditioner) :: points
+
+      points = one_group_per_point(self)
+      ierr = points%check(neq)
+      ! (`5` and `6` are the numbers of groups, which are legal if `mx` and `my` are)
+      if (ierr == 7) ierr = 5
    end function rbd_preconditioner_check
 
    impure subroutine rbd_preconditioner_initialize(self, neq, ierr)
@@ -307,25 +177,8 @@ contains
          !! `0` success; `-1` illegal components (see `check`); `1` out of memory (or an
          !! array with more than `huge(0)` elements).
 
-      self%ready = .false.
-      self%factored = .false.
-      ierr = 0
-      if (self%check(neq) /= 0) ierr = -1
-      if (ierr /= 0) return
-
-      call rbd_preconditioner_free(self)
-      ierr = 1
-      if (int(self%ns, i8)*neq > huge(0)) return
-      allocate (self%bd(self%ns*neq), self%ipbd(neq), self%r1(self%ns), self%uw(neq), &
-                self%r0(neq), stat=ierr)
-      if (ierr /= 0) then
-         ierr = 1
-         call rbd_preconditioner_free(self)
-         return
-      end if
-      self%bd = 0
-      self%ipbd = 0
-      self%ready = .true.
+      self%points = one_group_per_point(self)
+      call self%points%initialize(neq, ierr)
 
    end subroutine rbd_preconditioner_initialize
 
@@ -335,20 +188,7 @@ contains
       type(newton_system), intent(inout) :: system
       integer, intent(out) :: ierr
 
-      integer :: j, jx, jy
-
-      ierr = -99
-      if (.not. self%ready .or. system%neq /= self%ns*self%mx*self%my) return
-      self%uw = system%y
-      j = 1
-      do jy = 1, self%my
-         do jx = 1, self%mx
-            call self%rblock(system%t, jx, jy, self%uw(j), self%r0(j), &
-                             system%data)
-            j = j + self%ns
-         end do
-      end do
-      call self%factorize(system, self%r0, ierr)
+      call self%points%setup(system, ierr)
 
    end subroutine rbd_preconditioner_setup
 
@@ -364,21 +204,7 @@ contains
       integer, intent(out) :: ierr
          !! `0` success; `k > 0` zero pivot; `-99` not initialized or wrong size.
 
-      ierr = 0
-      self%factored = .false.
-      if (.not. self%ready) then
-         ierr = -99
-         return
-      end if
-      if (system%neq /= self%ns*self%mx*self%my .or. size(r0) /= system%neq) then
-         ierr = -99
-         return
-      end if
-      self%uw = system%y
-      call rbd_factor(system%t, self%mx, self%my, self%ns, self%nsd, self%uw, r0, &
-                      self%rblock, self%r1, system%weights, system%cj, self%bd, self%ipbd, system%data, &
-                      ierr)
-      self%factored = ierr == 0
+      call self%points%factorize(system, r0, ierr)
 
    end subroutine rbd_preconditioner_factorize
 
@@ -393,12 +219,7 @@ contains
          !! `0` success; `-99` no successful `setup` or `factorize` since `initialize`, or
          !! wrong size.
 
-      if (.not. self%factored .or. system%neq /= self%ns*self%mx*self%my) then
-         ierr = -99
-         return
-      end if
-      ierr = 0
-      call rbd_solve(self%mx, self%my, self%ns, b, self%bd, self%ipbd)
+      call self%points%solve(system, b, ierr)
 
    end subroutine rbd_preconditioner_solve
 
