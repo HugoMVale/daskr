@@ -154,7 +154,7 @@ The types `daskr_psetup_fn` and `daskr_psolve_fn` are removed. `daskr_linear_sol
 
 The functions of a preconditioner receive a `daskr_newton_system`, with the members that the
 table for Fortran lists: see
-[c/README.md](https://github.com/HugoMVale/daskr/blob/main/c/README.md#writing-a-preconditioner).
+[Use from C](c.html#writing-a-preconditioner).
 
 ## From 0.2.0, building
 

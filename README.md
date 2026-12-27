@@ -31,7 +31,7 @@ It is a modernization of DASKR [^4], rewritten as Fortran 2018 to be easier to u
 maintain:
 
 * A Fortran API, a solver object with a configuration type, in a single public module.
-* A [C API](./c/README.md), and [Python bindings](https://github.com/HugoMVale/daskr-python) in a companion repository.
+* A [C API](https://hugomvale.github.io/daskr/page/c.html), and [Python bindings](https://github.com/HugoMVale/daskr-python) in a companion repository.
 * Thread safety: independent solvers can be used concurrently.
 * Preconditioners for the Krylov method that are ready to use: banded, incomplete LU
   (SPARSKIT) and, in Fortran, reaction-based.
@@ -160,8 +160,6 @@ Livermore National Laboratory (University of California). `daskr` is a derived w
   Minnesota): the file [`daskr_sparskit.f90`](./src/daskr_sparskit.f90), under the
   [LGPL](./LICENSE-SPARSKIT), version 2.1 or later. It is part of every build of the library.
   [`NOTICE.md`](./NOTICE.md) says what this means if you distribute a program with `daskr`.
-
-[API documentation]: https://hugomvale.github.io/daskr/
 
 ### References
 
