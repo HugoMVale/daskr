@@ -29,11 +29,9 @@ jobs:
         run: |
           fpm test --profile debug --compiler flang-new
         
-  # Test in Ubuntu with meson (tests, examples). The comment of the matrix says that meson
-  # failed there in the past; the job does not stop the workflow, to see whether it works now
+  # Test in Ubuntu with meson (tests, examples, optional libraries)
   test_meson_linux:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
 
       - name: Set up Fortran
@@ -59,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest] # fails in ubuntu; can't find iso_fortran_env
+        os: [windows-latest] # Ubuntu: see test_meson_linux
         compiler: [flang]
         compiler-version: ["22", "23"]
                 

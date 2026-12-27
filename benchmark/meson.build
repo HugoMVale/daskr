@@ -27,8 +27,8 @@ sundials_dep = declare_dependency(
 # Original DASKR (FORTRAN 77). `ddot` and `dnrm2` of dlinpk.f are left out (generated copy), and
 # replaced by those of `reference_blas.f90`, which use the sums of the library, so that the two
 # codes can be compared bit for bit.
-bench_blas = static_library(
-  'bench_refblas',
+bench_sums = static_library(
+  'bench_sums',
   link_with: daskr_lib,
   sources: files('../scripts/reference_blas.f90'),
   fortran_args: ['-std=legacy', '-w'],
@@ -36,18 +36,18 @@ bench_blas = static_library(
   install: false,
 )
 python3 = find_program('python3')
-linpack_f = custom_target(
-  'linpack_only',
+dlinpk_f = custom_target(
+  'dlinpk_without_sums',
   input: '../original/solver/dlinpk.f',
-  output: 'linpack_only.f',
-  command: [python3, '-I', files('scripts/linpack_only.py'), '@INPUT@', '@OUTPUT@'],
+  output: 'dlinpk_without_sums.f',
+  command: [python3, '-I', files('scripts/dlinpk_without_sums.py'), '@INPUT@', '@OUTPUT@'],
 )
 ddaskr_f77 = static_library(
   'ddaskr_f77',
   sources: [files(
     '../original/solver/ddaskr.f',
     '../original/solver/daux.f',
-  ), linpack_f],
+  ), dlinpk_f],
   fortran_args: ['-std=legacy', '-w'],
   pic: true,
   install: false,
@@ -61,7 +61,7 @@ smoke = executable(
   c_args: ['-std=c99', '-Wall', '-Wextra', '-pedantic'],
   include_directories: c_inc,
   dependencies: [daskr_dep, sundials_dep],
-  link_with: [ddaskr_f77] + [bench_blas],
+  link_with: [ddaskr_f77, bench_sums],
   link_language: 'fortran',
 )
 test('bench_smoke', smoke, suite: 'benchmark', workdir: meson.project_source_root())
@@ -69,9 +69,9 @@ test('bench_smoke', smoke, suite: 'benchmark', workdir: meson.project_source_roo
 # Benchmark runner: solver backends (src/) and problems (problems/).
 # Problem files are listed explicitly: the check_group_*.c files have their own main().
 # A new problem: add its file here and one line to registry.c.
-bench_fs = import('fs')
 bench_src = files(
-  'src/bench_run.c', 'src/bench_util.c', 'src/backend_daskr.c', 'src/backend_ida.c',
+  'src/bench_run.c', 'src/bench_util.c', 'src/backend_daskr.c', 'src/backend_ddaskr.c',
+  'src/backend_ida.c',
   'problems/check_problem.c', 'problems/registry.c',
 )
 bench_problem_src = files(
@@ -81,10 +81,6 @@ bench_problem_src = files(
 )
 bench_src += bench_problem_src
 bench_cargs = ['-std=c99', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-pedantic']
-if bench_fs.exists('src/backend_ddaskr.c')
-  bench_src += files('src/backend_ddaskr.c')
-  bench_cargs += ['-DHAVE_DDASKR']
-endif
 bench_inc = include_directories('include', 'src', 'problems', '../c/include')
 bench_run = executable(
   'bench_run',
@@ -93,7 +89,7 @@ bench_run = executable(
   include_directories: bench_inc,
   dependencies: [daskr_dep, sundials_dep, dependency('threads'),
                  cc.find_library('m', required: false)],
-  link_with: [ddaskr_f77] + [bench_blas],
+  link_with: [ddaskr_f77, bench_sums],
   link_language: 'fortran',
 )
 
@@ -105,7 +101,7 @@ test_linear = executable(
   c_args: ['-std=c99', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-pedantic'],
   include_directories: bench_inc,
   dependencies: [daskr_dep, sundials_dep, cc.find_library('m', required: false)],
-  link_with: [ddaskr_f77] + [bench_blas],
+  link_with: [ddaskr_f77, bench_sums],
   link_language: 'fortran',
 )
 test('bench_linear', test_linear, suite: 'benchmark',
