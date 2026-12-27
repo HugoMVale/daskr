@@ -14,7 +14,7 @@ module daskr_bdf
 
    type :: bdf_state
    !! State of the BDF method that is kept between the steps. The step size `h`, the
-   !! independent variable `tn` and the flag `jstart` are arguments of [[bdf_step]].
+   !! independent variable `tn` and the flag `first_step` are arguments of [[bdf_step]].
       integer :: maxord = 5
          !! Maximum order of the method (at most 5).
       real(dp), allocatable :: phi(:, :)
@@ -98,8 +98,8 @@ contains
    end subroutine bdf_free
 
    impure subroutine bdf_step(t, y, ydot, neq, problem, stats, solver, h, wt, vt, &
-                              jstart, idid, bdf, newton, hmin, uround, epli, epscon, &
-                              nonneg)
+                              first_step, idid, bdf, newton, hmin, uround, epli, &
+                              epscon, nonneg)
 
    !! This routine solves a system of differential/algebraic equations of the form:
    !!
@@ -134,9 +134,8 @@ contains
          !! Masked weights for error control (the algebraic variables have no weight).
          !! If absent, `wt` is used: this is not a copy, because the Krylov solver
          !! scales `wt` and the last bits change.
-      integer, intent(inout) :: jstart
-         !! Flag indicating whether this is the first call to this routine.
-         !! If `jstart = 0`, then this is the first call, otherwise it is not.
+      logical, intent(inout) :: first_step
+         !! This is the first step (`jstart = 0` in DASKR). `.false.` on return.
       integer, intent(inout) :: idid
          !! Completion flag.
       type(bdf_state), intent(inout) :: bdf
@@ -167,7 +166,7 @@ contains
       nef = 0
 
       ! On the first step, set the order to 1 and initialize other variables.
-      if (jstart == 0) then
+      if (first_step) then
          bdf%k = 1
          bdf%kold = 0
          bdf%hold = zero
@@ -243,9 +242,9 @@ contains
          ! Solve the nonlinear system to obtain the solution and its derivative.
          !--------------------------------------------------------------------------------
 
-         call nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, jstart, &
-                              idid, bdf%phi, bdf%gamma, newton, bdf%cj, cjlast, uround, &
-                              epli, epscon, kp1, nonneg, iernls)
+         call nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, &
+                              first_step, idid, bdf%phi, bdf%gamma, newton, bdf%cj, &
+                              cjlast, uround, epli, epscon, kp1, nonneg, iernls)
 
          if (iernls == 0) then
 
@@ -350,7 +349,7 @@ contains
             ! Restore `y` to its last value, and interpolate to find `ydot`. The callbacks
             ! could have changed `idid` to a nonnegative value.
             call bdf_interpolate(t, t, y, ydot, neq, bdf%k, bdf%phi, bdf%psi)
-            jstart = 1
+            first_step = .false.
             if (idid >= 0) idid = -7
             return
          end if
@@ -429,7 +428,7 @@ contains
       do j = kp1 - 1, 1, -1
          bdf%phi(:, j) = bdf%phi(:, j) + bdf%phi(:, j + 1)
       end do
-      jstart = 1
+      first_step = .false.
 
 
    contains

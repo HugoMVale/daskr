@@ -208,7 +208,7 @@ program test_nan_and_roots
 !! right if a root function is zero at the start. In both cases the library differs from
 !! DASKR.
 
-   use daskr, only: DASKR_CALLBACK_STOP, DASKR_CONVERGENCE_FAILED, DASKR_IC_ALGEBRAIC, DASKR_ILLEGAL_INPUT, &
+   use daskr, only: DASKR_CALLBACK_STOP, DASKR_IC_ALGEBRAIC, DASKR_ILLEGAL_INPUT, &
       DASKR_ROOT_FOUND, DASKR_ROOTS_FAILED, DASKR_STEP_TAKEN, DASKR_TOO_MANY_STEPS, &
       DASKR_TOO_MUCH_ACCURACY, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, &
       daskr_config, daskr_solver, daskr_statistics, daskr_status, krylov_solver

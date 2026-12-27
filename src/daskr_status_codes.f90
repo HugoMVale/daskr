@@ -60,16 +60,10 @@ module daskr_status_codes
       !! illegal input; the reason is one of the codes `illegal_*`
 
    ! Codes of illegal input
-   integer, parameter, public :: illegal_info = 1
-      !! not used: an element of `info` of DASKR is out of range
    integer, parameter, public :: illegal_neq = 2
       !! `neq <= 0`
    integer, parameter, public :: illegal_maxord = 3
       !! `max_order` is not in `1:5`
-   integer, parameter, public :: illegal_lrw = 4
-      !! not used: the real work array of DASKR is too short
-   integer, parameter, public :: illegal_liw = 5
-      !! not used: the integer work array of DASKR is too short
    integer, parameter, public :: illegal_rtol = 6
       !! some element of `rtol` is negative, infinite or a NaN
    integer, parameter, public :: illegal_atol = 7
@@ -288,14 +282,10 @@ contains
       character(len=DASKR_MESSAGE_LEN) :: text
 
       select case (detail)
-      case (illegal_info)
-         text = 'an option is out of range'
       case (illegal_neq)
          text = 'neq <= 0'
       case (illegal_maxord)
          text = 'the maximum order is not in 1:5'
-      case (illegal_lrw, illegal_liw)
-         text = 'a work array is too short'
       case (illegal_rtol)
          text = 'an element of rtol is negative or not finite'
       case (illegal_atol)

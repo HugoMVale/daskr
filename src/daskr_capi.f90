@@ -35,7 +35,7 @@ module daskr_capi
       dense_solver, newton_system, sparse_solver
    use daskr_krylov, only: krylov_solver, release_linear_solver
    use daskr_banpre, only: banded_preconditioner
-   use daskr_ilupre, only: ilu_options, ilu_preconditioner
+   use daskr_ilupre, only: ilu_preconditioner
    implicit none
    private
 

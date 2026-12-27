@@ -197,17 +197,16 @@ contains
 
    end subroutine set_grouping
 
-   impure subroutine rbg_factor(t, mx, my, mp, mpd, ngx, ngy, jxr, jyr, u, r0, rblock, &
+   impure subroutine rbg_factor(t, mx, mp, mpd, ngx, ngy, jxr, jyr, u, r0, rblock, &
                                 r1, rewt, cj, bd, ipbd, data, ierr)
    !! Kernel of `rbg_preconditioner%factorize`: generates and factorizes the diagonal blocks
-   !! of the groups, for a mesh of `mx` by `my` points with `mp` variables per point, the
-   !! first `mpd` of them differential, and `ngx` by `ngy` groups with the representative
-   !! points `jxr`, `jyr`. `u` is perturbed and restored.
+   !! of the groups, for a mesh with `mx` points in the direction x and `mp` variables per
+   !! point, the first `mpd` of them differential, and `ngx` by `ngy` groups with the
+   !! representative points `jxr`, `jyr`. `u` is perturbed and restored.
       use daskr_linpack, only: dgefa
 
       real(dp), intent(in) :: t
       integer, intent(in) :: mx
-      integer, intent(in) :: my
       integer, intent(in) :: mp
       integer, intent(in) :: mpd
       integer, intent(in) :: ngx
@@ -460,7 +459,7 @@ contains
          return
       end if
       self%uw = system%y
-      call rbg_factor(system%t, self%mx, self%my, self%ns, self%nsd, self%nxg, self%nyg, &
+      call rbg_factor(system%t, self%mx, self%ns, self%nsd, self%nxg, self%nyg, &
                       self%jxr, self%jyr, self%uw, r0, self%rblock, self%r1, &
                       system%weights, system%cj, self%bd, self%ipbd, system%data, ierr)
       self%factored = ierr == 0
