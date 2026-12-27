@@ -57,7 +57,7 @@ contains
    end subroutine newton_init
 
    impure subroutine nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, &
-                                     jstart, idid, phi, gama, newton, cj, cjlast, &
+                                     first_step, idid, phi, gama, newton, cj, cjlast, &
                                      uround, epli, epscon, kp1, nonneg, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
@@ -98,9 +98,8 @@ contains
          !! Step size.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error control.
-      integer, intent(in) :: jstart
-         !! Flag indicating whether this is the first call to this routine.
-         !! If `jstart = 0`, then this is the first call, otherwise it is not.
+      logical, intent(in) :: first_step
+         !! This is the first step (`jstart = 0` in DASKR).
       integer, intent(inout) :: idid
          !! Completion flag.
       integer, intent(in) :: kp1
@@ -139,7 +138,7 @@ contains
       real(dp) :: confac, deltanorm, epslin, pnorm, temp1, temp2, tolnew
 
       ! If this is the first step, perform initializations.
-      if (jstart == 0) then
+      if (first_step) then
          solver%cj_setup = cj
          newton%jcalc = -1
          if (solver%iterative) newton%s = 1e2_dp

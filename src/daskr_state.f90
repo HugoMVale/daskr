@@ -12,9 +12,9 @@ module daskr_state
    use daskr_status_codes, only: idid_initial_conditions, idid_root_found, &
       idid_res_ierr_fatal, idid_step_taken, idid_too_many_steps, &
       idid_too_much_accuracy, idid_tout_reached, idid_roots_failed, idid_tstop_reached, &
-      idid_zero_weight, illegal_h0, illegal_ic_controls, illegal_roots_too_close, &
-      illegal_tout_behind_t, illegal_tout_equal_t, illegal_tout_too_close, &
-      illegal_tstop_behind_t, illegal_tstop_behind_tout, illegal_weight
+      idid_zero_weight, illegal_roots_too_close, illegal_tout_behind_t, &
+      illegal_tout_equal_t, illegal_tout_too_close, illegal_tstop_behind_t, &
+      illegal_tstop_behind_tout, illegal_weight
    use daskr_norms, only: error_weights, weighted_rms_norm, invert_weights
    use daskr_bdf, only: bdf_init, bdf_state, bdf_interpolate, bdf_step
    use daskr_nonlinear, only: newton_init, newton_state
@@ -71,8 +71,6 @@ module daskr_state
          !! Return after the initial condition calculation (`info(14)`).
       logical :: exclude_algebraic = .false.
          !! Exclude the algebraic variables from the error test (`info(16)`).
-      logical :: ic_controls_given = .false.
-         !! The controls of the initial condition calculation are given (`info(17)`).
       integer :: mxnit = 5
          !! Maximum number of Newton iterations per Jacobian evaluation in the initial
          !! condition calculation (`iwork(32)`).
@@ -133,14 +131,10 @@ module daskr_state
          !! Unit roundoff.
       real(dp) :: epcon = zero
          !! Convergence test constant of the Newton iteration.
-      real(dp) :: sqrtn = zero
-         !! Square root of `neq`.
-      real(dp) :: rsqrtn = zero
-         !! Reciprocal of the square root of `neq`.
       integer(int64) :: nstl = 0
          !! Number of steps taken at the start of the current call.
-      integer :: jstart = 0
-         !! `0` before the first step, `1` after it, `-1` after a failure.
+      logical :: first_step = .true.
+         !! This is a first call, and no step was taken yet (`jstart = 0` in DASKR).
       logical :: root_returned = .false.
          !! The last call returned at a root.
    contains
@@ -166,12 +160,11 @@ contains
       end if
    end function phi_columns
 
-   pure subroutine ic_defaults(iterative, mxnit, mxnj, mxnh, lsoff, epin)
+   pure subroutine ic_defaults(iterative, mxnit, mxnj, mxnh, epin)
    !! Default values of the controls of the initial condition calculation
-   !! (`info(17) = 0`), except `stptol` (see [[default_stptol]]).
+   !! (`info(17) = 0`) that are numbers, except `stptol` (see [[default_stptol]]).
       logical, intent(in) :: iterative
       integer, intent(out) :: mxnit, mxnj, mxnh
-      logical, intent(out) :: lsoff
       real(dp), intent(out) :: epin
 
       mxnit = 5
@@ -179,7 +172,6 @@ contains
       mxnj = 6
       if (iterative) mxnj = 2
       mxnh = 5
-      lsoff = .false.
       epin = 0.01_dp
    end subroutine ic_defaults
 
@@ -268,10 +260,9 @@ contains
 
    impure subroutine solver_state_run(self, problem, t, tout, y, ydot, rtol, atol, &
                                       jroot, idid, ierr, solver)
-   !! Integrates from `t` towards `tout`: the first call (`jstart = 0`) or a
-   !! continuation. On return, `idid` tells why it stopped, and `jstart` is `-1` after a
-   !! failure. `ierr /= 0` if the input is illegal, with a code of
-   !! `daskr_status_codes`; then the caller sets `idid` and `jstart`.
+   !! Integrates from `t` towards `tout`: the first call (`first_step`) or a
+   !! continuation. On return, `idid` tells why it stopped. `ierr /= 0` if the input is
+   !! illegal, with a code of `daskr_status_codes`; then the caller sets `idid`.
       class(solver_state), intent(inout) :: self
          !! The state.
       class(dae_problem), intent(inout) :: problem
@@ -298,24 +289,6 @@ contains
          !! Linear solver. Not in the state: a pure procedure cannot have an `intent(out)`
          !! argument with polymorphic components.
 
-      call run_steps(self, solver, problem, t, tout, y, ydot, rtol, atol, jroot, idid, ierr)
-   end subroutine solver_state_run
-
-   impure subroutine run_steps(state, solver, problem, t, tout, y, ydot, rtol, atol, &
-                               jroot, idid, ierr)
-   !! Prepares the integration (first call or continuation) and integrates. `ierr /= 0`
-   !! if the input is illegal. `solver` is the linear solver.
-      type(solver_state), intent(inout) :: state
-      type(linear_solver), intent(inout) :: solver
-      class(dae_problem), intent(inout) :: problem
-      real(dp), intent(inout) :: t
-      real(dp), intent(in) :: tout
-      real(dp), intent(inout) :: y(:), ydot(:)
-      real(dp), intent(inout) :: rtol(:), atol(:)
-      integer, intent(inout) :: jroot(:)
-      integer, intent(inout) :: idid
-      integer, intent(out) :: ierr
-
       logical :: finished
       real(dp) :: h, tn, tstop
 
@@ -324,21 +297,20 @@ contains
       tn = zero
 
       ! Prepare the integration. If this is enough to return, `finished` is set.
-      if (state%jstart == 0) then
-         call start_first_call(state, solver, problem, t, tout, y, ydot, rtol, atol, &
+      if (self%first_step) then
+         call start_first_call(self, solver, problem, t, tout, y, ydot, rtol, atol, &
                                idid, jroot, tn, h, tstop, ierr, finished)
       else
-         call start_continuation(state, problem, t, tout, y, ydot, idid, jroot, tn, h, &
+         call start_continuation(self, problem, t, tout, y, ydot, idid, jroot, tn, h, &
                                  tstop, ierr, finished)
       end if
       if (ierr /= 0) return
       if (.not. finished) then
-         call integrate(state, solver, problem, t, tout, y, ydot, rtol, atol, idid, &
+         call integrate(self, solver, problem, t, tout, y, ydot, rtol, atol, idid, &
                         jroot, tn, h, tstop)
       end if
-      state%root_returned = idid == idid_root_found
-
-   end subroutine run_steps
+      self%root_returned = idid == idid_root_found
+   end subroutine solver_state_run
 
    !--------------------------------------------------------------------------------------
    ! Start of the integration
@@ -386,21 +358,7 @@ contains
       state%uround = uround
       hmin = 4.0_dp*uround*max(abs(t), abs(tout))
 
-      ! Set/check `stptol` control for the initial condition calculation.
-      if (state%config%ic_mode /= 0) then
-         if (.not. state%config%ic_controls_given) then
-            state%config%stptol = default_stptol()
-         else if (state%config%stptol <= zero) then
-            ierr = illegal_ic_controls
-            return
-         end if
-      end if
-
-      ! Compute `epcon` and the square root of `neq` and its reciprocal, used inside the
-      ! iterative solver.
       state%epcon = 0.33_dp
-      state%sqrtn = sqrt(real(state%neq, dp))
-      state%rsqrtn = 1.0_dp/state%sqrtn
 
       ! Check initial interval to see that it is long enough.
       tdist = abs(tout - t)
@@ -494,10 +452,6 @@ contains
          h0 = state%config%h0
          if ((tout - t)*h0 < zero) then
             ierr = illegal_tout_behind_t
-            return
-         end if
-         if (h0 == zero) then
-            ierr = illegal_h0
             return
          end if
       else
@@ -861,7 +815,7 @@ contains
       integer, intent(inout) :: idid
       real(dp), intent(in) :: hmin
 
-      integer :: jstart
+      logical :: first_step
 
       ! A continuation before the first step, when the order is still `k = 0`, starts the
       ! steps as on the first call. DASKR documents this continuation after `idid = -2`
@@ -870,9 +824,9 @@ contains
       ! first call computed it with the step size `state%h_phi`, and this
       ! call can have changed `h` (`hmax`, `tstop`): rescale it, as `bdf_step` does
       ! when it retries the first step.
-      jstart = state%jstart
-      if (jstart /= 0 .and. state%bdf%k < 1) then
-         jstart = 0
+      first_step = state%first_step
+      if (.not. first_step .and. state%bdf%k < 1) then
+         first_step = .true.
          if (h /= state%h_phi) then
             state%bdf%phi(:, 2) = state%bdf%phi(:, 2)*(h/state%h_phi)
             state%h_phi = h
@@ -880,9 +834,9 @@ contains
       end if
 
       call bdf_step(tn, y, ydot, state%neq, problem, state%stats, solver, h, state%wt, &
-                    state%vt, jstart, idid, state%bdf, state%newton, hmin, state%uround, &
-                    state%config%epli, state%epcon, state%config%nonneg)
-      state%jstart = jstart
+                    state%vt, first_step, idid, state%bdf, state%newton, hmin, &
+                    state%uround, state%config%epli, state%epcon, state%config%nonneg)
+      state%first_step = first_step
    end subroutine take_step
 
    !--------------------------------------------------------------------------------------
@@ -1069,13 +1023,12 @@ contains
    end subroutine success_return
 
    pure subroutine failure_return(state, tn, h, t)
-   !! All unsuccessful returns other than for illegal input: `jstart = -1`, `t = tn`;
-   !! saves `tn` and `h`.
+   !! All unsuccessful returns other than for illegal input: `t = tn`; saves `tn` and
+   !! `h`.
       type(solver_state), intent(inout) :: state
       real(dp), intent(in) :: tn, h
       real(dp), intent(out) :: t
 
-      state%jstart = -1
       t = tn
       state%tn = tn
       state%h = h

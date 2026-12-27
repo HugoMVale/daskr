@@ -494,7 +494,7 @@ contains
          !! `0` success; `1` out of memory.
 
       integer :: i, mxnit, mxnj, mxnh
-      logical :: lsoff, uses_id
+      logical :: uses_id
       real(dp) :: epin
 
       allocate (opt%icnstr(neq), opt%id(neq), stat=ierr)
@@ -533,12 +533,11 @@ contains
       end if
 
       ! Initial condition controls; 0 means the default
-      call ic_defaults(iterative, mxnit, mxnj, mxnh, lsoff, epin)
+      call ic_defaults(iterative, mxnit, mxnj, mxnh, epin)
       if (config%initial_max_iterations /= 0) mxnit = config%initial_max_iterations
       if (config%initial_max_jacobians /= 0) mxnj = config%initial_max_jacobians
       if (config%initial_max_h /= 0) mxnh = config%initial_max_h
       if (config%initial_newton_factor /= zero) epin = config%initial_newton_factor
-      opt%ic_controls_given = .true.
       opt%mxnit = mxnit
       opt%mxnj = mxnj
       opt%mxnh = mxnh
@@ -828,17 +827,8 @@ contains
             ! Counters and flags, as DASKR does on a first call
             s%stats = daskr_statistics()
             s%bdf%k = 0
-            s%jstart = 0
-            if (c%iterative) then
-               s%yic = zero
-               s%ypic = zero
-            else
-               s%yic = s%bdf%phi(:, 3)
-               s%ypic = s%bdf%phi(:, 4)
-            end if
-         else
-            s%jstart = 1
          end if
+         s%first_step = self%first_call
          s%nstl = s%stats%nst
 
          idid = 1

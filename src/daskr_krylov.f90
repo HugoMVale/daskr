@@ -220,7 +220,6 @@ contains
       real(dp), intent(inout) :: b(system%neq)
       integer, intent(out) :: ierr
 
-      integer, parameter :: irst = 1
       integer :: iflag, lgmr, neq, npsol, nrsts
       real(dp) :: rhok
 
@@ -242,7 +241,7 @@ contains
          if (nrsts > 0) self%r(1:neq) = self%dl(1:neq)
          call gmres(neq, system, self%preconditioner, self%r, system%weights, self%maxl, &
                     self%kmp, system%tolerance, ierr, npsol, self%z, self%v, self%hes, &
-                    self%q, lgmr, self%wk, self%dl, rhok, iflag, irst, nrsts)
+                    self%q, lgmr, self%wk, self%dl, rhok, iflag, nrsts)
          system%iterations = system%iterations + lgmr
          system%preconditioner_solves = system%preconditioner_solves + npsol
          b = b + self%z
@@ -271,7 +270,7 @@ contains
    end subroutine krylov_solver_precondition
 
    impure subroutine gmres(neq, system, preconditioner, r, wght, maxl, kmp, epslin, ires, &
-                           npsol, z, v, hes, q, lgmr, wk, dl, rhok, iflag, irst, nrsts)
+                           npsol, z, v, hes, q, lgmr, wk, dl, rhok, iflag, nrsts)
    !! This routine solves the linear system \(A z = r\) using a scaled preconditioned
    !! version of the generalized minimum residual method. An initial guess of \(z=0\) is
    !! assumed.
@@ -332,8 +331,6 @@ contains
          !! (`rho`) is greater than or equal to old residual norm (`rnrm`), and the
          !! initial guess, `z = 0`, is returned. `3`: recoverable error in the preconditioner caused
          !! by the preconditioner being out of date. `-1`: unrecoverable error in the preconditioner.
-      integer, intent(in) :: irst
-         !! Restarting flag. If `irst > 0`, then restarting is being performed.
       integer, intent(in) :: nrsts
          !! Number of restarts on the current call to `gmres`. If `nrsts > 0`, then the
          !! residual `r` is already scaled, and so scaling of `r` is not necessary.
@@ -404,7 +401,7 @@ contains
          hes(ll + 1, ll) = snormw
 
          ! Call routine hessenberg_qr to update the factors of HES.
-         call hessenberg_qr(hes, maxlp1, ll, q, info, ll)
+         call hessenberg_qr(hes, maxlp1, ll, q, info)
          if (info == ll) then
             iflag = 2
             z = zero
@@ -455,27 +452,24 @@ contains
       end if
 
       ! The tolerance was not met, but the residual norm was reduced.
-      ! If performing restarting (IRST > 0) calculate the residual vector
-      ! RL and store it in the DL array.  If the incomplete version is
-      ! being used (KMP < MAXL) then DL has already been calculated.
+      ! Calculate the residual vector RL for a restart, and store it in the DL
+      ! array.  If the incomplete version is being used (KMP < MAXL) then DL has
+      ! already been calculated.
       iflag = 1
-      if (irst > 0) then
-
-         if (kmp == maxl) then
-            !  Calculate DL from the V(I)'s.
-            dl(1:neq) = v(1:neq, 1)
-            call dl_rotate(neq, maxl - 1, q, v, dl)
-            s = q(2*maxl)
-            c = q(2*maxl - 1)/snormw
-            do k = 1, neq
-               dl(k) = s*dl(k) + c*v(k, maxlp1)
-            end do
-         end if
-
-         ! Scale DL by RNRM*PROD to obtain the residual RL.
-         tem = rnorm*prod
-         dl(1:neq) = tem*dl(1:neq)
+      if (kmp == maxl) then
+         !  Calculate DL from the V(I)'s.
+         dl(1:neq) = v(1:neq, 1)
+         call dl_rotate(neq, maxl - 1, q, v, dl)
+         s = q(2*maxl)
+         c = q(2*maxl - 1)/snormw
+         do k = 1, neq
+            dl(k) = s*dl(k) + c*v(k, maxlp1)
+         end do
       end if
+
+      ! Scale DL by RNRM*PROD to obtain the residual RL.
+      tem = rnorm*prod
+      dl(1:neq) = tem*dl(1:neq)
 
       ! Compute the approximation ZL to the solution.
       call gmres_solution(neq, lgmr, maxlp1, rnorm, hes, q, r, v, wght, z)
@@ -711,14 +705,13 @@ contains
 
    end subroutine orthogonalize
 
-   pure subroutine hessenberg_qr(a, lda, n, q, info, ijob)
-   !! This routine performs a QR decomposition of an upper Hessenberg matrix `a` using
-   !! Givens rotations. There are two options available:
+   pure subroutine hessenberg_qr(a, lda, n, q, info)
+   !! This routine updates the QR decomposition of an upper Hessenberg matrix `a`, using
+   !! Givens rotations, after a row and a column were added to it. For `n = 1`, it is the
+   !! first decomposition.
    !!
-   !! 1. Performing a fresh decomposition;
-   !! 2. Updating the QR factors by adding a row and a column to the matrix `a`.
-   !!
-   !! In DASKR: `DHEQR`.
+   !! In DASKR: `DHEQR` (with `ijob >= 2`; `ijob = 1`, a new decomposition of the whole
+   !! matrix, was used only for `n = 1`).
 
 
       integer, intent(in) :: lda
@@ -726,88 +719,42 @@ contains
       integer, intent(in) :: n
          !! Number of columns in `a` (originally a matrix with shape `(n+1, n)`).
       real(dp), intent(inout) :: a(lda, n)
-         !! On entry, the Hessenberg matrix to be decomposed. On return, the upper
-         !! triangular matrix R from the QR decomposition of `a`.
+         !! On entry, the matrix R of the first `n - 1` columns, and the new column of
+         !! the Hessenberg matrix. On return, the matrix R of the `n` columns.
       real(dp), intent(inout) :: q(2*n)
          !! Coefficients of the Givens rotations used in decomposing `a`.
       integer, intent(out) :: info
          !! Info flag.
          !! `info = 0`, if successful.
-         !! `info = k`, if `a(k,k) = 0`; this is not an error condition for this
+         !! `info = n`, if `a(n,n) = 0`; this is not an error condition for this
          !! subroutine, but it does indicate that `hessenberg_solve` will divide by zero
          !! if called.
-      integer, intent(in) :: ijob
-         !! Job flag.
-         !! `ijob = 1`, means that a fresh decomposition of the matrix `a` is desired.
-         !! `ijob >= 2`, means that the current decomposition of `a` will be updated by
-         !! the addition of a row and a column.
 
-      integer :: i, iq, j, k, km1, nm1
+      integer :: i, iq, k
       real(dp) :: c, s, t1, t2
 
-      ! A new factorization is desired.
-      if (ijob == 1) then
+      ! Multiply the new column by the N-1 previous Givens rotations.
+      do k = 1, n - 1
+         i = 2*(k - 1) + 1
+         t1 = a(k, n)
+         t2 = a(k + 1, n)
+         c = q(i)
+         s = q(i + 1)
+         a(k, n) = c*t1 - s*t2
+         a(k + 1, n) = s*t1 + c*t2
+      end do
 
-         ! QR decomposition without pivoting.
-         info = 0
-         do k = 1, n
-
-            km1 = k - 1
-
-            ! Compute Kth column of R.
-            ! First, multiply the Kth column of A by the previous K-1 Givens rotations.
-            do j = 1, km1
-               i = 2*(j - 1) + 1
-               t1 = a(j, k)
-               t2 = a(j + 1, k)
-               c = q(i)
-               s = q(i + 1)
-               a(j, k) = c*t1 - s*t2
-               a(j + 1, k) = s*t1 + c*t2
-            end do
-
-            ! Compute Givens components C and S.
-            iq = 2*km1 + 1
-            t1 = a(k, k)
-            t2 = a(k + 1, k)
-            call givens(t1, t2, c, s)
-            q(iq) = c
-            q(iq + 1) = s
-            a(k, k) = c*t1 - s*t2
-            if (a(k, k) == zero) info = k
-         end do
-
-         ! The old factorization of A will be updated.  A row and a column
-         ! has been added to the matrix A.
-         ! N by N-1 is now the old size of the matrix.
-      else if (ijob >= 2) then
-
-         nm1 = n - 1
-
-         ! Multiply the new column by the N previous Givens rotations.
-         do k = 1, nm1
-            i = 2*(k - 1) + 1
-            t1 = a(k, n)
-            t2 = a(k + 1, n)
-            c = q(i)
-            s = q(i + 1)
-            a(k, n) = c*t1 - s*t2
-            a(k + 1, n) = s*t1 + c*t2
-         end do
-
-         ! Complete update of decomposition by forming last Givens rotation,
-         ! and multiplying it times the column vector (A(N,N),A(NP1,N)).
-         info = 0
-         t1 = a(n, n)
-         t2 = a(n + 1, n)
-         call givens(t1, t2, c, s)
-         iq = 2*n - 1
-         q(iq) = c
-         q(iq + 1) = s
-         a(n, n) = c*t1 - s*t2
-         if (a(n, n) == zero) info = n
-
-      end if
+      ! Complete update of decomposition by forming last Givens rotation,
+      ! and multiplying it times the column vector (A(N,N),A(NP1,N)).
+      info = 0
+      t1 = a(n, n)
+      t2 = a(n + 1, n)
+      call givens(t1, t2, c, s)
+      iq = 2*n - 1
+      q(iq) = c
+      q(iq + 1) = s
+      a(n, n) = c*t1 - s*t2
+      if (a(n, n) == zero) info = n
 
    end subroutine hessenberg_qr
 
