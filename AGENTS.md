@@ -16,10 +16,15 @@ export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"   # or: micromamba
 ## Source layout
 
 ```
-src/        — library source files
+src/        — library source files, with the C entry points (daskr_capi.f90)
+c/          — C header, and the tests and examples of the C API
 test/       — tests (test_*.f90)
 example/    — example programs
 extras/     — linear solvers that need other libraries (LAPACK, KLU, SuperLU), each one a library of its own
+export/     — lists of the symbols that the shared library exports
+doc/        — guides, pages of the FORD site
+media/      — figure of the README
+benchmark/  — comparison with SUNDIALS IDA and the original DASKR (CI does not build it)
 scripts/    — installation and development scripts
 original/   — untouched DASKR distribution: the reference for the numerical behavior
 ```

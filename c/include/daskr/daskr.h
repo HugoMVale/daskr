@@ -100,7 +100,8 @@ enum daskr_status_code {
     DASKR_CALLBACK_STOP = -11,
     /** The calculation of the initial conditions failed. */
     DASKR_INITIAL_CONDITIONS_FAILED = -12,
-    /** The preconditioner failed (`solve` returned a negative value). */
+    /** `solve` of the preconditioner, or of an iterative user-written linear solver, returned
+     *  a negative value. */
     DASKR_PSOLVE_FAILED = -13,
     /** The Krylov iteration did not converge, or `solve` of a user-written linear solver
      *  returned a positive value repeatedly. */
@@ -125,8 +126,7 @@ enum daskr_status_code {
  * @brief Reasons of DASKR_ILLEGAL_INPUT, given by daskr_status_detail().
  *
  * The values 1 to 31 are the message numbers of the original DASKR (those that concern only
- * its calling sequence cannot occur), 40 to 49 those of the Fortran API, 50 and above those
- * of the C API.
+ * its calling sequence cannot occur), 40 and above those of this library.
  */
 enum daskr_illegal_reason {
     /** No illegal input. */
@@ -366,7 +366,7 @@ typedef struct {
     /** Initial conditions: factor of the convergence test; 0: 0.01. */
     double initial_newton_factor;
     /** Initial conditions: tolerance of the step; 0: the unit roundoff to the power
-     *  2/3. */
+     *  0.6667. */
     double initial_step_tolerance;
 } daskr_config;
 

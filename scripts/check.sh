@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Builds and tests four configurations at the same time, each in its own directory under
 # build/check/:
-#   gf-debug   gfortran, debug, bounds checking, examples,
-#                      DASKR_STRICT=1
-#   gf-release         gfortran, release
-#   flang-debug  flang, debug, examples
-#   gf-shared          gfortran, debug, shared library (tests the export list)
+#   gf-debug      gfortran, debug, bounds checking, examples, DASKR_STRICT=1
+#   gf-release    gfortran, release
+#   flang-debug   flang, debug, examples
+#   gf-shared     gfortran, debug, shared library (tests the export list)
 # Run it from anywhere. It prints a short summary, and the end of the log of what failed.
 # The exit status is nonzero if any configuration failed.
 #
@@ -20,7 +19,7 @@ export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"
 out="$root/build/check"
 mkdir -p "$out"
 
-# name | compiler | buildtype | extra meson options | strict | examples
+# name | compiler | buildtype | extra meson options | strict
 configs=(
    "gf-debug|gfortran|debug|-Dbuild_examples=true -Dfortran_args=-fcheck=bounds|1"
    "gf-release|gfortran|release||0"
@@ -39,7 +38,6 @@ run_config() {
          # shellcheck disable=SC2206
          [[ -n "$extra" ]] && args+=($extra)
          if [[ "$compiler" == "flang" ]]; then
-            mkdir -p "$out"
             printf "[binaries]\nc = 'clang'\nfortran = 'flang'\n" > "$out/$name.ini"
             args+=(--native-file "$out/$name.ini")
          fi

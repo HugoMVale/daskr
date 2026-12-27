@@ -189,13 +189,10 @@ contains
          jig(j) = ng
       end do
 
-      ! I couldn't tell for sure if the original intention was to roundoff or truncate...
-      ! I assumed the latter, while fixing the mixed precision issues.
+      ! The representative index is the middle of the group, truncated, as in DASKR.
       do ig = 1, ngm1
-         !jr(ig) = 0.5d0 + (real(ig) - 0.5d0)*real(mper)
          jr(ig) = int(half + (real(ig, dp) - half)*mper)
       end do
-      !jr(ng) = 0.5d0*real(1 + ngm1*mper + m)
       jr(ng) = int(half*(1 + ngm1*mper + m))
 
    end subroutine set_grouping
@@ -244,10 +241,6 @@ contains
          do igx = 1, ngx
             jx = jxr(igx)
             j0 = j00 + (jx - 1)*mp
-            ! If R0 has not been set previously as an array of length NEQ, it can
-            ! be set here, as an array of length MP, with the call
-            !    CALL RBLOCK (T, JX, JY, U(J0+1), R0)
-            ! In this case, change R0(J0+I) below to R0(I).
             do js = 1, mp
                j = j0 + js
                uj = u(j)
