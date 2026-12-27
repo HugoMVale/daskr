@@ -1521,6 +1521,10 @@ contains
       c%h0 = 1.0e-6_dp
       c%max_order = 3
       call run_case(c, 'robertson hmax h0 max_order')
+      c%set_hmax = -1
+      c%max_order = 2
+      c%set_order = 3
+      call run_case(c, 'robertson set_max_order above initialize')
 
       ! Too many steps, too much accuracy
       c = new_case(1)

@@ -2,7 +2,13 @@
 title: Migration
 ---
 
-How to change a program that uses version 0.2.0, or the original DASKR (Fortran 77).
+How to change a program that uses an older version, or the original DASKR (Fortran 77).
+
+## Behavior that has changed since 0.3.0
+
+- `set_max_order` (in C, `daskr_set_max_order`) never accepts an order above the `max_order` given to
+  `initialize`. With a direct solver, it accepted 3 even if `max_order` was 1 or 2. To raise the
+  order later, give the highest one to `initialize`, and lower it with `set_max_order` after `start`.
 
 ## Behavior that has changed since 0.2.0
 

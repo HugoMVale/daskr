@@ -241,6 +241,11 @@ int main(void)
     config.max_order = 6;
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, NULL, &config),
                  DASKR_ILLEGAL_MAX_ORDER, "order");
+    config.max_order = 2;
+    CHECK(INITIALIZE(s, 3, 0, NULL, &config) == DASKR_SUCCESS);
+    CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_SUCCESS);
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_set_max_order(s, 3),
+                 DASKR_ILLEGAL_ORDER_CHANGE, "order");
     config.max_order = 5;
     config.initial_conditions = DASKR_IC_ALGEBRAIC;
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, NULL, &config),

@@ -32,7 +32,7 @@ module daskr_api
    use daskr_solver_types, only: base_linear_solver, dense_solver
    use daskr_norms, only: check_initial_constraints
    use daskr_state, only: solver_options, solver_state, solver_state_init, &
-      release_state, copy_options, phi_columns, ic_defaults, default_stptol
+      release_state, copy_options, ic_defaults, default_stptol
    implicit none
    private
 
@@ -552,10 +552,8 @@ contains
       integer, intent(out) :: ierr
          !! `0` success; `1` out of memory (the state is then empty).
 
-      integer :: ncphi
-
-      ncphi = phi_columns(self%options%max_order, self%options%iterative)
-      call solver_state_init(self%state, self%neq, self%nroots, ncphi, &
+      call solver_state_init(self%state, self%neq, self%nroots, &
+                             self%options%max_order + 1, &
                              self%options%exclude_algebraic, ierr)
       if (ierr /= 0) return
       call copy_options(self%state%config, self%options)
@@ -869,10 +867,9 @@ contains
 
    impure function daskr_solver_set_max_order(self, max_order) result(status)
    !! Changes the maximum order between calls. It cannot exceed the value of
-   !! `initialize`, which sized the arrays (for a direct linear solver, 3 is always
-   !! possible), and it cannot be lower than the order of the next step, because the
-   !! method does not lower the order by itself (the original DASKR then reads and writes
-   !! outside of its arrays; this procedure refuses).
+   !! `initialize`, which sized the arrays, and it cannot be lower than the order of the
+   !! next step, because the method does not lower the order by itself (the original DASKR
+   !! then reads and writes outside of its arrays; this procedure refuses).
       class(daskr_solver), intent(inout) :: self
       integer, intent(in) :: max_order
          !! Maximum order, `1:5`.
@@ -884,7 +881,7 @@ contains
          status = illegal(illegal_maxord)
          return
       end if
-      if (max_order + 1 > size(self%state%bdf%phi, 2) &
+      if (max_order > self%options%max_order &
           .or. max_order < self%state%bdf%k) then
          status = illegal(illegal_order_change)
          return
