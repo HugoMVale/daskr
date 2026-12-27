@@ -17,6 +17,14 @@ change.
 
 ### Changed
 
+- **Breaking, C API**: `DASKR_ABI_VERSION` is 3. `daskr_krylov_options` and `daskr_ilu_options` have a
+  member `size`, and `daskr_krylov_options_defaults` and `daskr_ilu_options_defaults` receive it. So
+  new options will not break programs that are already compiled.
+- **Breaking, C API**: `DASKR_ILLEGAL_PRECONDITIONER` is 47, as in Fortran, instead of 53.
+- **Breaking, C API**: the experimental solvers with your own factorization have names with `user`, as
+  `daskr_user_solver`: `daskr_user_dense_solver`, `daskr_user_banded_solver`, `daskr_user_sparse_solver`,
+  `daskr_user_matrix_functions` and `daskr_user_sparse_functions`.
+  [Migration](https://hugomvale.github.io/daskr/page/migration.html) has the old names.
 - The oldest version of gfortran that is tested is 13, instead of 12.
 - `set_max_order` (in C, `daskr_set_max_order`) never accepts an order above the `max_order` of
   `initialize`. With a direct solver, it accepted 3 even if `max_order` was 1 or 2.

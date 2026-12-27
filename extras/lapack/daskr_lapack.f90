@@ -5,7 +5,7 @@ module daskr_lapack
 !! many zeros, which LINPACK skips.
 !!
 !! The functions `daskr_lapack_*` are those of the C header `daskr/daskr_lapack.h`. They
-!! use the C functions `daskr_custom_dense_solver` and `daskr_custom_banded_solver`.
+!! use the C functions `daskr_user_dense_solver` and `daskr_user_banded_solver`.
 
    use daskr, only: banded_solver, dense_solver, jac_t
    use daskr_capi, only: matrix_c, matrix_functions_c
@@ -79,20 +79,20 @@ module daskr_lapack
          integer, intent(out) :: info
       end subroutine dgbtrs
 
-      impure function daskr_custom_dense_solver(jac, functions, data) bind(C)
+      impure function daskr_user_dense_solver(jac, functions, data) bind(C)
          import :: c_funptr, c_ptr
          type(c_funptr), value :: jac
          type(c_ptr), value :: functions, data
-         type(c_ptr) :: daskr_custom_dense_solver
-      end function daskr_custom_dense_solver
+         type(c_ptr) :: daskr_user_dense_solver
+      end function daskr_user_dense_solver
 
-      impure function daskr_custom_banded_solver(ml, mu, jac, functions, data) bind(C)
+      impure function daskr_user_banded_solver(ml, mu, jac, functions, data) bind(C)
          import :: c_funptr, c_int, c_ptr
          integer(c_int), value :: ml, mu
          type(c_funptr), value :: jac
          type(c_ptr), value :: functions, data
-         type(c_ptr) :: daskr_custom_banded_solver
-      end function daskr_custom_banded_solver
+         type(c_ptr) :: daskr_user_banded_solver
+      end function daskr_user_banded_solver
 
    end interface
 
@@ -173,7 +173,7 @@ contains
 
       functions%factorize = c_funloc(daskr_lapack_dense_factorize)
       functions%solve = c_funloc(daskr_lapack_dense_solve)
-      solver = daskr_custom_dense_solver(jac, c_loc(functions), c_null_ptr)
+      solver = daskr_user_dense_solver(jac, c_loc(functions), c_null_ptr)
    end function daskr_lapack_dense_solver
 
    impure function daskr_lapack_banded_solver(ml, mu, jac) result(solver) bind(C)
@@ -187,7 +187,7 @@ contains
 
       functions%factorize = c_funloc(daskr_lapack_banded_factorize)
       functions%solve = c_funloc(daskr_lapack_banded_solve)
-      solver = daskr_custom_banded_solver(ml, mu, jac, c_loc(functions), c_null_ptr)
+      solver = daskr_user_banded_solver(ml, mu, jac, c_loc(functions), c_null_ptr)
    end function daskr_lapack_banded_solver
 
    impure subroutine arrays(matrix, values, pivots)

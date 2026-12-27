@@ -4,10 +4,10 @@ module daskr_capi
 !!
 !! This module declares the interoperable types of the header (`daskr_config`,
 !! `daskr_statistics`, `daskr_krylov_options`, `daskr_ilu_options`, `daskr_newton_system`,
-!! `daskr_user_solver_functions`, `daskr_user_preconditioner_functions`,
-!! `daskr_matrix`, `daskr_matrix_functions`, `daskr_sparse_matrix`,
-!! `daskr_sparse_solver_functions`) and the interfaces of the C callbacks. The layouts must match the header exactly: a change of one of them
-!! is a change of the ABI (`DASKR_ABI_VERSION`).
+!! `daskr_user_solver_functions`, `daskr_user_preconditioner_functions`, `daskr_matrix`,
+!! `daskr_user_matrix_functions`, `daskr_sparse_matrix`, `daskr_user_sparse_functions`)
+!! and the interfaces of the C callbacks. The layouts must match the header exactly: a
+!! change of one of them is a change of the ABI (`DASKR_ABI_VERSION`).
 !!
 !! A `daskr_linear_solver *` and a `daskr_preconditioner *` of the header are objects of
 !! `linear_solver_handle` and `preconditioner_handle`, which hold an object of the
@@ -45,10 +45,9 @@ module daskr_capi
       sparse_functions_c, c_sparse_solver
    public :: res_c, jac_c, sparse_jac_c, roots_c
    public :: ABI_VERSION
-   public :: c_illegal_null_handle, c_illegal_null_pointer, c_illegal_preconditioner, &
-      DASKR_ILLEGAL_REENTRANT_CALL
+   public :: c_illegal_null_handle, c_illegal_null_pointer, DASKR_ILLEGAL_REENTRANT_CALL
 
-   integer(c_int), parameter :: ABI_VERSION = 2
+   integer(c_int), parameter :: ABI_VERSION = 3
       !! Version of the ABI; equal to `DASKR_ABI_VERSION` of the header.
 
    ! Reasons of illegal input of the C API (`enum daskr_illegal_reason`, from 50)
@@ -56,8 +55,6 @@ module daskr_capi
       !! The handle is NULL.
    integer, parameter :: c_illegal_null_pointer = 51
       !! A required pointer argument or member of the configuration is NULL.
-   integer, parameter :: c_illegal_preconditioner = 53
-      !! An option of the preconditioner is illegal.
 
    type, bind(C) :: config_c
    !! `daskr_config` of the header.
@@ -104,6 +101,7 @@ module daskr_capi
 
    type, bind(C) :: krylov_options_c
    !! `daskr_krylov_options` of the header.
+      integer(c_size_t) :: size = 0
       integer(c_int) :: max_dimension = 0
       integer(c_int) :: orthogonalization = 0
       integer(c_int) :: max_restarts = 5
@@ -112,6 +110,7 @@ module daskr_capi
 
    type, bind(C) :: ilu_options_c
    !! `daskr_ilu_options` of the header.
+      integer(c_size_t) :: size = 0
       integer(c_int) :: ml = 0
       integer(c_int) :: mu = 0
       integer(c_int) :: lenpfac = 0
@@ -183,7 +182,7 @@ module daskr_capi
    end type matrix_c
 
    type, bind(C) :: matrix_functions_c
-   !! `daskr_matrix_functions` of the header.
+   !! `daskr_user_matrix_functions` of the header.
       type(c_funptr) :: initialize = c_null_funptr
          !! `matrix_initialize_c`.
       type(c_funptr) :: factorize = c_null_funptr
@@ -204,7 +203,7 @@ module daskr_capi
    end type sparse_matrix_c
 
    type, bind(C) :: sparse_functions_c
-   !! `daskr_sparse_solver_functions` of the header.
+   !! `daskr_user_sparse_functions` of the header.
       type(c_funptr) :: initialize = c_null_funptr
          !! `matrix_initialize_c`.
       type(c_funptr) :: factorize = c_null_funptr
@@ -302,7 +301,7 @@ module daskr_capi
       end function solver_solve_c
 
       impure function matrix_initialize_c(matrix, data, memory) result(ierr) bind(C)
-      !! `initialize` of `daskr_matrix_functions` and `daskr_sparse_solver_functions`.
+      !! `initialize` of `daskr_user_matrix_functions` and `daskr_user_sparse_functions`.
          import :: c_int, c_ptr
          type(c_ptr), value :: matrix
             !! A [[matrix_c]] or [[sparse_matrix_c]].
@@ -312,7 +311,7 @@ module daskr_capi
       end function matrix_initialize_c
 
       impure function matrix_factorize_c(matrix, memory) result(ierr) bind(C)
-      !! `factorize` of `daskr_matrix_functions`.
+      !! `factorize` of `daskr_user_matrix_functions`.
          import :: c_int, c_ptr, matrix_c
          type(matrix_c), intent(in) :: matrix
          type(c_ptr), value :: memory
@@ -320,7 +319,7 @@ module daskr_capi
       end function matrix_factorize_c
 
       impure function matrix_solve_c(matrix, b, memory) result(ierr) bind(C)
-      !! `solve` of `daskr_matrix_functions`.
+      !! `solve` of `daskr_user_matrix_functions`.
          import :: c_double, c_int, c_ptr, matrix_c
          type(matrix_c), intent(in) :: matrix
          real(c_double), intent(inout) :: b(*)
@@ -329,7 +328,7 @@ module daskr_capi
       end function matrix_solve_c
 
       impure function sparse_factorize_c(matrix, memory) result(ierr) bind(C)
-      !! `factorize` of `daskr_sparse_solver_functions`.
+      !! `factorize` of `daskr_user_sparse_functions`.
          import :: c_int, c_ptr, sparse_matrix_c
          type(sparse_matrix_c), intent(in) :: matrix
          type(c_ptr), value :: memory
@@ -337,7 +336,7 @@ module daskr_capi
       end function sparse_factorize_c
 
       impure function sparse_solve_c(matrix, b, memory) result(ierr) bind(C)
-      !! `solve` of `daskr_sparse_solver_functions`.
+      !! `solve` of `daskr_user_sparse_functions`.
          import :: c_double, c_int, c_ptr, sparse_matrix_c
          type(sparse_matrix_c), intent(in) :: matrix
          real(c_double), intent(inout) :: b(*)
@@ -444,11 +443,15 @@ module daskr_capi
          !! calls `jac`.
       type(c_funptr) :: jac = c_null_funptr
          !! [[jac_c]] or [[sparse_jac_c]]; else `c_null_funptr`.
+      logical :: legal_size = .true.
+         !! `size` of the options, also of those of the preconditioner, was right.
    end type linear_solver_handle
 
    type :: preconditioner_handle
    !! What a `daskr_preconditioner *` points to.
       class(base_preconditioner), allocatable :: preconditioner
+      logical :: legal_size = .true.
+         !! `size` of the options was right.
    end type preconditioner_handle
 
    type :: capi_context
@@ -1105,7 +1108,7 @@ contains
    end subroutine store
 
    impure subroutine reject(ctx, reason, text, code)
-   !! Stores an illegal input of the C API (`reason` >= 50, with its `text`); `code` is
+   !! Stores an illegal input of the C API (`reason`, with its `text`); `code` is
    !! `DASKR_ILLEGAL_INPUT`. A call that is rejected because the handle is busy also
    !! comes here: it stores only the code, the reason and the text, which the running call
    !! overwrites when it returns; nothing else of the handle is touched.
@@ -1248,12 +1251,15 @@ contains
 
       type(krylov_solver) :: solver
       type(preconditioner_handle), pointer :: p
-      type(krylov_options_c), pointer :: o
+      type(linear_solver_handle), pointer :: ls
+      type(krylov_options_c), target :: o
+      logical :: legal
       integer :: ierr
 
       h = c_null_ptr
+      legal = .true.
       if (c_associated(options)) then
-         call c_f_pointer(options, o)
+         call read_options(options, c_loc(o), c_sizeof(o), legal)
          solver%max_dimension = o%max_dimension
          solver%orthogonalization = o%orthogonalization
          solver%max_restarts = o%max_restarts
@@ -1261,18 +1267,23 @@ contains
       end if
       if (c_associated(preconditioner)) then
          call c_f_pointer(preconditioner, p)
+         legal = legal .and. p%legal_size
          call p%preconditioner%clone(solver%preconditioner, ierr)
          if (ierr /= 0) return
       end if
       h = new_linear_solver(solver, c_null_funptr)
+      if (c_associated(h)) then
+         call c_f_pointer(h, ls)
+         ls%legal_size = legal
+      end if
       ! (See `release_linear_solver`)
       if (allocated(solver%preconditioner)) deallocate (solver%preconditioner)
    end function daskr_krylov_solver
 
-   impure function daskr_custom_dense_solver(jac, functions, data) result(h) &
-      bind(C, name='daskr_custom_dense_solver')
-   !! `daskr_custom_dense_solver`: NULL if memory runs out. Without functions, an object that
-   !! `daskr_initialize` rejects.
+   impure function daskr_user_dense_solver(jac, functions, data) result(h) &
+      bind(C, name='daskr_user_dense_solver')
+   !! `daskr_user_dense_solver`: NULL if memory runs out. Without functions, an object
+   !! that `daskr_initialize` rejects.
       type(c_funptr), value :: jac
       type(c_ptr), value :: functions
       type(c_ptr), value :: data
@@ -1288,11 +1299,11 @@ contains
       solver%memory%data = data
       if (c_associated(jac)) solver%jac => ctx_jac
       h = new_linear_solver(solver, jac)
-   end function daskr_custom_dense_solver
+   end function daskr_user_dense_solver
 
-   impure function daskr_custom_banded_solver(ml, mu, jac, functions, data) result(h) &
-      bind(C, name='daskr_custom_banded_solver')
-   !! `daskr_custom_banded_solver`: as `daskr_custom_dense_solver`.
+   impure function daskr_user_banded_solver(ml, mu, jac, functions, data) result(h) &
+      bind(C, name='daskr_user_banded_solver')
+   !! `daskr_user_banded_solver`: as `daskr_user_dense_solver`.
       integer(c_int), value :: ml
       integer(c_int), value :: mu
       type(c_funptr), value :: jac
@@ -1312,12 +1323,12 @@ contains
       solver%mu = mu
       if (c_associated(jac)) solver%jac => ctx_jac
       h = new_linear_solver(solver, jac)
-   end function daskr_custom_banded_solver
+   end function daskr_user_banded_solver
 
-   impure function daskr_sparse_solver(neq, colptr, rowind, jac, functions, data) &
-      result(h) bind(C, name='daskr_sparse_solver')
-   !! `daskr_sparse_solver`: NULL if memory runs out. With an illegal pattern, or without
-   !! functions, an object that `daskr_initialize` rejects.
+   impure function daskr_user_sparse_solver(neq, colptr, rowind, jac, functions, data) &
+      result(h) bind(C, name='daskr_user_sparse_solver')
+   !! `daskr_user_sparse_solver`: NULL if memory runs out. With an illegal pattern, or
+   !! without functions, an object that `daskr_initialize` rejects.
       integer(c_int), value :: neq
       type(c_ptr), value :: colptr
       type(c_ptr), value :: rowind
@@ -1363,7 +1374,7 @@ contains
          end if
       end if
       h = new_linear_solver(solver, jac)
-   end function daskr_sparse_solver
+   end function daskr_user_sparse_solver
 
    impure function daskr_user_solver(functions, data) result(h) &
       bind(C, name='daskr_user_solver')
@@ -1435,16 +1446,17 @@ contains
       deallocate (p)
    end subroutine daskr_linear_solver_destroy
 
-   impure subroutine daskr_krylov_options_defaults(options) &
+   impure subroutine daskr_krylov_options_defaults(options, size) &
       bind(C, name='daskr_krylov_options_defaults')
    !! `daskr_krylov_options_defaults`: the defaults of [[krylov_solver]].
       type(c_ptr), value :: options
+      integer(c_size_t), value :: size
 
-      type(krylov_options_c), pointer :: o
+      type(krylov_options_c), target :: o
 
-      if (.not. c_associated(options)) return
-      call c_f_pointer(options, o)
-      o = krylov_options_c()
+      if (.not. c_associated(options) .or. size < c_sizeof(size)) return
+      o%size = size
+      call copy_out(c_loc(o), c_sizeof(o), options, size)
    end subroutine daskr_krylov_options_defaults
 
    impure function daskr_user_preconditioner(functions, data) result(h) &
@@ -1488,10 +1500,13 @@ contains
       type(c_ptr) :: h
 
       type(ilu_preconditioner) :: preconditioner
-      type(ilu_options_c), pointer :: o
+      type(preconditioner_handle), pointer :: p
+      type(ilu_options_c), target :: o
+      logical :: legal
 
+      legal = .true.
       if (c_associated(options)) then
-         call c_f_pointer(options, o)
+         call read_options(options, c_loc(o), c_sizeof(o), legal)
          preconditioner%options%ml = o%ml
          preconditioner%options%mu = o%mu
          preconditioner%options%lenpfac = o%lenpfac
@@ -1506,6 +1521,10 @@ contains
          preconditioner%options%permtol = o%permtol
       end if
       h = new_preconditioner(preconditioner)
+      if (c_associated(h)) then
+         call c_f_pointer(h, p)
+         p%legal_size = legal
+      end if
    end function daskr_ilu_preconditioner
 
    impure function new_preconditioner(preconditioner) result(h)
@@ -1540,16 +1559,17 @@ contains
       deallocate (p)
    end subroutine daskr_preconditioner_destroy
 
-   impure subroutine daskr_ilu_options_defaults(options) &
+   impure subroutine daskr_ilu_options_defaults(options, size) &
       bind(C, name='daskr_ilu_options_defaults')
    !! `daskr_ilu_options_defaults`: the defaults of [[ilu_options]].
       type(c_ptr), value :: options
+      integer(c_size_t), value :: size
 
-      type(ilu_options_c), pointer :: o
+      type(ilu_options_c), target :: o
 
-      if (.not. c_associated(options)) return
-      call c_f_pointer(options, o)
-      o = ilu_options_c()
+      if (.not. c_associated(options) .or. size < c_sizeof(size)) return
+      o%size = size
+      call copy_out(c_loc(o), c_sizeof(o), options, size)
    end subroutine daskr_ilu_options_defaults
 
    impure function daskr_initialize(s, res, neq, config, roots, nroots, linear_solver, &
@@ -1566,7 +1586,7 @@ contains
       integer(c_int) :: code
 
       type(capi_context), pointer :: ctx
-      type(config_c) :: cfg
+      type(config_c), target :: cfg
       type(linear_solver_handle), pointer :: ls
       type(daskr_config) :: fc
       logical :: legal
@@ -1580,7 +1600,7 @@ contains
          call null_pointer(ctx, 'the argument config', code)
          return
       end if
-      call read_config(config, cfg, legal)
+      call read_options(config, c_loc(cfg), c_sizeof(cfg), legal)
       if (.not. legal) then
          call reject(ctx, DASKR_ILLEGAL_SIZE, &
                      'config->size: use daskr_config_defaults()', code)
@@ -1604,6 +1624,14 @@ contains
           .or. lacks_function(ls)) then
          call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, DASKR_ILLEGAL_CALLBACK), code)
          return
+      end if
+      if (associated(ls)) then
+         if (.not. ls%legal_size) then
+            call reject(ctx, DASKR_ILLEGAL_SIZE, 'options->size: use '// &
+                        'daskr_krylov_options_defaults() or '// &
+                        'daskr_ilu_options_defaults()', code)
+            return
+         end if
       end if
 
       ! What the Fortran API cannot see
@@ -1644,7 +1672,7 @@ contains
       if (status%code == DASKR_ILLEGAL_INPUT .and. &
           status%detail == DASKR_ILLEGAL_PRECONDITIONER) then
          call find_illegal_option(ls%solver, n, name)
-         call reject(ctx, c_illegal_preconditioner, &
+         call reject(ctx, DASKR_ILLEGAL_PRECONDITIONER, &
                      'illegal '//trim(name)//' of the preconditioner', code)
          return
       end if
@@ -1732,30 +1760,34 @@ contains
       end do
    end subroutine copy_out
 
-   impure subroutine read_config(src, cfg, legal)
-   !! Copies the configuration of the program, whose first member is its size. The members that
-   !! an older program does not have keep their default values. Those that this version of
-   !! the library does not know must be zero.
+   impure subroutine read_options(src, dst, own, legal)
+   !! Copies a structure of options of the program, whose first member is its size. The
+   !! members that an older program does not have keep their default values. Those that
+   !! this version of the library does not know must be zero.
       type(c_ptr), intent(in) :: src
-      type(config_c), target, intent(out) :: cfg
+      type(c_ptr), intent(in) :: dst
+         !! Structure of the library, with the default values.
+      integer(c_size_t), intent(in) :: own
+         !! Size of `dst` in bytes.
       logical, intent(out) :: legal
+         !! `.false.`: `size` is wrong, or an unknown member is not zero.
 
       type(c_ptr) :: unused
       character(kind=c_char), pointer :: from(:)
       integer(c_size_t), pointer :: n
-      integer(c_size_t) :: i, own
+      integer(c_size_t) :: i
 
       call c_f_pointer(src, n)
-      own = c_sizeof(cfg)
-      ! (More than 64 kB: `size` was not set. Less than up to `atol`: useless)
+      ! (More than 64 kB: `size` was not set. No structure was ever smaller than the lower
+      ! limit)
       legal = n >= 4*c_sizeof(n) .and. n <= 65536
       if (.not. legal) return
-      unused = memcpy(c_loc(cfg), src, min(n, own))
+      unused = memcpy(dst, src, min(n, own))
       call c_f_pointer(src, from, [n])
       do i = own + 1, n
          if (from(i) /= c_null_char) legal = .false.
       end do
-   end subroutine read_config
+   end subroutine read_options
 
    impure subroutine to_fortran_config(cfg, neq, fc, ierr)
    !! The configuration of the Fortran API for `cfg`, whose pointers are checked.
@@ -1903,7 +1935,7 @@ contains
       ctx%busy = .false.
       if (status%code == DASKR_ILLEGAL_INPUT .and. &
           status%detail == DASKR_ILLEGAL_PRECONDITIONER) then
-         call reject(ctx, c_illegal_preconditioner, &
+         call reject(ctx, DASKR_ILLEGAL_PRECONDITIONER, &
                      'the preconditioner does not fit the problem', code)
          return
       end if

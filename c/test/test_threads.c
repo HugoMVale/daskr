@@ -230,7 +230,7 @@ static void run(const job *j, outcome *out)
             p = daskr_banded_preconditioner(1, 1);
         } else {
             daskr_ilu_options ilu;
-            daskr_ilu_options_defaults(&ilu);
+            daskr_ilu_options_defaults(&ilu, sizeof ilu);
             ilu.ml = 1;
             ilu.mu = 1;
             ilu.method = j->ilu_method;

@@ -156,13 +156,14 @@ contains
       type(krylov_options_c), target :: x(2)
 
       n = 0
-      if (cap < 5) return
-      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%max_dimension))
-      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%orthogonalization))
-      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%max_restarts))
-      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%tolerance))
-      offsets(5) = distance(c_loc(x(1)), c_loc(x(2)))
-      n = 5
+      if (cap < 6) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%size))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%max_dimension))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%orthogonalization))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%max_restarts))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%tolerance))
+      offsets(6) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 6
    end function layout_krylov_options
 
    impure function layout_ilu_options(offsets, cap) &
@@ -175,21 +176,22 @@ contains
       type(ilu_options_c), target :: x(2)
 
       n = 0
-      if (cap < 13) return
-      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%ml))
-      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%mu))
-      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%lenpfac))
-      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%lenplufac))
-      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%method))
-      offsets(6) = distance(c_loc(x(1)), c_loc(x(1)%lfil))
-      offsets(7) = distance(c_loc(x(1)), c_loc(x(1)%reorder))
-      offsets(8) = distance(c_loc(x(1)), c_loc(x(1)%row_norm))
-      offsets(9) = distance(c_loc(x(1)), c_loc(x(1)%norm_type))
-      offsets(10) = distance(c_loc(x(1)), c_loc(x(1)%scale_columns))
-      offsets(11) = distance(c_loc(x(1)), c_loc(x(1)%tolilut))
-      offsets(12) = distance(c_loc(x(1)), c_loc(x(1)%permtol))
-      offsets(13) = distance(c_loc(x(1)), c_loc(x(2)))
-      n = 13
+      if (cap < 14) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%size))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%ml))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%mu))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%lenpfac))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%lenplufac))
+      offsets(6) = distance(c_loc(x(1)), c_loc(x(1)%method))
+      offsets(7) = distance(c_loc(x(1)), c_loc(x(1)%lfil))
+      offsets(8) = distance(c_loc(x(1)), c_loc(x(1)%reorder))
+      offsets(9) = distance(c_loc(x(1)), c_loc(x(1)%row_norm))
+      offsets(10) = distance(c_loc(x(1)), c_loc(x(1)%norm_type))
+      offsets(11) = distance(c_loc(x(1)), c_loc(x(1)%scale_columns))
+      offsets(12) = distance(c_loc(x(1)), c_loc(x(1)%tolilut))
+      offsets(13) = distance(c_loc(x(1)), c_loc(x(1)%permtol))
+      offsets(14) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 14
    end function layout_ilu_options
 
    impure function layout_newton_system(offsets, cap) &

@@ -112,15 +112,17 @@ module capi_support
          type(c_ptr), value :: config
          integer(c_size_t), value :: size
       end subroutine api_config_defaults
-      impure subroutine api_krylov_options_defaults(options) &
+      impure subroutine api_krylov_options_defaults(options, size) &
          bind(C, name='daskr_krylov_options_defaults')
-         import :: c_ptr
+         import :: c_ptr, c_size_t
          type(c_ptr), value :: options
+         integer(c_size_t), value :: size
       end subroutine api_krylov_options_defaults
-      impure subroutine api_ilu_options_defaults(options) &
+      impure subroutine api_ilu_options_defaults(options, size) &
          bind(C, name='daskr_ilu_options_defaults')
-         import :: c_ptr
+         import :: c_ptr, c_size_t
          type(c_ptr), value :: options
+         integer(c_size_t), value :: size
       end subroutine api_ilu_options_defaults
       impure function api_dense_solver(jac) bind(C, name='daskr_dense_solver')
          import :: c_funptr, c_ptr
@@ -262,8 +264,8 @@ contains
    !! The default values of all the options.
       type(choices_t), target, intent(out) :: config
       call api_config_defaults(c_loc(config%config), c_sizeof(config%config))
-      call api_krylov_options_defaults(c_loc(config%krylov))
-      call api_ilu_options_defaults(c_loc(config%ilu))
+      call api_krylov_options_defaults(c_loc(config%krylov), c_sizeof(config%krylov))
+      call api_ilu_options_defaults(c_loc(config%ilu), c_sizeof(config%ilu))
    end subroutine c_config_defaults
 
    impure function c_initialize(s, neq, nroots, cb, data, config) result(code)
@@ -631,7 +633,7 @@ program test_capi
 !! their C names, as a C program does, and every result (status, reason, text, `t`, `y`,
 !! `ydot`, roots, the tolerances and all the statistics) is compared bit by bit with
 !! that of a `daskr_solver` used directly, with the same options and the same problem.
-!! Then the errors of the C API (reasons 50 to 53), its texts and its life cycle.
+!! Then the errors of the C API (reasons 47 and 50 to 52), its texts and its life cycle.
 
    use iso_c_binding, only: c_associated, c_double, c_funloc, c_int, &
       c_loc, c_null_funptr, c_null_ptr, c_ptr
@@ -1760,12 +1762,12 @@ contains
       cc%preconditioner = PRECOND_BANDED
       cc%ilu%ml = -1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, &
          'illegal ml of the preconditioner', 'banded: ml < 0')
       cc%ilu%ml = 1
       cc%ilu%mu = 10
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, &
          'illegal mu of the preconditioner', 'banded: mu = neq')
       cc%ilu%mu = 1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
@@ -1776,12 +1778,12 @@ contains
       cc%ilu%ml = 1
       cc%ilu%mu = 1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, &
                   'illegal lenpfac of the preconditioner', &
                   'ilu: lenpfac = 0 (default)')
       cc%ilu%lenpfac = 4
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, &
                   'illegal lenplufac of the preconditioner', &
                   'ilu: lenplufac = 0 (default)')
       cc%ilu%lenplufac = 4
@@ -1789,41 +1791,41 @@ contains
       call expect(h, code, 0, 0, '', 'ilu: legal')
       cc%ilu%ml = 0
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal ml of the preconditioner', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, 'illegal ml of the preconditioner', &
          'ilu: ml = 0')
       cc%ilu%ml = 1
       cc%ilu%mu = 0
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal mu of the preconditioner', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, 'illegal mu of the preconditioner', &
          'ilu: mu = 0')
       cc%ilu%mu = 1
       cc%ilu%method = 3
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, &
                   'illegal method of the preconditioner', &
          'ilu: method 3')
       cc%ilu%method = 1
       cc%ilu%lfil = -1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, &
                   'illegal lfil of the preconditioner', &
          'ilu: lfil < 0')
       cc%ilu%lfil = 2
       cc%ilu%norm_type = 3
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, &
                   'illegal norm_type of the preconditioner', &
                   'ilu: norm_type 3')
       cc%ilu%norm_type = 0
       cc%ilu%tolilut = -1.0_dp
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, &
          'illegal tolilut of the preconditioner', 'ilu: tolilut < 0')
       cc%ilu%tolilut = 0.001_dp
       cc%ilu%method = 2
       cc%ilu%permtol = -1.0_dp
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, &
                   'illegal permtol of the preconditioner', &
                   'ilu: permtol < 0')
       ! The option of the other methods is not checked
@@ -2031,7 +2033,7 @@ contains
       call check(cstr(c_status_string(7)) == 'unknown', 'status_string(7)')
       call check(cstr(c_status_string(-4)) == 'unknown', 'status_string(-4)')
       call check(cstr(c_status_string(-100)) == 'unknown', 'status_string(-100)')
-      call check(c_abi_version() == ABI_VERSION .and. ABI_VERSION == 2, 'abi version')
+      call check(c_abi_version() == ABI_VERSION .and. ABI_VERSION == 3, 'abi version')
       call check(cstr(c_message(c_null_ptr)) == 'illegal input: the handle is NULL', &
                  'message(NULL)')
    end subroutine test_strings
@@ -2123,7 +2125,7 @@ contains
    end subroutine expect_message
 
    impure subroutine test_messages()
-   !! The reasons 50 to 53 and the whole text of their messages, which begins with
+   !! The reasons 47 and 50 to 52, and the whole text of their messages, which begins with
    !! `illegal input: `.
       type(c_ptr) :: h
       type(choices_t), target :: cc
@@ -2163,7 +2165,7 @@ contains
       cc%preconditioner = PRECOND_BANDED
       cc%ilu%ml = -1
       code = c_initialize(h, 3, 0, cb, c_null_ptr, cc)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, '', 'initialize: precond_ml')
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 47, '', 'initialize: precond_ml')
       call expect_message(h, pre//'illegal ml of the preconditioner', 'initialize: precond_ml')
       cc%ilu%ml = 1
       cc%ilu%mu = 7

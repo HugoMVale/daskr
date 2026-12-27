@@ -1,4 +1,4 @@
-/* daskr_sparse_solver() against the banded solver, with a small dense LU as "library". */
+/* daskr_user_sparse_solver() against the banded solver, with a small dense LU as "library". */
 
 #include "sparse_problems.h"
 
@@ -104,9 +104,9 @@ static int lu_solve(const daskr_sparse_matrix *matrix, double *b, void *memory)
     return 0;
 }
 
-static daskr_sparse_solver_functions lu_functions(void)
+static daskr_user_sparse_functions lu_functions(void)
 {
-    daskr_sparse_solver_functions f = {0};
+    daskr_user_sparse_functions f = {0};
 
     f.initialize = lu_initialize;
     f.factorize = lu_factorize;
@@ -120,7 +120,7 @@ static daskr_sparse_solver_functions lu_functions(void)
 static void test_problem(int web, int n, int use_jac)
 {
     const double tol = 1.0e-6;
-    const daskr_sparse_solver_functions f = lu_functions();
+    const daskr_user_sparse_functions f = lu_functions();
     control c = {0};
     grid g = {0};
     daskr_linear_solver *banded, *sparse;
@@ -136,7 +136,8 @@ static void test_problem(int web, int n, int use_jac)
     banded = daskr_banded_solver(grid_bandwidth(&g), grid_bandwidth(&g), NULL);
     CHECK(grid_integrate(&g, banded, tol, y1, &st1) == DASKR_TOUT_REACHED);
     grid_pattern(&g, &colptr, &rowind);
-    sparse = daskr_sparse_solver(neq, colptr, rowind, use_jac ? heat_sparse_jac : NULL, &f, &c);
+    sparse = daskr_user_sparse_solver(neq, colptr, rowind, use_jac ? heat_sparse_jac : NULL,
+                                      &f, &c);
     CHECK(sparse != NULL);
     g.colptr = colptr;
     g.rowind = rowind;
@@ -159,12 +160,12 @@ static void test_problem(int web, int n, int use_jac)
 /* The code of an integration of the heat equation (n = 5) with a pattern or table that is
    changed; -1000 - reason for an illegal input */
 static int attempt(int neq, const int *colptr, const int *rowind,
-                   const daskr_sparse_solver_functions *f, control *c)
+                   const daskr_user_sparse_functions *f, control *c)
 {
     grid g = {0};
     double y[25];
     daskr_statistics st;
-    daskr_linear_solver *ls = daskr_sparse_solver(neq, colptr, rowind, NULL, f, c);
+    daskr_linear_solver *ls = daskr_user_sparse_solver(neq, colptr, rowind, NULL, f, c);
     int code;
 
     CHECK(ls != NULL);
@@ -179,7 +180,7 @@ static void test_failures(void)
 {
     const int illegal_pattern = -1000 - DASKR_ILLEGAL_LINEAR_SOLVER;
     const int illegal_table = -1000 - DASKR_ILLEGAL_CALLBACK;
-    daskr_sparse_solver_functions f = lu_functions();
+    daskr_user_sparse_functions f = lu_functions();
     control c = {0};
     grid g = {0};
     int *colptr, *rowind, k;
