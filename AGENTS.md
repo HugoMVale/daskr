@@ -83,7 +83,7 @@ These apply to new and modified code; not all existing code complies yet.
 - **Intrinsic modules**: `use iso_c_binding, only: ...`, not `use, intrinsic :: ...`.
 - **BLAS**: not used. Vector operations from `daskr_vector`, or array syntax. The strict tests
   depend on the order of their operations. `axpy` keeps that of the reference BLAS; `dot` and
-  `norm` have their own, and the original DASKR is linked with them (`scripts/reference_blas.f90`)
+  `norm` have their own, and the original DASKR is linked with them (`scripts/reference_sums.f90`)
   to generate the reference data.
 - **Names**: `ydot` for the derivative, `neq` for the problem size, `ierr` for error flags. The
   suffix `_t` is for abstract interfaces of procedures (`res_t`), not for derived types.

@@ -132,7 +132,8 @@ module api_pair
 !! the legacy driver `ddaskr` for the same call, in `test/api_expected.txt`. The legacy
 !! driver, equal bit by bit to the original DASKR on all the reference cases, wrote that
 !! file: `DASKR_API_RECORD=file` with the test of commit 31546c9, where `ddot` and `dnrm2`
-!! were replaced by those of `scripts/reference_blas.f90` and `src/daskr_vector.f90`.
+!! were replaced by those of `scripts/reference_blas.f90` (now `reference_sums.f90`) and
+!! `src/daskr_vector.f90`.
 !! The current code cannot write it, so the cases must not change; add new cases to the
 !! reference cases instead. The test runs from the root of the repository.
 !!

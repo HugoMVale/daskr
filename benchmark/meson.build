@@ -25,12 +25,12 @@ sundials_dep = declare_dependency(
 )
 
 # Original DASKR (FORTRAN 77). `ddot` and `dnrm2` of dlinpk.f are left out (generated copy), and
-# replaced by those of `reference_blas.f90`, which use the sums of the library, so that the two
+# replaced by those of `reference_sums.f90`, which use the sums of the library, so that the two
 # codes can be compared bit for bit.
 bench_sums = static_library(
   'bench_sums',
   link_with: daskr_lib,
-  sources: files('../scripts/reference_blas.f90'),
+  sources: files('../scripts/reference_sums.f90'),
   fortran_args: ['-std=legacy', '-w'],
   pic: true,
   install: false,
@@ -40,7 +40,7 @@ dlinpk_f = custom_target(
   'dlinpk_without_sums',
   input: '../original/solver/dlinpk.f',
   output: 'dlinpk_without_sums.f',
-  command: [python3, '-I', files('scripts/dlinpk_without_sums.py'), '@INPUT@', '@OUTPUT@'],
+  command: [python3, '-I', files('../scripts/dlinpk_without_sums.py'), '@INPUT@', '@OUTPUT@'],
 )
 ddaskr_f77 = static_library(
   'ddaskr_f77',
