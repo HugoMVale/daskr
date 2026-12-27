@@ -69,7 +69,7 @@ program test_failures
 
    use daskr, only: DASKR_CALLBACK_STOP, DASKR_ILLEGAL_INPUT, DASKR_ROOT_FOUND, &
       DASKR_TOUT_REACHED, daskr_config, daskr_status
-   use daskr_status_codes, only: illegal_after_failure, illegal_reentrant_call
+   use daskr_status_codes, only: DASKR_ILLEGAL_AFTER_FAILURE, DASKR_ILLEGAL_REENTRANT_CALL
    use iso_fortran_env, only: real64
    use failures_m, only: inner, ncalls, reenter_at, res, roots, solver, stop_at
    use test_utils, only: check, finish
@@ -106,7 +106,7 @@ contains
       call check(status%code == DASKR_TOUT_REACHED, 'reentrant: outer call')
       call check(abs(y(1) - exp(-0.5_dp)) < 1.0e-5_dp, 'reentrant: solution')
       call check(all(inner%code == DASKR_ILLEGAL_INPUT) &
-                 .and. all(inner%detail == illegal_reentrant_call), &
+                 .and. all(inner%detail == DASKR_ILLEGAL_REENTRANT_CALL), &
                  'reentrant: inner calls')
       reenter_at = 0
    end subroutine test_reentrant
@@ -121,7 +121,8 @@ contains
       call check(status%code == DASKR_CALLBACK_STOP, 'after failure: first call')
       status = solver%solve(0.5_dp, t, y, ydot)
       call check(status%code == DASKR_ILLEGAL_INPUT &
-                 .and. status%detail == illegal_after_failure, 'after failure: refused')
+                 .and. status%detail == DASKR_ILLEGAL_AFTER_FAILURE, &
+                 'after failure: refused')
       stop_at = 0
       status = solver%start(0.0_dp, [1.0_dp], [-1.0_dp])
       call check(status%ok(), 'after failure: start')

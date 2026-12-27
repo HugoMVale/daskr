@@ -51,49 +51,56 @@ also temporary arrays in each step); if even these fail, the program can stop.
 
 ## Reasons of illegal input
 
-`status%message()` (in C, `daskr_message`) says in words what is wrong. The numbers, for programs
-that test them, are in `status%detail` (in C, `daskr_status_detail`; the names are in
-[`daskr.h`](https://github.com/HugoMVale/daskr/blob/main/c/include/daskr/daskr.h)):
+`status%message()` (in C, `daskr_message`) says in words what is wrong. The reason, for programs
+that test it, is in `status%detail` (in C, `daskr_status_detail`). It is one of these constants, of
+the module `daskr` and of `daskr.h`:
 
-| Value | Meaning |
-|------:|---------|
-| 2 | `neq <= 0` |
-| 3 | `max_order` is not in 1..5 |
-| 6 | some element of `rtol` is negative, infinite or a NaN |
-| 7 | some element of `atol` is negative, infinite or a NaN |
-| 8 | all elements of `rtol` and `atol` are zero |
-| 9 | `tstop` is behind `tout` |
-| 10 | `hmax` is negative or a NaN |
-| 11 | `tout` is behind `t`, or `h0` has the wrong sign |
-| 12 | `h0` is infinite or a NaN |
-| 13 | some error weight is not positive at the start of the problem |
-| 14 | `tout` is too close to `t` to start the integration |
-| 15 | `tstop` is behind the point that the solver has reached internally (`tn` of the statistics), which can be after `t`: give `tstop` from the first call on |
-| 17 | `ml` is negative or not smaller than `neq` |
-| 18 | `mu` is negative or not smaller than `neq` |
-| 19 | `tout = t` (allowed only after a root exactly at `tout`) |
-| 20 | `max_dimension` of the Krylov method is not in 1..neq |
-| 21 | `orthogonalization` of the Krylov method is not in 1..max_dimension |
-| 22 | `max_restarts` of the Krylov method is negative |
-| 23 | `tolerance` of the Krylov method, or of an iterative user-written solver, is not in the open interval (0, 1) |
-| 24 | `algebraic` is not given, but `initial_conditions` is DASKR_IC_ALGEBRAIC or `exclude_algebraic` is set |
-| 25 | a control of the initial conditions (`initial_*`) is illegal |
-| 26 | an element of `constraints` is not in -2..2 |
-| 27 | the initial `y` violates the constraints |
-| 30 | `nroots < 0` |
-| 31 | a root function is zero at the start of the integration, and also just after it |
-| 40 | the solver was not initialized, or its initialization failed |
-| 41 | no integration was started (`start`) |
-| 42 | a required procedure is not given |
-| 43 | an array has a wrong size (in C: `ntol` is not 1 or `neq`, or `daskr_config_defaults` was not called) |
-| 44 | a member of the configuration has an illegal value |
-| 45 | the initial conditions can only be corrected before the first step |
-| 46 | the linear solver has an illegal option or pattern, or does not fit the problem |
-| 47 | the preconditioner has an illegal option, or does not fit the problem (in C: 53) |
-| 48 | the last call failed, and the integration cannot go on: call `start` |
-| 49 | `t0`, `y0`, `ydot0`, `tout` or `tstop` is a NaN (or infinite, except `tstop`) |
-| 50 | the handle is NULL (C) |
-| 51 | a required pointer argument, or a required pointer of the configuration, is NULL (C) |
-| 52 | a procedure of the problem called the solver that was calling it |
-| 53 | an option of the preconditioner is illegal; the message names it (C) |
-| 54 | `set_max_order`: the order is below that of the next step, or above the value given to `initialize` |
+```fortran
+if (status%code == DASKR_ILLEGAL_INPUT .and. status%detail == DASKR_ILLEGAL_TOUT_EQUAL_T) then
+```
+
+The names and values are the same in Fortran and C, except `DASKR_ILLEGAL_PRECONDITIONER`: 47 in
+Fortran, and 53 in C.
+
+| Name | Value | Meaning |
+|------|------:|---------|
+| `DASKR_ILLEGAL_NEQ` | 2 | `neq <= 0` |
+| `DASKR_ILLEGAL_MAX_ORDER` | 3 | `max_order` is not in 1..5 |
+| `DASKR_ILLEGAL_RTOL` | 6 | some element of `rtol` is negative, infinite or a NaN |
+| `DASKR_ILLEGAL_ATOL` | 7 | some element of `atol` is negative, infinite or a NaN |
+| `DASKR_ILLEGAL_TOL_ZERO` | 8 | all elements of `rtol` and `atol` are zero |
+| `DASKR_ILLEGAL_TSTOP_BEHIND_TOUT` | 9 | `tstop` is behind `tout` |
+| `DASKR_ILLEGAL_HMAX` | 10 | `hmax` is negative or a NaN |
+| `DASKR_ILLEGAL_TOUT_BEHIND_T` | 11 | `tout` is behind `t`, or `h0` has the wrong sign |
+| `DASKR_ILLEGAL_H0` | 12 | `h0` is infinite or a NaN |
+| `DASKR_ILLEGAL_WEIGHT` | 13 | some error weight is not positive at the start of the problem |
+| `DASKR_ILLEGAL_TOUT_TOO_CLOSE` | 14 | `tout` is too close to `t` to start the integration |
+| `DASKR_ILLEGAL_TSTOP_BEHIND_T` | 15 | `tstop` is behind the point that the solver has reached internally (`tn` of the statistics), which can be after `t`: give `tstop` from the first call on |
+| `DASKR_ILLEGAL_ML` | 17 | `ml` is negative or not smaller than `neq` |
+| `DASKR_ILLEGAL_MU` | 18 | `mu` is negative or not smaller than `neq` |
+| `DASKR_ILLEGAL_TOUT_EQUAL_T` | 19 | `tout = t` (allowed only after a root exactly at `tout`) |
+| `DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION` | 20 | `max_dimension` of the Krylov method is not in 1..neq |
+| `DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION` | 21 | `orthogonalization` of the Krylov method is not in 1..max_dimension |
+| `DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS` | 22 | `max_restarts` of the Krylov method is negative |
+| `DASKR_ILLEGAL_KRYLOV_TOLERANCE` | 23 | `tolerance` of the Krylov method, or of an iterative user-written solver, is not in the open interval (0, 1) |
+| `DASKR_ILLEGAL_ALGEBRAIC` | 24 | `algebraic` is not given, but `initial_conditions` is DASKR_IC_ALGEBRAIC or `exclude_algebraic` is set |
+| `DASKR_ILLEGAL_IC_CONTROLS` | 25 | a control of the initial conditions (`initial_*`) is illegal |
+| `DASKR_ILLEGAL_CONSTRAINTS` | 26 | an element of `constraints` is not in -2..2 |
+| `DASKR_ILLEGAL_Y_CONSTRAINTS` | 27 | the initial `y` violates the constraints |
+| `DASKR_ILLEGAL_NROOTS` | 30 | `nroots < 0` |
+| `DASKR_ILLEGAL_ROOTS_TOO_CLOSE` | 31 | a root function is zero at the start of the integration, and also just after it |
+| `DASKR_ILLEGAL_NOT_INITIALIZED` | 40 | the solver was not initialized, or its initialization failed |
+| `DASKR_ILLEGAL_NOT_STARTED` | 41 | no integration was started (`start`) |
+| `DASKR_ILLEGAL_CALLBACK` | 42 | a required procedure is not given |
+| `DASKR_ILLEGAL_SIZE` | 43 | an array has a wrong size (in C: `ntol` is not 1 or `neq`, or `daskr_config_defaults` was not called) |
+| `DASKR_ILLEGAL_OPTION` | 44 | a member of the configuration has an illegal value |
+| `DASKR_ILLEGAL_IC_AFTER_STEP` | 45 | the initial conditions can only be corrected before the first step |
+| `DASKR_ILLEGAL_LINEAR_SOLVER` | 46 | the linear solver has an illegal option or pattern, or does not fit the problem |
+| `DASKR_ILLEGAL_PRECONDITIONER` | 47 | the preconditioner has an illegal option, or does not fit the problem (Fortran) |
+| `DASKR_ILLEGAL_AFTER_FAILURE` | 48 | the last call failed, and the integration cannot go on: call `start` |
+| `DASKR_ILLEGAL_NOT_FINITE` | 49 | `t0`, `y0`, `ydot0`, `tout` or `tstop` is a NaN (or infinite, except `tstop`) |
+| `DASKR_ILLEGAL_NULL_HANDLE` | 50 | the handle is NULL (C) |
+| `DASKR_ILLEGAL_NULL_POINTER` | 51 | a required pointer argument, or a required pointer of the configuration, is NULL (C) |
+| `DASKR_ILLEGAL_REENTRANT_CALL` | 52 | a procedure of the problem called the solver that was calling it |
+| `DASKR_ILLEGAL_PRECONDITIONER` | 53 | an option of the preconditioner is illegal; the message names it (C) |
+| `DASKR_ILLEGAL_ORDER_CHANGE` | 54 | `set_max_order`: the order is below that of the next step, or above the value given to `initialize` |

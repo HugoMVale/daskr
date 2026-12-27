@@ -28,7 +28,7 @@ module daskr_solver_types
    use daskr_kinds, only: dp, i8, zero
    use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
    use daskr_problem, only: dae_problem, jac_t
-   use daskr_status_codes, only: illegal_ml, illegal_mu
+   use daskr_status_codes, only: DASKR_ILLEGAL_ML, DASKR_ILLEGAL_MU
    implicit none
    private
 
@@ -458,7 +458,7 @@ contains
       integer, intent(out) :: ierr
          !! `0`: success; positive: out of memory; `-1`: the solver has illegal options, or
          !! does not fit a problem of size `neq`. (The solvers of the library return the
-         !! negative of the code `illegal_*` of the option.)
+         !! negative of the code `DASKR_ILLEGAL_*` of the option.)
 
       ierr = 0
    end subroutine base_linear_solver_initialize
@@ -620,8 +620,8 @@ contains
       if (allocated(self%pivots)) deallocate (self%pivots)
       if (allocated(self%y)) deallocate (self%y, self%ydot, self%r)
       ierr = 0
-      if (self%ml < 0 .or. self%ml >= neq) ierr = -illegal_ml
-      if (ierr == 0 .and. (self%mu < 0 .or. self%mu >= neq)) ierr = -illegal_mu
+      if (self%ml < 0 .or. self%ml >= neq) ierr = -DASKR_ILLEGAL_ML
+      if (ierr == 0 .and. (self%mu < 0 .or. self%mu >= neq)) ierr = -DASKR_ILLEGAL_MU
       if (ierr /= 0) return
       ierr = 1
       ld = 2_i8*self%ml + self%mu + 1

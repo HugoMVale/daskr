@@ -12,9 +12,9 @@ module daskr_state
    use daskr_status_codes, only: DASKR_CALLBACK_STOP, DASKR_INITIAL_CONDITIONS, &
       DASKR_ROOT_FOUND, DASKR_ROOTS_FAILED, DASKR_STEP_TAKEN, DASKR_TOO_MANY_STEPS, &
       DASKR_TOO_MUCH_ACCURACY, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, &
-      DASKR_ZERO_WEIGHT, illegal_roots_too_close, illegal_tout_behind_t, &
-      illegal_tout_equal_t, illegal_tout_too_close, illegal_tstop_behind_t, &
-      illegal_tstop_behind_tout, illegal_weight
+      DASKR_ZERO_WEIGHT, DASKR_ILLEGAL_ROOTS_TOO_CLOSE, DASKR_ILLEGAL_TOUT_BEHIND_T, &
+      DASKR_ILLEGAL_TOUT_EQUAL_T, DASKR_ILLEGAL_TOUT_TOO_CLOSE, &
+      DASKR_ILLEGAL_TSTOP_BEHIND_T, DASKR_ILLEGAL_TSTOP_BEHIND_TOUT, DASKR_ILLEGAL_WEIGHT
    use daskr_norms, only: error_weights, weighted_rms_norm, invert_weights
    use daskr_bdf, only: bdf_init, bdf_state, bdf_interpolate, bdf_step
    use daskr_nonlinear, only: newton_init, newton_state
@@ -330,7 +330,7 @@ contains
       ! Set error weight array `wt` and altered weight array `vt`.
       call set_weights(state, rtol, atol, y, .true., ier)
       if (ier /= 0) then
-         ierr = illegal_weight
+         ierr = DASKR_ILLEGAL_WEIGHT
          return
       end if
 
@@ -344,7 +344,7 @@ contains
       ! Check initial interval to see that it is long enough.
       tdist = abs(tout - t)
       if (tdist < hmin) then
-         ierr = illegal_tout_too_close
+         ierr = DASKR_ILLEGAL_TOUT_TOO_CLOSE
          return
       end if
 
@@ -409,7 +409,7 @@ contains
             call roots_failed(state, irt, tn, y, ydot, h, t, idid)
             finished = .true.
          else if (irt < 0) then
-            ierr = illegal_roots_too_close
+            ierr = DASKR_ILLEGAL_ROOTS_TOO_CLOSE
          end if
          ! `root_check` changes `y` and `ydot`, but they must still be those of `t`: this call
          ! can return before a step, and after illegal input it is repeated.
@@ -432,7 +432,7 @@ contains
          ! Check `h0`, which was input.
          h0 = state%config%h0
          if ((tout - t)*h0 < zero) then
-            ierr = illegal_tout_behind_t
+            ierr = DASKR_ILLEGAL_TOUT_BEHIND_T
             return
          end if
       else
@@ -447,11 +447,11 @@ contains
       if (state%config%use_tstop) then
          tstop = state%config%tstop
          if ((tstop - t)*h0 < zero) then
-            ierr = illegal_tstop_behind_t
+            ierr = DASKR_ILLEGAL_TSTOP_BEHIND_T
             return
          end if
          if ((tstop - tout)*h0 < zero) then ! (also if `tstop = t`)
-            ierr = illegal_tstop_behind_tout
+            ierr = DASKR_ILLEGAL_TSTOP_BEHIND_TOUT
             return
          end if
          if ((t + h0 - tstop)*h0 > zero) h0 = tstop - t
@@ -650,11 +650,11 @@ contains
 
       if (state%config%use_hmax) call apply_hmax(state%config%hmax, h)
       if (t == tout .and. .not. state%root_returned) then
-         ierr = illegal_tout_equal_t
+         ierr = DASKR_ILLEGAL_TOUT_EQUAL_T
          return
       end if
       if ((t - tout)*h > zero) then
-         ierr = illegal_tout_behind_t
+         ierr = DASKR_ILLEGAL_TOUT_BEHIND_T
          return
       end if
 
@@ -842,11 +842,11 @@ contains
       if (state%config%use_tstop) then
          tstop = state%config%tstop
          if ((tn - tstop)*h > zero) then
-            ierr = illegal_tstop_behind_t
+            ierr = DASKR_ILLEGAL_TSTOP_BEHIND_T
             return
          end if
          if ((tstop - tout)*h < zero) then
-            ierr = illegal_tstop_behind_tout
+            ierr = DASKR_ILLEGAL_TSTOP_BEHIND_TOUT
             return
          end if
          ! (As after a step. DASKR returns another code here)

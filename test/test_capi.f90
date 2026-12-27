@@ -1776,11 +1776,13 @@ contains
       cc%ilu%ml = 1
       cc%ilu%mu = 1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal lenpfac of the preconditioner', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+                  'illegal lenpfac of the preconditioner', &
                   'ilu: lenpfac = 0 (default)')
       cc%ilu%lenpfac = 4
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal lenplufac of the preconditioner', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+                  'illegal lenplufac of the preconditioner', &
                   'ilu: lenplufac = 0 (default)')
       cc%ilu%lenplufac = 4
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
@@ -1797,17 +1799,20 @@ contains
       cc%ilu%mu = 1
       cc%ilu%method = 3
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal method of the preconditioner', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+                  'illegal method of the preconditioner', &
          'ilu: method 3')
       cc%ilu%method = 1
       cc%ilu%lfil = -1
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal lfil of the preconditioner', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+                  'illegal lfil of the preconditioner', &
          'ilu: lfil < 0')
       cc%ilu%lfil = 2
       cc%ilu%norm_type = 3
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal norm_type of the preconditioner', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+                  'illegal norm_type of the preconditioner', &
                   'ilu: norm_type 3')
       cc%ilu%norm_type = 0
       cc%ilu%tolilut = -1.0_dp
@@ -1818,7 +1823,8 @@ contains
       cc%ilu%method = 2
       cc%ilu%permtol = -1.0_dp
       call init_c(h, cc, cb, pc, rtol, atol, 10, 0, code)
-      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, 'illegal permtol of the preconditioner', &
+      call expect(h, code, DASKR_ILLEGAL_INPUT, 53, &
+                  'illegal permtol of the preconditioner', &
                   'ilu: permtol < 0')
       ! The option of the other methods is not checked
       cc%ilu%method = 1

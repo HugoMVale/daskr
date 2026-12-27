@@ -8,15 +8,63 @@ module capi_layout
    use daskr_capi, only: config_c, ilu_options_c, krylov_options_c, newton_system_c, &
       preconditioner_functions_c, solver_functions_c, sparse_functions_c, sparse_matrix_c, &
       matrix_c, matrix_functions_c, statistics_c
+   use daskr, only: &
+      DASKR_ILLEGAL_NONE, DASKR_ILLEGAL_NEQ, DASKR_ILLEGAL_MAX_ORDER, &
+      DASKR_ILLEGAL_RTOL, DASKR_ILLEGAL_ATOL, DASKR_ILLEGAL_TOL_ZERO, &
+      DASKR_ILLEGAL_TSTOP_BEHIND_TOUT, DASKR_ILLEGAL_HMAX, DASKR_ILLEGAL_TOUT_BEHIND_T, &
+      DASKR_ILLEGAL_H0, DASKR_ILLEGAL_WEIGHT, DASKR_ILLEGAL_TOUT_TOO_CLOSE, &
+      DASKR_ILLEGAL_TSTOP_BEHIND_T, DASKR_ILLEGAL_ML, DASKR_ILLEGAL_MU, &
+      DASKR_ILLEGAL_TOUT_EQUAL_T, DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION, &
+      DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION, DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS, &
+      DASKR_ILLEGAL_KRYLOV_TOLERANCE, DASKR_ILLEGAL_ALGEBRAIC, &
+      DASKR_ILLEGAL_IC_CONTROLS, DASKR_ILLEGAL_CONSTRAINTS, &
+      DASKR_ILLEGAL_Y_CONSTRAINTS, DASKR_ILLEGAL_NROOTS, DASKR_ILLEGAL_ROOTS_TOO_CLOSE, &
+      DASKR_ILLEGAL_NOT_INITIALIZED, DASKR_ILLEGAL_NOT_STARTED, DASKR_ILLEGAL_CALLBACK, &
+      DASKR_ILLEGAL_SIZE, DASKR_ILLEGAL_OPTION, DASKR_ILLEGAL_IC_AFTER_STEP, &
+      DASKR_ILLEGAL_LINEAR_SOLVER, DASKR_ILLEGAL_PRECONDITIONER, &
+      DASKR_ILLEGAL_AFTER_FAILURE, DASKR_ILLEGAL_NOT_FINITE, &
+      DASKR_ILLEGAL_REENTRANT_CALL, DASKR_ILLEGAL_ORDER_CHANGE
    implicit none
    private
 
    public :: layout_config, layout_statistics, layout_krylov_options, &
       layout_ilu_options, layout_newton_system, layout_solver_functions, &
       layout_preconditioner_functions, layout_sparse_matrix, layout_sparse_functions, &
-      layout_matrix, layout_matrix_functions
+      layout_matrix, layout_matrix_functions, illegal_reasons
 
 contains
+
+   impure function illegal_reasons(values, cap) &
+      bind(C, name='daskr_test_illegal_reasons') result(n)
+   !! Values of the constants `DASKR_ILLEGAL_*`, in the order of the header: `n` values,
+   !! or 0 if `cap` is too small.
+      integer(c_int), intent(out) :: values(*)
+      integer(c_int), value :: cap
+      integer(c_int) :: n
+
+      integer, parameter :: reasons(*) = [ &
+         DASKR_ILLEGAL_NONE, DASKR_ILLEGAL_NEQ, DASKR_ILLEGAL_MAX_ORDER, &
+         DASKR_ILLEGAL_RTOL, DASKR_ILLEGAL_ATOL, DASKR_ILLEGAL_TOL_ZERO, &
+         DASKR_ILLEGAL_TSTOP_BEHIND_TOUT, DASKR_ILLEGAL_HMAX, &
+         DASKR_ILLEGAL_TOUT_BEHIND_T, DASKR_ILLEGAL_H0, DASKR_ILLEGAL_WEIGHT, &
+         DASKR_ILLEGAL_TOUT_TOO_CLOSE, DASKR_ILLEGAL_TSTOP_BEHIND_T, DASKR_ILLEGAL_ML, &
+         DASKR_ILLEGAL_MU, DASKR_ILLEGAL_TOUT_EQUAL_T, &
+         DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION, DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION, &
+         DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS, DASKR_ILLEGAL_KRYLOV_TOLERANCE, &
+         DASKR_ILLEGAL_ALGEBRAIC, DASKR_ILLEGAL_IC_CONTROLS, DASKR_ILLEGAL_CONSTRAINTS, &
+         DASKR_ILLEGAL_Y_CONSTRAINTS, DASKR_ILLEGAL_NROOTS, &
+         DASKR_ILLEGAL_ROOTS_TOO_CLOSE, DASKR_ILLEGAL_NOT_INITIALIZED, &
+         DASKR_ILLEGAL_NOT_STARTED, DASKR_ILLEGAL_CALLBACK, DASKR_ILLEGAL_SIZE, &
+         DASKR_ILLEGAL_OPTION, DASKR_ILLEGAL_IC_AFTER_STEP, &
+         DASKR_ILLEGAL_LINEAR_SOLVER, DASKR_ILLEGAL_PRECONDITIONER, &
+         DASKR_ILLEGAL_AFTER_FAILURE, DASKR_ILLEGAL_NOT_FINITE, &
+         DASKR_ILLEGAL_REENTRANT_CALL, DASKR_ILLEGAL_ORDER_CHANGE]
+
+      n = 0
+      if (cap < size(reasons)) return
+      n = size(reasons)
+      values(1:n) = reasons
+   end function illegal_reasons
 
    pure function distance(a, b) result(d)
    !! Number of bytes from the address `a` to the address `b`.

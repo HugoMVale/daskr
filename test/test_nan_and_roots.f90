@@ -210,12 +210,13 @@ program test_nan_and_roots
 
    use daskr, only: DASKR_CALLBACK_STOP, DASKR_IC_ALGEBRAIC, DASKR_ILLEGAL_INPUT, &
       DASKR_ROOT_FOUND, DASKR_ROOTS_FAILED, DASKR_STEP_TAKEN, DASKR_TOO_MANY_STEPS, &
-      DASKR_TOO_MUCH_ACCURACY, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, &
-      daskr_config, daskr_solver, daskr_statistics, daskr_status, krylov_solver
+      DASKR_TOO_MUCH_ACCURACY, DASKR_TOUT_REACHED, DASKR_TSTOP_REACHED, daskr_config, &
+      daskr_solver, daskr_statistics, daskr_status, krylov_solver
    use daskr_norms, only: weighted_rms_norm
    use daskr_problem, only: res_t, roots_t
-   use daskr_status_codes, only: illegal_atol, illegal_epli, illegal_h0, illegal_hmax, &
-      illegal_ic_controls, illegal_not_finite, illegal_rtol
+   use daskr_status_codes, only: DASKR_ILLEGAL_ATOL, DASKR_ILLEGAL_KRYLOV_TOLERANCE, &
+      DASKR_ILLEGAL_H0, DASKR_ILLEGAL_HMAX, DASKR_ILLEGAL_IC_CONTROLS, &
+      DASKR_ILLEGAL_NOT_FINITE, DASKR_ILLEGAL_RTOL
    use ieee_arithmetic, only: ieee_is_finite, ieee_positive_inf, ieee_quiet_nan, &
       ieee_value
    use iso_fortran_env, only: real64
@@ -314,39 +315,42 @@ contains
       do k = 1, 2
          c = good
          c%rtol = bad(k)
-         call refused(s%initialize(decay, 1, c), illegal_rtol, 'rtol')
+         call refused(s%initialize(decay, 1, c), DASKR_ILLEGAL_RTOL, 'rtol')
          c = good
          c%atol = bad(k)
-         call refused(s%initialize(decay, 1, c), illegal_atol, 'atol')
+         call refused(s%initialize(decay, 1, c), DASKR_ILLEGAL_ATOL, 'atol')
          c = good
          c%h0 = bad(k)
-         call refused(s%initialize(decay, 1, c), illegal_h0, 'h0')
+         call refused(s%initialize(decay, 1, c), DASKR_ILLEGAL_H0, 'h0')
          c = good
          c%initial_conditions = DASKR_IC_ALGEBRAIC
          c%algebraic = [.false.]
          c%initial_newton_factor = bad(k)
-         call refused(s%initialize(decay, 1, c), illegal_ic_controls, 'newton factor')
+         call refused(s%initialize(decay, 1, c), DASKR_ILLEGAL_IC_CONTROLS, &
+                      'newton factor')
          c%initial_newton_factor = 0
          c%initial_step_tolerance = bad(k)
-         call refused(s%initialize(decay, 1, c), illegal_ic_controls, 'step tolerance')
+         call refused(s%initialize(decay, 1, c), DASKR_ILLEGAL_IC_CONTROLS, &
+                      'step tolerance')
       end do
       c = good
       c%hmax = nan
-      call refused(s%initialize(decay, 1, c), illegal_hmax, 'hmax')
+      call refused(s%initialize(decay, 1, c), DASKR_ILLEGAL_HMAX, 'hmax')
       call refused(s%initialize(decay, 1, good, &
                                 linear_solver=krylov_solver(tolerance=nan)), &
-                   illegal_epli, 'krylov tolerance')
+                   DASKR_ILLEGAL_KRYLOV_TOLERANCE, 'krylov tolerance')
 
       status = s%initialize(decay, 1, good)
       call check(status%ok(), 'good')
-      call refused(s%start(nan, [1.0_dp], [-1.0_dp]), illegal_not_finite, 't0')
-      call refused(s%start(0.0_dp, [nan], [-1.0_dp]), illegal_not_finite, 'y0')
-      call refused(s%start(0.0_dp, [1.0_dp], [inf]), illegal_not_finite, 'ydot0')
+      call refused(s%start(nan, [1.0_dp], [-1.0_dp]), DASKR_ILLEGAL_NOT_FINITE, 't0')
+      call refused(s%start(0.0_dp, [nan], [-1.0_dp]), DASKR_ILLEGAL_NOT_FINITE, 'y0')
+      call refused(s%start(0.0_dp, [1.0_dp], [inf]), DASKR_ILLEGAL_NOT_FINITE, 'ydot0')
       status = s%start(0.0_dp, [1.0_dp], [-1.0_dp])
-      call refused(s%solve(nan, t, y, ydot), illegal_not_finite, 'tout')
-      call refused(s%solve(inf, t, y, ydot), illegal_not_finite, 'infinite tout')
-      call refused(s%step(1.0_dp, t, y, ydot, tstop=nan), illegal_not_finite, 'tstop')
-      call refused(s%set_max_step(nan), illegal_hmax, 'set_max_step')
+      call refused(s%solve(nan, t, y, ydot), DASKR_ILLEGAL_NOT_FINITE, 'tout')
+      call refused(s%solve(inf, t, y, ydot), DASKR_ILLEGAL_NOT_FINITE, 'infinite tout')
+      call refused(s%step(1.0_dp, t, y, ydot, tstop=nan), DASKR_ILLEGAL_NOT_FINITE, &
+                   'tstop')
+      call refused(s%set_max_step(nan), DASKR_ILLEGAL_HMAX, 'set_max_step')
       ! These are not limits
       status = s%set_max_step(inf)
       call check(status%ok(), 'infinite hmax')
@@ -457,7 +461,8 @@ contains
 
       ! `tstop` at the start
       call begin(s, decay, 1.0_dp, -1.0_dp)
-      call check_code(s%solve(1.0_dp, t, y, ydot, tstop=0.0_dp), DASKR_ILLEGAL_INPUT, 'tstop')
+      call check_code(s%solve(1.0_dp, t, y, ydot, tstop=0.0_dp), DASKR_ILLEGAL_INPUT, &
+                      'tstop')
       status = s%solve(1.0_dp, t, y, ydot)
       call check(status%code == DASKR_TOUT_REACHED, 'after tstop')
 

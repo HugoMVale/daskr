@@ -182,8 +182,9 @@ program test_solver_types
       daskr_statistics, daskr_status, dense_solver, ilu_options, ilu_preconditioner, &
       krylov_solver, DASKR_CALLBACK_STOP, DASKR_ILLEGAL_INPUT, SOLVER_RECOVERABLE, &
       SOLVER_STOP
-   use daskr_status_codes, only: illegal_epli, illegal_linear_solver, illegal_maxl, &
-      illegal_mu, illegal_preconditioner
+   use daskr_status_codes, only: DASKR_ILLEGAL_KRYLOV_TOLERANCE, &
+      DASKR_ILLEGAL_LINEAR_SOLVER, DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION, DASKR_ILLEGAL_MU, &
+      DASKR_ILLEGAL_PRECONDITIONER
    use my_solvers, only: failing_solver, gauss_seidel, inexact_gauss_seidel, sparse_lu
    use solver_problem, only: dp, integrate, jac, m, neq, sparse_jac, sparse_pattern, tol
    use test_utils, only: check, finish, same_array
@@ -302,7 +303,7 @@ contains
       rowind(1) = 0
       call solver%set_pattern(colptr, rowind)
       call integrate(.false., y2, s2, status, solver)
-      call check(status%detail == illegal_linear_solver, 'sparse: illegal pattern')
+      call check(status%detail == DASKR_ILLEGAL_LINEAR_SOLVER, 'sparse: illegal pattern')
    end subroutine sparse
 
    impure subroutine failures()
@@ -324,11 +325,14 @@ contains
       call check(status%code == DASKR_CALLBACK_STOP, 'stop in solve')
       call integrate(.false., y2, s, status, banded_solver(neq, 1))
       call check(status%code == DASKR_ILLEGAL_INPUT, 'illegal half-bandwidth')
-      call illegal(banded_solver(1, neq), illegal_mu, 'mu')
-      call illegal(krylov_solver(max_dimension=neq + 1), illegal_maxl, 'max_dimension')
-      call illegal(krylov_solver(banded_preconditioner(neq, 1)), illegal_preconditioner, &
+      call illegal(banded_solver(1, neq), DASKR_ILLEGAL_MU, 'mu')
+      call illegal(krylov_solver(max_dimension=neq + 1), &
+                   DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION, 'max_dimension')
+      call illegal(krylov_solver(banded_preconditioner(neq, 1)), &
+                   DASKR_ILLEGAL_PRECONDITIONER, &
                    'preconditioner')
-      call illegal(inexact_gauss_seidel(tolerance=2.0_dp), illegal_epli, 'tolerance')
+      call illegal(inexact_gauss_seidel(tolerance=2.0_dp), &
+                   DASKR_ILLEGAL_KRYLOV_TOLERANCE, 'tolerance')
    end subroutine failures
 
    impure subroutine illegal(linear_solver, detail, name)

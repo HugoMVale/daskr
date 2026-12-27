@@ -17,16 +17,19 @@ module daskr_api
    use daskr_problem, only: callback_problem, res_t, roots_t
    use daskr_stats, only: daskr_statistics
    use daskr_status_codes, only: daskr_status, DASKR_ILLEGAL_INPUT, &
-      DASKR_INITIAL_CONDITIONS, DASKR_OUT_OF_MEMORY, illegal_atol, illegal_callback, &
-      illegal_hmax, illegal_ic_after_step, illegal_ic_controls, illegal_icnstr, &
-      illegal_id, illegal_linear_solver, illegal_maxord, illegal_neq, &
-      illegal_not_initialized, illegal_not_started, illegal_nrt, illegal_option, &
-      illegal_rtol, illegal_size, illegal_tol_zero, illegal_tout_equal_t, &
-      illegal_y_constraints, illegal_after_failure, illegal_reentrant_call, illegal_ml, &
-      illegal_order_change, &
-      illegal_mu, illegal_maxl, illegal_kmp, illegal_nrmax, illegal_epli, &
-      illegal_preconditioner, illegal_not_finite, illegal_h0, DASKR_ROOT_FOUND, &
-      DASKR_STEP_TAKEN, DASKR_TOO_MANY_STEPS, DASKR_TOO_MUCH_ACCURACY
+      DASKR_INITIAL_CONDITIONS, DASKR_OUT_OF_MEMORY, DASKR_ILLEGAL_ATOL, &
+      DASKR_ILLEGAL_CALLBACK, DASKR_ILLEGAL_HMAX, DASKR_ILLEGAL_IC_AFTER_STEP, &
+      DASKR_ILLEGAL_IC_CONTROLS, DASKR_ILLEGAL_CONSTRAINTS, DASKR_ILLEGAL_ALGEBRAIC, &
+      DASKR_ILLEGAL_LINEAR_SOLVER, DASKR_ILLEGAL_MAX_ORDER, DASKR_ILLEGAL_NEQ, &
+      DASKR_ILLEGAL_NOT_INITIALIZED, DASKR_ILLEGAL_NOT_STARTED, DASKR_ILLEGAL_NROOTS, &
+      DASKR_ILLEGAL_OPTION, DASKR_ILLEGAL_RTOL, DASKR_ILLEGAL_SIZE, &
+      DASKR_ILLEGAL_TOL_ZERO, DASKR_ILLEGAL_TOUT_EQUAL_T, DASKR_ILLEGAL_Y_CONSTRAINTS, &
+      DASKR_ILLEGAL_AFTER_FAILURE, DASKR_ILLEGAL_REENTRANT_CALL, DASKR_ILLEGAL_ML, &
+      DASKR_ILLEGAL_ORDER_CHANGE, DASKR_ILLEGAL_MU, DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION, &
+      DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION, DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS, &
+      DASKR_ILLEGAL_KRYLOV_TOLERANCE, DASKR_ILLEGAL_PRECONDITIONER, &
+      DASKR_ILLEGAL_NOT_FINITE, DASKR_ILLEGAL_H0, DASKR_ROOT_FOUND, DASKR_STEP_TAKEN, &
+      DASKR_TOO_MANY_STEPS, DASKR_TOO_MUCH_ACCURACY
    use daskr_krylov, only: release_linear_solver
    use daskr_linear_solver, only: linear_solver_holder => linear_solver
    use daskr_solver_types, only: base_linear_solver, dense_solver
@@ -222,7 +225,7 @@ contains
       integer :: ierr, nrt
 
       if (self%busy) then
-         status = illegal(illegal_reentrant_call)
+         status = illegal(DASKR_ILLEGAL_REENTRANT_CALL)
          return
       end if
       self%initialized = .false.
@@ -232,7 +235,7 @@ contains
       if (present(nroots)) nrt = nroots
 
       if (neq <= 0) then
-         status = illegal(illegal_neq)
+         status = illegal(DASKR_ILLEGAL_NEQ)
          return
       end if
       if (neq == huge(0)) then ! `neq + 1` elements are needed
@@ -240,12 +243,12 @@ contains
          return
       end if
       if (nrt < 0) then
-         status = illegal(illegal_nrt)
+         status = illegal(DASKR_ILLEGAL_NROOTS)
          return
       end if
       if ((nrt > 0 .and. .not. present(roots)) &
           .or. (present(roots) .and. .not. present(nroots))) then
-         status = illegal(illegal_callback)
+         status = illegal(DASKR_ILLEGAL_CALLBACK)
          return
       end if
 
@@ -299,7 +302,7 @@ contains
    pure function solver_failure(ierr) result(status)
    !! Status for the nonzero `ierr` of an allocation or of `initialize` of the linear solver:
    !! positive, out of memory; negative, illegal options (`-1`, or the negative of a code
-   !! `illegal_*`).
+   !! `DASKR_ILLEGAL_*`).
       integer, intent(in) :: ierr
       type(daskr_status) :: status
 
@@ -308,11 +311,12 @@ contains
          return
       end if
       select case (ierr)
-      case (-illegal_ml, -illegal_mu, -illegal_maxl, -illegal_kmp, -illegal_nrmax, &
-            -illegal_epli, -illegal_preconditioner)
+      case (-DASKR_ILLEGAL_ML, -DASKR_ILLEGAL_MU, -DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION, &
+            -DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION, -DASKR_ILLEGAL_KRYLOV_MAX_RESTARTS, &
+            -DASKR_ILLEGAL_KRYLOV_TOLERANCE, -DASKR_ILLEGAL_PRECONDITIONER)
          status = illegal(-ierr)
       case default
-         status = illegal(illegal_linear_solver)
+         status = illegal(DASKR_ILLEGAL_LINEAR_SOLVER)
       end select
    end function solver_failure
 
@@ -377,7 +381,8 @@ contains
    end subroutine release_solver
 
    pure subroutine check_config(neq, config, ierr)
-   !! Checks the sizes and the values of `config`. `ierr` is a code `illegal_*`, or `0`.
+   !! Checks the sizes and the values of `config`. `ierr` is a code `DASKR_ILLEGAL_*`, or
+   !! `0`.
       integer, intent(in) :: neq
       type(daskr_config), intent(in) :: config
       integer, intent(out) :: ierr
@@ -388,19 +393,19 @@ contains
 
       ! Sizes
       if (.not. allocated(config%rtol) .or. .not. allocated(config%atol)) then
-         ierr = illegal_size
+         ierr = DASKR_ILLEGAL_SIZE
          return
       end if
       if ((size(config%rtol) /= 1 .and. size(config%rtol) /= neq) &
           .or. (size(config%atol) /= 1 .and. size(config%atol) /= neq)) then
-         ierr = illegal_size
+         ierr = DASKR_ILLEGAL_SIZE
          return
       end if
       if (allocated(config%constraints)) then
-         if (size(config%constraints) /= neq) ierr = illegal_size
+         if (size(config%constraints) /= neq) ierr = DASKR_ILLEGAL_SIZE
       end if
       if (allocated(config%algebraic)) then
-         if (size(config%algebraic) /= neq) ierr = illegal_size
+         if (size(config%algebraic) /= neq) ierr = DASKR_ILLEGAL_SIZE
       end if
       if (ierr /= 0) return
 
@@ -408,12 +413,12 @@ contains
       if (config%initial_conditions < DASKR_IC_NONE &
           .or. config%initial_conditions > DASKR_IC_Y &
           .or. config%max_steps < 1) then
-         ierr = illegal_option
+         ierr = DASKR_ILLEGAL_OPTION
          return
       end if
 
       if (config%max_order < 1 .or. config%max_order > 5) then
-         ierr = illegal_maxord
+         ierr = DASKR_ILLEGAL_MAX_ORDER
          return
       end if
 
@@ -427,28 +432,28 @@ contains
              .or. .not. (config%initial_step_tolerance >= zero) &
              .or. .not. finite(config%initial_newton_factor) &
              .or. .not. finite(config%initial_step_tolerance)) then
-            ierr = illegal_ic_controls
+            ierr = DASKR_ILLEGAL_IC_CONTROLS
             return
          end if
       end if
       if (uses_id .and. .not. allocated(config%algebraic)) then
-         ierr = illegal_id
+         ierr = DASKR_ILLEGAL_ALGEBRAIC
          return
       end if
 
       if (allocated(config%constraints)) then
          if (any(config%constraints < -2 .or. config%constraints > 2)) then
-            ierr = illegal_icnstr
+            ierr = DASKR_ILLEGAL_CONSTRAINTS
             return
          end if
       end if
       ! (Written so that NaN is illegal)
       if (.not. (config%hmax >= zero)) then
-         ierr = illegal_hmax
+         ierr = DASKR_ILLEGAL_HMAX
          return
       end if
       if (.not. finite(config%h0)) then
-         ierr = illegal_h0
+         ierr = DASKR_ILLEGAL_H0
          return
       end if
       call check_tolerances(neq, config%rtol, config%atol, ierr)
@@ -471,15 +476,15 @@ contains
          atoli = atol(min(i, size(atol)))
          if (rtoli > zero .or. atoli > zero) nonzero = .true.
          if (.not. (rtoli >= zero .and. finite(rtoli))) then
-            ierr = illegal_rtol
+            ierr = DASKR_ILLEGAL_RTOL
             return
          end if
          if (.not. (atoli >= zero .and. finite(atoli))) then
-            ierr = illegal_atol
+            ierr = DASKR_ILLEGAL_ATOL
             return
          end if
       end do
-      if (.not. nonzero) ierr = illegal_tol_zero
+      if (.not. nonzero) ierr = DASKR_ILLEGAL_TOL_ZERO
    end subroutine check_tolerances
 
    pure subroutine make_options(neq, config, iterative, opt, ierr)
@@ -579,15 +584,15 @@ contains
       logical :: ok
 
       if (self%busy) then
-         status = illegal(illegal_reentrant_call)
+         status = illegal(DASKR_ILLEGAL_REENTRANT_CALL)
          return
       end if
       if (.not. self%initialized) then
-         status = illegal(illegal_not_initialized)
+         status = illegal(DASKR_ILLEGAL_NOT_INITIALIZED)
          return
       end if
       if (size(y0) /= self%neq .or. size(ydot0) /= self%neq) then
-         status = illegal(illegal_size)
+         status = illegal(DASKR_ILLEGAL_SIZE)
          return
       end if
       ! (A loop: `all(finite(y0))` can need a temporary array, whose allocation can fail)
@@ -596,7 +601,7 @@ contains
          ok = ok .and. finite(y0(i)) .and. finite(ydot0(i))
       end do
       if (.not. ok) then
-         status = illegal(illegal_not_finite)
+         status = illegal(DASKR_ILLEGAL_NOT_FINITE)
          return
       end if
       self%started = .false.
@@ -644,18 +649,18 @@ contains
       status = check_ready(self)
       if (status%code /= 0) return
       if (present(y)) then
-         if (size(y) /= self%neq) status = illegal(illegal_size)
+         if (size(y) /= self%neq) status = illegal(DASKR_ILLEGAL_SIZE)
       end if
       if (present(ydot)) then
-         if (size(ydot) /= self%neq) status = illegal(illegal_size)
+         if (size(ydot) /= self%neq) status = illegal(DASKR_ILLEGAL_SIZE)
       end if
       if (status%code /= 0) return
       if (self%options%ic_mode == DASKR_IC_NONE) then
-         status = illegal(illegal_option)
+         status = illegal(DASKR_ILLEGAL_OPTION)
          return
       end if
       if (.not. self%first_call) then
-         status = illegal(illegal_ic_after_step)
+         status = illegal(DASKR_ILLEGAL_IC_AFTER_STEP)
          return
       end if
       self%ic_done = .false.
@@ -733,13 +738,13 @@ contains
 
       status = daskr_status()
       if (self%busy) then
-         status = illegal(illegal_reentrant_call)
+         status = illegal(DASKR_ILLEGAL_REENTRANT_CALL)
       else if (.not. self%initialized) then
-         status = illegal(illegal_not_initialized)
+         status = illegal(DASKR_ILLEGAL_NOT_INITIALIZED)
       else if (.not. self%started) then
-         status = illegal(illegal_not_started)
+         status = illegal(DASKR_ILLEGAL_NOT_STARTED)
       else if (self%failed) then
-         status = illegal(illegal_after_failure)
+         status = illegal(DASKR_ILLEGAL_AFTER_FAILURE)
       end if
    end function check_ready
 
@@ -761,9 +766,11 @@ contains
       t = zero
       status = check_ready(self)
       if (status%code /= 0) return
-      if (size(y) /= self%neq .or. size(ydot) /= self%neq) status = illegal(illegal_size)
+      if (size(y) /= self%neq .or. size(ydot) /= self%neq) then
+         status = illegal(DASKR_ILLEGAL_SIZE)
+      end if
       if (present(roots)) then
-         if (size(roots) /= self%nroots) status = illegal(illegal_size)
+         if (size(roots) /= self%nroots) status = illegal(DASKR_ILLEGAL_SIZE)
       end if
       if (status%code /= 0) return
 
@@ -794,7 +801,7 @@ contains
 
       ! (`tstop` can be infinite: no limit)
       if (.not. finite(tout) .or. (use_tstop .and. .not. (abs(tstop) >= zero))) then
-         status = illegal(illegal_not_finite)
+         status = illegal(DASKR_ILLEGAL_NOT_FINITE)
          return
       end if
 
@@ -811,12 +818,12 @@ contains
             if (c%constrained) then
                call check_initial_constraints(self%neq, self%y, c%icnstr, iret)
                if (iret /= 0) then
-                  status = illegal(illegal_y_constraints)
+                  status = illegal(DASKR_ILLEGAL_Y_CONSTRAINTS)
                   return
                end if
             end if
             if (tout == self%t) then
-               status = illegal(illegal_tout_equal_t)
+               status = illegal(DASKR_ILLEGAL_TOUT_EQUAL_T)
                return
             end if
             ! Counters and flags, as DASKR does on a first call
@@ -858,7 +865,7 @@ contains
       status = check_ready(self)
       if (status%code /= 0) return
       if (.not. (hmax >= zero)) then
-         status = illegal(illegal_hmax)
+         status = illegal(DASKR_ILLEGAL_HMAX)
          return
       end if
       self%state%config%use_hmax = hmax > zero
@@ -878,12 +885,12 @@ contains
       status = check_ready(self)
       if (status%code /= 0) return
       if (max_order < 1 .or. max_order > 5) then
-         status = illegal(illegal_maxord)
+         status = illegal(DASKR_ILLEGAL_MAX_ORDER)
          return
       end if
       if (max_order > self%options%max_order &
           .or. max_order < self%state%bdf%k) then
-         status = illegal(illegal_order_change)
+         status = illegal(DASKR_ILLEGAL_ORDER_CHANGE)
          return
       end if
       self%state%config%max_order = max_order
