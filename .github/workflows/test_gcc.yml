@@ -35,12 +35,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         compiler: [gfortran]
-        compiler-version: ["14", "12"]
-        exclude:
-          - os: windows-latest
-            compiler-version: "12" # not available in Windows
-          - os: macos-latest
-            compiler-version: "12" # missing linker issue
+        compiler-version: ["15", "13"]
                 
     steps:
       - name: Set up Fortran

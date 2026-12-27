@@ -13,6 +13,10 @@ change.
 - Optional library `daskr_superlu`, a sparse solver with SuperLU, for Fortran and C. For large grids
   it is faster than KLU.
 
+### Changed
+
+- The oldest version of gfortran that is tested is 13, instead of 12.
+
 ### Fixed
 
 - `klu_solver`: a copy of a solver already in use, such as that of `get_linear_solver`, shared its

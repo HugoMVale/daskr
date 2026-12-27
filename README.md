@@ -50,7 +50,7 @@ The changes of each release are in the [changelog](CHANGELOG.md).
 
 ## Build and install
 
-With a Fortran 2018 compiler (gfortran 12 or later, or flang) and [meson](https://mesonbuild.com):
+With a Fortran 2018 compiler (gfortran 13 or later, or flang) and [meson](https://mesonbuild.com):
 
 ```sh
 meson setup builddir -Dbuild_tests=true -Dbuild_examples=true

@@ -2,7 +2,7 @@
 title: Building and installing
 ---
 
-The library needs a Fortran 2018 compiler (tested with gfortran 12 and later, and flang),
+The library needs a Fortran 2018 compiler (tested with gfortran 13 and later, and flang),
 and no other library.
 
 ## With meson
