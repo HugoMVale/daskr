@@ -231,9 +231,8 @@ contains
    !!  $$ G(t, y, \dot{y}) = 0 $$
    !!
    !! for the unknown parts of \(y\) and \(\dot{y}\) in the initial conditions. The method
-   !! used is a modified Newton scheme. It is the one routine for the direct and the
-   !! Krylov linear solvers (formerly `ddasid` and `ddasik`); `solver%iterative`
-   !! selects what differs between them:
+   !! used is a modified Newton scheme. It serves the direct and the Krylov linear
+   !! solvers; `solver%iterative` selects what differs between them:
    !!
    !! - a direct method sets up the iteration matrix in every pass of the loop (`jskip` is
    !!   not used), and evaluates the residual again before a new matrix; a Krylov method
@@ -243,7 +242,7 @@ contains
    !!
    !! The work array `savr` is used by a Krylov method only.
    !!
-   !! In DASKR: `DDASIN`.
+   !! In DASKR: `DDASID` and `DDASIK`.
 
 
       real(dp), intent(in) :: t
@@ -415,9 +414,8 @@ contains
    !! $$ G(t, y, \dot{y}) = 0 $$
    !!
    !! for the unknown parts of \(y\) and \(\dot{y}\) in the initial conditions. The method
-   !! used is a modified Newton scheme. It is the one routine for the direct and the
-   !! Krylov linear solvers (formerly `dnsid` and `dnsik`). The differences, decided by
-   !! `solver%iterative`:
+   !! used is a modified Newton scheme. It serves the direct and the Krylov linear
+   !! solvers. The differences, decided by `solver%iterative`:
    !!
    !! - A direct method overwrites `delta` with the Newton step before the loop, and the
    !!   line search leaves the next step in `r`. A Krylov method saves the residual in
@@ -429,7 +427,7 @@ contains
    !!   `fnorm <= 0.1*fnorm0` as convergence for `iernew = 1` if the maximum number of
    !!   iterations is reached.
    !!
-   !! In DASKR: `DNSIN`.
+   !! In DASKR: `DNSID` and `DNSIK`.
 
 
       real(dp), intent(in) :: t
@@ -640,11 +638,10 @@ contains
    !!
    !! where the norm is the weighted root mean square vector norm, \(G\) is the DAE system
    !! residual function, and \(J\) is the system iteration matrix (Jacobian) or the
-   !! preconditioner. It is the one routine for the direct and the Krylov linear solvers
-   !! (formerly `dlinsd` and `dlinsk`). The Krylov method counts the preconditioner
-   !! solves (`nps`), and `savr` is used by it only.
+   !! preconditioner. It serves the direct and the Krylov linear solvers. The Krylov
+   !! method counts the preconditioner solves (`nps`), and `savr` is used by it only.
    !!
-   !! In DASKR: `DLINSIN`.
+   !! In DASKR: `DLINSD` and `DLINSK`.
 
 
       integer, intent(in) :: neq
@@ -786,14 +783,14 @@ contains
    impure subroutine ic_residual_norm(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, &
                                       problem, stats, ires, irin, ierr, rnorm, epslin)
    !! This routine calculates the scaled preconditioned norm of the residual
-   !! \(G(t,y,\dot{y})\), for the line search of the initial condition calculation. It is
-   !! the one routine for the direct and the Krylov linear solvers (formerly `dfnrmd` and
-   !! `dfnrmk`). A direct method evaluates the residual into `r`, and applies the inverse
-   !! of the iteration matrix to it; a Krylov method evaluates the residual into `savr`
-   !! (unless `irin = 1`, where `savr` is the residual already), copies it to `r`, and
-   !! applies the inverse of the left preconditioner.
+   !! \(G(t,y,\dot{y})\), for the line search of the initial condition calculation. It
+   !! serves the direct and the Krylov linear solvers. A direct method evaluates the
+   !! residual into `r`, and applies the inverse of the iteration matrix to it; a Krylov
+   !! method evaluates the residual into `savr` (unless `irin = 1`, where `savr` is the
+   !! residual already), copies it to `r`, and applies the inverse of the left
+   !! preconditioner.
    !!
-   !! In DASKR: `DFNRMIN`.
+   !! In DASKR: `DFNRMD` and `DFNRMK`.
 
 
       integer, intent(in) :: neq

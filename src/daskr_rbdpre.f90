@@ -186,10 +186,6 @@ contains
       j0 = 0
       do jy = 1, my
          do jx = 1, mx
-            ! If R0 has not been set previously as an array of length NEQ, it can
-            ! be set here, as an array of length MP, with the call:
-            !    CALL RBLOCK (T, JX, JY, U(J0+1), R0)
-            ! In this case, change R0(J0+I) below to R0(I).
             do js = 1, mp
                j = j0 + js
                uj = u(j)

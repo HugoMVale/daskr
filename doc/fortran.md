@@ -328,8 +328,7 @@ status = solver%initialize(res, neq, config, &
 ```
 
 To choose the solver at run time, call `initialize` in each branch, or use
-`allocate (solver_object, source=...)` with a variable of `class(base_linear_solver)`. Do not
-assign to such a variable twice: gfortran 12 then corrupts the memory.
+`allocate (solver_object, source=...)` with a variable of `class(base_linear_solver)`.
 
 ### Reading data from the solver
 

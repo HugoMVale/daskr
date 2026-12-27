@@ -6,9 +6,9 @@ module daskr_status_codes
 !!   component `detail` tells the reason, with the codes `illegal_*`.
 !! * Named constants for the values of `idid` of DASKR, and for the reasons of illegal
 !!   input: 1 to 31 are the message numbers of the original DASKR (the numbers 16, 28 and
-!!   29 do not exist; 1, 4, 5 and 12 concern only its calling sequence and do not occur
-!!   here), 40 and above are those of the Fortran API, 50 and above those of the C
-!!   API.
+!!   29 do not exist; 1, 4 and 5 concern only its calling sequence and do not occur
+!!   here), 40 and above are those of this library (50, 51 and 53 occur only in the C
+!!   API, and are defined in `daskr_capi`).
 !! * `DASKR_OUT_OF_MEMORY = -20`, outside the values of `idid` (-15 was an internal error
 !!   of DASKR): an allocation failed. The library never stops the program for it.
 
@@ -120,7 +120,7 @@ module daskr_status_codes
    integer, parameter, public :: illegal_roots_too_close = 31
       !! a root function is zero at the start of the integration, and also just after it
 
-   ! Reasons of illegal input that only the Fortran API has
+   ! Reasons of illegal input that are not in DASKR
    integer, parameter, public :: illegal_not_initialized = 40
       !! the solver was not initialized, or its initialization failed
    integer, parameter, public :: illegal_not_started = 41
@@ -143,8 +143,6 @@ module daskr_status_codes
       !! `t0`, `y0`, `ydot0`, `tout` or `tstop` is a NaN (or infinite, except `tstop`)
    integer, parameter, public :: illegal_reentrant_call = 52
       !! a procedure of the user called a method of the solver that is calling it
-      !! (the value is that of the C API)
-
    integer, parameter, public :: illegal_order_change = 54
       !! `set_max_order`: the order is below that of the next step, or above the value of
       !! `initialize`
