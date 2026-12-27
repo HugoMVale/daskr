@@ -7,7 +7,9 @@ module daskr_nonlinear
    use daskr_stats, only: daskr_statistics
    use daskr_norms, only: weighted_rms_norm
    use daskr_linear_solver, only: linear_solver
-   use daskr_status_codes, only: idid_preconditioner_space
+   use daskr_status_codes, only: DASKR_CALLBACK_RECOVERABLE, DASKR_CALLBACK_STOP, &
+      DASKR_KRYLOV_FAILED, DASKR_PRECONDITIONER_FAILED, DASKR_PRECONDITIONER_SPACE, &
+      DASKR_PSOLVE_FAILED, DASKR_SINGULAR_MATRIX
    implicit none
    private
 
@@ -123,9 +125,8 @@ contains
          !! `epslin`, the tolerance of the linear solver).
       real(dp), intent(in) :: epscon
          !! Tolerance for convergence of the Newton iteration.
-      integer, intent(in) :: nonneg
-         !! Flag indicating whether nonnegativity constraints are imposed on the
-         !! solution. `0`: no constraints; `1`: constraints are imposed.
+      logical, intent(in) :: nonneg
+         !! Impose nonnegativity constraints on the solution.
       integer, intent(out) :: iernls
          !! Error flag for the nonlinear solver.
          !! `0`: nonlinear solver converged.
@@ -237,7 +238,7 @@ contains
       ! The Newton iteration has converged. If nonnegativity of solution is required, set
       ! the solution nonnegative, if the perturbation to do it is small enough. If the
       ! change is too large, then consider the corrector iteration to have failed.
-      if (nonneg /= 0) then
+      if (nonneg) then
          newton%delta = min(y, zero)
          deltanorm = weighted_rms_norm(neq, newton%delta, wt)
          if (deltanorm > epscon) then
@@ -274,20 +275,20 @@ contains
 
       if ((ires <= -2) .or. (iersl < 0)) then
          iernls = -1
-         if (ires <= -2) idid = -11
-         if (ires == -3) idid = idid_preconditioner_space
-         if (iersl < 0) idid = -13
+         if (ires <= -2) idid = DASKR_CALLBACK_STOP
+         if (ires == -3) idid = DASKR_PRECONDITIONER_SPACE
+         if (iersl < 0) idid = DASKR_PSOLVE_FAILED
       else
          iernls = 1
-         if (ires == -1) idid = -10
+         if (ires == -1) idid = DASKR_CALLBACK_RECOVERABLE
          if (ierj /= 0) then
             if (iterative) then
-               idid = -5
+               idid = DASKR_PRECONDITIONER_FAILED
             else
-               idid = -8
+               idid = DASKR_SINGULAR_MATRIX
             end if
          end if
-         if (iersl > 0) idid = -14
+         if (iersl > 0) idid = DASKR_KRYLOV_FAILED
       end if
       jcalc = 1
 

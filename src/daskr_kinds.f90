@@ -3,6 +3,10 @@ module daskr_kinds
 
    use iso_fortran_env, only: int64, real64
    implicit none
+   private
+
+   public :: dp, i8
+   public :: zero, half, one, two
 
    integer, parameter :: dp = real64
    integer, parameter :: i8 = int64

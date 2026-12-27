@@ -2,7 +2,8 @@ module daskr_initial
 !! Calculation of consistent initial conditions.
 
    use daskr_kinds, only: dp, zero, one
-   use daskr_status_codes, only: idid_preconditioner_space
+   use daskr_status_codes, only: DASKR_INITIAL_CONDITIONS_FAILED, &
+      DASKR_PRECONDITIONER_SPACE, DASKR_STEP_TAKEN
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_norms, only: check_constraints, weighted_rms_norm
@@ -17,7 +18,7 @@ contains
    impure subroutine ic_solve(x, y, ydot, neq, icopt, id, problem, stats, solver, h, &
                               tscale, wt, nic, idid, phi, savr, delta, e, yic, ypic, &
                               mxnit, mxnj, mxnh, lsoff, epli, epconi, &
-                              stptol, icnflg, icnstr)
+                              stptol, constrained, icnstr)
    !! This is a driver routine to compute consistent initial values for `y` and `ydot`.
    !! There are two different options. Denoting the differential variables in `y` by
    !! \(y_d\), and the
@@ -95,8 +96,8 @@ contains
          !! Test constant for the convergence of the Newton iteration.
       real(dp), intent(in) :: stptol
          !! Minimum scaled step in the linesearch algorithm.
-      integer, intent(in) :: icnflg
-         !! Flag showing whether constraints on `y` are to apply.
+      logical, intent(in) :: constrained
+         !! Apply the constraints on `y`.
       integer, intent(in) :: icnstr(*)
          !! Integer array of length `neq` with constraint types.
 
@@ -106,20 +107,18 @@ contains
       real(dp), parameter :: ratemx = 0.8_dp
 
 
-      integer :: iernls, jskip, nh
+      integer :: iernls, nh
+      logical :: skip_setup
       real(dp) :: cj
 
       ! BLOCK 1.
       ! Initializations.
-      ! JSKIP is a flag set to 1 when NIC = 2 and NH = 1, to signal that the initial call
-      ! to the JAC routine is to be skipped then.
       ! Save Y and YDOT in PHI. Initialize IDID, NH, and CJ.
 
-      idid = 1
+      idid = DASKR_STEP_TAKEN
       nh = 1
-      jskip = 0
       ! The Krylov method skips the first preconditioner setup if NIC = 2.
-      if (nic == 2 .and. solver%iterative) jskip = 1
+      skip_setup = nic == 2 .and. solver%iterative
       phi(1:neq, 1) = y(1:neq)
       phi(1:neq, 2) = ydot(1:neq)
 
@@ -135,8 +134,9 @@ contains
       do
 
          call ic_iterate(x, y, ydot, neq, icopt, id, problem, stats, solver, h, tscale, &
-                         wt, jskip, savr, delta, e, yic, ypic, mxnit, mxnj, lsoff, &
-                         cj, epli, epconi, ratemx, stptol, icnflg, icnstr, iernls)
+                         wt, skip_setup, savr, delta, e, yic, ypic, mxnit, mxnj, &
+                         lsoff, cj, epli, epconi, ratemx, stptol, constrained, icnstr, &
+                         iernls)
 
          if (iernls == 0) return
 
@@ -150,11 +150,11 @@ contains
          ! If IERNLS > 1, restore Y and YDOT to their original values.
 
          stats%ncfn = stats%ncfn + 1
-         jskip = 0
+         skip_setup = .false.
 
          if (iernls < 0 .or. icopt == 2 .or. nh == mxnh) then
-            idid = -12
-            if (iernls == -3) idid = idid_preconditioner_space
+            idid = DASKR_INITIAL_CONDITIONS_FAILED
+            if (iernls == -3) idid = DASKR_PRECONDITIONER_SPACE
             return
          end if
 
@@ -223,9 +223,9 @@ contains
    end subroutine ic_update
 
    impure subroutine ic_iterate(t, y, ydot, neq, icopt, idy, problem, stats, solver, h, &
-                                tscale, wt, jskip, savr, delta, r, y0, ydot0, &
+                                tscale, wt, skip_setup, savr, delta, r, y0, ydot0, &
                                 mxnit, mxnj, lsoff, cj, epli, epscon, ratemax, &
-                                stptol, icnflg, icnstr, iernls)
+                                stptol, constrained, icnstr, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
@@ -234,10 +234,10 @@ contains
    !! used is a modified Newton scheme. It serves the direct and the Krylov linear
    !! solvers; `solver%iterative` selects what differs between them:
    !!
-   !! - a direct method sets up the iteration matrix in every pass of the loop (`jskip` is
-   !!   not used), and evaluates the residual again before a new matrix; a Krylov method
-   !!   calls the preconditioner setup only if `solver%has_setup` is `.true.` and `jskip`
-   !!   is `0`, and reuses the residual that [[ic_newton]] saved in `savr`;
+   !! - a direct method sets up the iteration matrix in every pass of the loop
+   !!   (`skip_setup` is not used), and evaluates the residual again before a new matrix;
+   !!   a Krylov method calls the preconditioner setup only if `solver%has_setup` and not
+   !!   `skip_setup`, and reuses the residual that [[ic_newton]] saved in `savr`;
    !! - the tolerance `epli*epscon` of the linear solver is used by a Krylov method only.
    !!
    !! The work array `savr` is used by a Krylov method only.
@@ -272,8 +272,8 @@ contains
          !! weighted norms are multiplied by `tscale*abs(cj)`.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error criterion.
-      integer, intent(inout) :: jskip
-         !! Flag set to `1` to skip the first setup of a Krylov method; reset to `0`.
+      logical, intent(inout) :: skip_setup
+         !! Skip the first setup of a Krylov method; reset to `.false.`.
       real(dp), intent(inout) :: savr(neq)
          !! Real work array (Krylov): the residual.
       real(dp), intent(inout) :: delta(neq)
@@ -302,10 +302,9 @@ contains
          !! Maximum convergence rate for which Newton iteration is considered converging.
       real(dp), intent(in) :: stptol
          !! Tolerance used in calculating the minimum lambda (`rl`) value allowed.
-      integer, intent(in) :: icnflg
-         !! Constraint flag. If nonzero, then constraint violations in the proposed new
-         !! approximate solution will be checked for, and the maximum step length will be
-         !! adjusted accordingly.
+      logical, intent(in) :: constrained
+         !! Check for constraint violations in the proposed new approximate solution, and
+         !! adjust the maximum step length accordingly.
       integer, intent(in) :: icnstr(neq)
          !! Flags for checking constraints.
       integer, intent(out) :: iernls
@@ -347,8 +346,8 @@ contains
 
             ! Reevaluate the iteration matrix, J = dG/dY + CJ*dG/dYDOT, or set up the
             ! preconditioner. A Krylov method without preconditioner setup (and with
-            ! JSKIP = 1, the first time) does not call it. `setup` counts `nje`.
-            if (solver%has_setup .and. jskip == 0) then
+            ! `skip_setup`, the first time) does not call it. `setup` counts `nje`.
+            if (solver%has_setup .and. .not. skip_setup) then
                nj = nj + 1
                call solver%setup(problem, stats, t, y, ydot, delta, wt, cj, h, ires, ierj)
 
@@ -358,12 +357,12 @@ contains
                end if
             end if
 
-            jskip = 0
+            skip_setup = .false.
 
             ! Call the nonlinear Newton solver.
             call ic_newton(t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, &
                            savr, delta, r, y0, ydot0, lsoff, cj, tscale, epslin, &
-                           epscon, ratemax, mxnit, stptol, icnflg, icnstr, iernew)
+                           epscon, ratemax, mxnit, stptol, constrained, icnstr, iernew)
 
             if ((iernew == 1) .and. (nj < mxnj) .and. solver%has_setup) then
                ! MXNIT iterations were done, the convergence rate is < 1, and the number
@@ -407,8 +406,8 @@ contains
 
    impure subroutine ic_newton(t, y, ydot, neq, icopt, idy, problem, stats, solver, wt, &
                                savr, delta, r, yic, ydotic, lsoff, cj, tscale, &
-                               epslin, epscon, ratemax, maxit, stptol, icnflg, icnstr, &
-                               iernew)
+                               epslin, epscon, ratemax, maxit, stptol, constrained, &
+                               icnstr, iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !! $$ G(t, y, \dot{y}) = 0 $$
@@ -477,8 +476,8 @@ contains
          !! Maximum allowed number of Newton iterations.
       real(dp), intent(in) :: stptol
          !! Tolerance used in calculating the minimum lambda (`rl`) value allowed.
-      integer, intent(in) :: icnflg
-         !! Constraint flag.
+      logical, intent(in) :: constrained
+         !! Check the constraints.
       integer, intent(in) :: icnstr(neq)
          !! Flags for checking constraints.
       integer, intent(out) :: iernew
@@ -505,7 +504,7 @@ contains
          ! Save residual in SAVR. Compute norm of (P-inverse)*(residual).
          savr = delta
          call ic_residual_norm(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, &
-                               problem, stats, ires, 1, ierr, fnorm, epslin)
+                               problem, stats, ires, .true., ierr, fnorm, epslin)
          stats%nps = stats%nps + 1
          if (ires /= 0 .or. ierr /= 0) then
             iernew = 3
@@ -565,7 +564,7 @@ contains
          oldfnorm = fnorm
          call ic_line_search(neq, y, t, ydot, savr, cj, tscale, delta, deltanorm, wt, &
                              solver, lsoff, stptol, iret, problem, stats, ires, fnorm, &
-                             icopt, idy, r, epslin, yic, ydotic, icnflg, icnstr, rlx)
+                             icopt, idy, r, epslin, yic, ydotic, constrained, icnstr, rlx)
          rate = fnorm/oldfnorm
 
          ! Check for error condition from linesearch, and for a NaN.
@@ -626,7 +625,7 @@ contains
    impure subroutine ic_line_search(neq, y, t, ydot, savr, cj, tscale, p, pnorm, wt, &
                                     solver, lsoff, stptol, iret, problem, stats, ires, &
                                     fnorm, icopt, idy, r, epslin, ynew, ydotnew, &
-                                    icnflg, icnstr, rlx)
+                                    constrained, icnstr, rlx)
    !! This routine uses a linesearch algorithm to calculate a new \( (y,\dot{y}) \) pair,
    !! denoted \( (y_{new},\dot{y}_{new}) \), such that:
    !!
@@ -698,15 +697,16 @@ contains
          !! Work array.
       real(dp), intent(out) :: ydotnew(neq)
          !! Work array.
-      integer, intent(in) :: icnflg
-         !! Constraint flag.
+      logical, intent(in) :: constrained
+         !! Check the constraints.
       integer, intent(in) :: icnstr(neq)
          !! Flags for checking constraints.
       real(dp), intent(in) :: rlx
          !! Relaxation factor for the constraint check.
 
       real(dp), parameter :: alpha = 1e-4_dp
-      integer :: ierr, ivar
+      integer :: ierr
+      logical :: violated
       real(dp) :: f1norm, f1normp, fnormp, ratio, ratio1, rl, rlmin, slpi, tau
 
       f1norm = (fnorm**2)/2
@@ -717,11 +717,11 @@ contains
       ! Check for violations of the constraints, if any are imposed.
       ! If any violations are found, the step vector P is rescaled, and the
       ! constraint check is repeated, until no violations are found.
-      if (icnflg /= 0) then
+      if (constrained) then
          do
             call ic_update(neq, y, ydot, cj, rl, p, icopt, idy, ynew, ydotnew)
-            call check_constraints(neq, y, ynew, icnstr, tau, rlx, iret, ivar)
-            if (iret /= 1) exit
+            call check_constraints(neq, y, ynew, icnstr, tau, rlx, violated)
+            if (.not. violated) exit
             ratio1 = tau/pnorm
             ratio = ratio*ratio1
             p = p*ratio1
@@ -744,7 +744,8 @@ contains
       do
          call ic_update(neq, y, ydot, cj, rl, p, icopt, idy, ynew, ydotnew)
          call ic_residual_norm(neq, ynew, t, ydotnew, savr, r, cj, tscale, wt, solver, &
-                               problem, stats, ires, 0, ierr, fnormp, epslin)
+                               problem, stats, ires, .false., ierr, fnormp, &
+                               epslin)
          stats%nre = stats%nre + 1
          ! Krylov: the preconditioner solve was done if the residual succeeded.
          if (solver%iterative .and. ires >= 0) stats%nps = stats%nps + 1
@@ -781,14 +782,14 @@ contains
    end subroutine ic_line_search
 
    impure subroutine ic_residual_norm(neq, y, t, ydot, savr, r, cj, tscale, wt, solver, &
-                                      problem, stats, ires, irin, ierr, rnorm, epslin)
+                                      problem, stats, ires, savr_is_set, ierr, rnorm, &
+                                      epslin)
    !! This routine calculates the scaled preconditioned norm of the residual
    !! \(G(t,y,\dot{y})\), for the line search of the initial condition calculation. It
    !! serves the direct and the Krylov linear solvers. A direct method evaluates the
    !! residual into `r`, and applies the inverse of the iteration matrix to it; a Krylov
-   !! method evaluates the residual into `savr` (unless `irin = 1`, where `savr` is the
-   !! residual already), copies it to `r`, and applies the inverse of the left
-   !! preconditioner.
+   !! method evaluates the residual into `savr` (unless `savr_is_set`), copies it to `r`,
+   !! and applies the inverse of the left preconditioner.
    !!
    !! In DASKR: `DFNRMD` and `DFNRMK`.
 
@@ -802,7 +803,7 @@ contains
       real(dp), intent(in) :: ydot(neq)
          !! Current derivative vector.
       real(dp), intent(inout) :: savr(neq)
-         !! Residual, for the Krylov method: input if `irin = 1`, output otherwise.
+         !! Residual, for the Krylov method: input if `savr_is_set`, output otherwise.
       real(dp), intent(inout) :: r(neq)
          !! Work array: the preconditioned residual.
       real(dp), intent(in) :: cj
@@ -820,9 +821,9 @@ contains
          !! Counters.
       integer, intent(inout) :: ires
          !! Error flag of the procedures of the user: negative if one failed.
-      integer, intent(in) :: irin
-         !! Krylov method: `1` if `savr` holds the residual on entry, `0` to evaluate it.
-         !! A direct method always evaluates it.
+      logical, intent(in) :: savr_is_set
+         !! Krylov method: `savr` holds the residual on entry; else, evaluate it. A direct
+         !! method always evaluates it.
       integer, intent(out) :: ierr
          !! Error flag of the linear solver or preconditioner: `1` recoverable, `-1` not.
       real(dp), intent(out) :: rnorm
@@ -833,8 +834,7 @@ contains
       ierr = 0
 
       if (solver%iterative) then
-         ! Call RES routine if IRIN = 0.
-         if (irin == 0) then
+         if (.not. savr_is_set) then
             ires = 0
             call problem%residual(t, y, ydot, cj, savr, ires)
             ! The call to `res` is counted by the caller ([[ic_line_search]]).

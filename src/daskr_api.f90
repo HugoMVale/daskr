@@ -26,7 +26,7 @@ module daskr_api
       illegal_order_change, &
       illegal_mu, illegal_maxl, illegal_kmp, illegal_nrmax, illegal_epli, &
       illegal_preconditioner, illegal_not_finite, illegal_h0, DASKR_ROOT_FOUND, &
-      DASKR_TOO_MANY_STEPS, DASKR_TOO_MUCH_ACCURACY
+      DASKR_STEP_TAKEN, DASKR_TOO_MANY_STEPS, DASKR_TOO_MUCH_ACCURACY
    use daskr_krylov, only: release_linear_solver
    use daskr_linear_solver, only: linear_solver_holder => linear_solver
    use daskr_solver_types, only: base_linear_solver, dense_solver
@@ -329,7 +329,7 @@ contains
 
       call free_vectors(self)
       ntol = 1
-      if (self%options%tolerance_kind == 1) ntol = self%neq
+      if (self%options%vector_tolerances) ntol = self%neq
       allocate (self%rtol0(ntol), self%atol0(ntol), self%rtol(ntol), self%atol(ntol), &
                 self%y(self%neq), self%ydot(self%neq), self%jroot(self%nroots), &
                 stat=ierr)
@@ -508,19 +508,16 @@ contains
       opt%id = 1
       opt%iterative = iterative
 
-      opt%tolerance_kind = 0
-      if (size(config%rtol) /= 1 .or. size(config%atol) /= 1) opt%tolerance_kind = 1
+      opt%vector_tolerances = size(config%rtol) /= 1 .or. size(config%atol) /= 1
       opt%use_hmax = config%hmax > zero
       opt%hmax = config%hmax
       opt%h0_given = config%h0 /= zero
       opt%h0 = config%h0
       opt%max_order = config%max_order
       opt%max_steps = config%max_steps
-      if (config%nonnegative) opt%nonneg = 1
-      if (allocated(config%constraints)) then
-         opt%icnflg = 1
-         opt%icnstr = config%constraints
-      end if
+      opt%nonneg = config%nonnegative
+      opt%constrained = allocated(config%constraints)
+      if (opt%constrained) opt%icnstr = config%constraints
       opt%exclude_algebraic = config%exclude_algebraic
       opt%ic_mode = config%initial_conditions
       uses_id = config%initial_conditions == DASKR_IC_ALGEBRAIC &
@@ -813,7 +810,7 @@ contains
             c%ic_mode = self%options%ic_mode
             if (self%ic_done) c%ic_mode = DASKR_IC_NONE
             ! Checks of the first call that need `t`, `tout` and `y`
-            if (c%icnflg == 1) then
+            if (c%constrained) then
                call check_initial_constraints(self%neq, self%y, c%icnstr, iret)
                if (iret /= 0) then
                   status = illegal(illegal_y_constraints)
@@ -831,7 +828,7 @@ contains
          s%first_step = self%first_call
          s%nstl = s%stats%nst
 
-         idid = 1
+         idid = DASKR_STEP_TAKEN
          self%busy = .true.
          call s%run(self%problem, self%t, tout, self%y, self%ydot, self%rtol, &
                     self%atol, self%jroot, idid, ierr, self%current)

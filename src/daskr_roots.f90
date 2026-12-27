@@ -43,8 +43,8 @@ module daskr_roots
          !! Time of the last evaluation of the root functions.
       real(dp) :: tlast = zero
          !! Time of the last return of the solver.
-      integer :: irfnd = 0
-         !! Flag: `1` if a root was found on the last call of the solver.
+      logical :: found = .false.
+         !! A root was found since the start of the integration.
       real(dp) :: alpha = zero
          !! State of [[root_locate]]: factor of the Illinois algorithm.
       real(dp) :: x2 = zero
@@ -52,9 +52,8 @@ module daskr_roots
       integer :: imax = 0
          !! State of [[root_locate]]: index of the component with the largest relative
          !! change.
-      integer :: last = 0
-         !! State of [[root_locate]]: `1` if the last move was of `x1`, `0` if it was of
-         !! `x0`.
+      logical :: x1_moved = .false.
+         !! State of [[root_locate]]: the last move was of `x1`, not of `x0`.
    end type root_state
 
 contains
@@ -98,7 +97,7 @@ contains
    !! [[root_locate]] to locate the root as precisely as possible.
    !!
    !! The root search state (the time `t0` of the last evaluation of \(R\), the time
-   !! `tlast` of the last return of the solver, the flag `irfnd` and the values of \(R\))
+   !! `tlast` of the last return of the solver, the flag `found` and the values of \(R\))
    !! is in `root`. The number of calls to the root functions is `stats%nrte`.
    !!
    !! If a root function is zero at the start, the search begins a tenth of the first step
@@ -146,7 +145,7 @@ contains
          !! State of the BDF method: `phi`, `psi` and `kold` are used to interpolate.
       type(root_state), intent(inout) :: root
          !! State of the root search: `r0` (input for `job >= 2`, output in all cases),
-         !! `t0`, `tlast`, `irfnd`, the work arrays `r1` and `rx`, and the state of
+         !! `t0`, `tlast`, `found`, the work arrays `r1` and `rx`, and the state of
          !! [[root_locate]]. On return with `irt = 1`, `t0` is the root location.
       integer, intent(inout) :: jroot(*)
          !! Root information: `jroot(i) = 1` if \(R_i\) has a root at the returned \(t\)
@@ -172,7 +171,7 @@ contains
       root%alpha = zero
       root%x2 = zero
       root%imax = 0
-      root%last = 0
+      root%x1_moved = .false.
 
       h = bdf%psi(1)
       irt = 0
@@ -224,7 +223,7 @@ contains
          return
 
       case (2)
-         if (root%irfnd /= 0) then
+         if (root%found) then
             ! If a root was found on the previous step, evaluate R(T0). (Also after later
             ! returns, as DASKR does; then R0 is already known)
             call bdf_interpolate(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
@@ -495,16 +494,16 @@ contains
          !!   output.
          !! * `rx`: input when `jflag = 1`, and output when `jflag >= 2`.
          !!
-         !! `alpha`, `x2`, `imax` and `last` are the state kept between the calls:
+         !! `alpha`, `x2`, `imax` and `x1_moved` are the state kept between the calls:
          !! factor of the Illinois algorithm, last point where \(R\) was requested,
-         !! index of the component with the largest relative change, and `1` if the last
-         !! move was of `x1`, `0` if it was of `x0`.
+         !! index of the component with the largest relative change, and if the last
+         !! move was of `x1`.
 
       real(dp), parameter :: tenth = 0.1_dp, five = 5.0_dp
 
-      integer :: i, imxold, nxlast
+      integer :: i, imxold
       real(dp) :: t2, tmax, fracint, fracsub
-      logical :: zroot, sgnchg, xroot
+      logical :: zroot, sgnchg, xroot, x1_moved_before
 
       if (jflag == 1) then
 
@@ -529,12 +528,12 @@ contains
          end do
          sgnchg = root%imax > 0
          if (.not. sgnchg) root%imax = imxold
-         nxlast = root%last
+         x1_moved_before = root%x1_moved
          if (sgnchg) then
             ! Sign change between X0 and X2, so replace X1 with X2.
             x1 = root%x2
             root%r1(1:nrt) = root%rx(1:nrt)
-            root%last = 1
+            root%x1_moved = .true.
             xroot = .false.
          else if (zroot) then
             ! Zero value at X2 and no sign change in (X0,X2), so X2 is a root.
@@ -545,7 +544,7 @@ contains
             ! No sign change between X0 and X2. Replace X0 with X2.
             root%r0(1:nrt) = root%rx(1:nrt)
             root%t0 = root%x2
-            root%last = 0
+            root%x1_moved = .false.
             xroot = .false.
          end if
          if (abs(x1 - root%t0) <= hmin) xroot = .true.
@@ -595,17 +594,17 @@ contains
          ! There is a sign change. Find the first root in the interval.
          ! (An interval of length zero is possible just after another root)
          xroot = abs(x1 - root%t0) == zero
-         nxlast = 0
-         root%last = 1
+         x1_moved_before = .false.
+         root%x1_moved = .true.
 
       end if
 
       if (.not. xroot) then
          ! Not yet found: compute the next point X2, and return to the calling routine to
          ! get a value of RX = R(X).
-         if (nxlast /= root%last) then
+         if (x1_moved_before .neqv. root%x1_moved) then
             root%alpha = one
-         else if (root%last == 0) then
+         else if (.not. root%x1_moved) then
             root%alpha = two*root%alpha
          else
             root%alpha = half*root%alpha
