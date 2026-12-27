@@ -1,14 +1,14 @@
-"""Copies the LINPACK routines of original/solver/dlinpk.f (dgefa, dgesl, dgbfa, dgbsl),
-without the BLAS routines that the file also contains (daxpy, dcopy, dscal, ddot, dnrm2,
-idamax). The benchmark links the original DASKR with the same BLAS as the modern library:
-no duplicate symbols, and no difference between the two codes that comes from the BLAS.
+"""Copies original/solver/dlinpk.f (LINPACK, and the BLAS routines that it needs) without
+ddot and dnrm2. The benchmark takes these two from scripts/reference_blas.f90, with the sums
+of the modern library: no duplicate symbols, and no difference between the two codes that
+comes from the order of the sums.
 
 Usage: python linpack_only.py <dlinpk.f> <output.f>
 """
 import re
 import sys
 
-KEEP = {"dgefa", "dgesl", "dgbfa", "dgbsl"}
+KEEP = {"dgefa", "dgesl", "dgbfa", "dgbsl", "daxpy", "dcopy", "dscal", "idamax"}
 start = re.compile(r"^\s+(?:[a-z ]+\s)?(?:subroutine|function)\s+([a-z0-9_]+)", re.I)
 
 with open(sys.argv[1]) as f:

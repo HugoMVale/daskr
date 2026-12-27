@@ -1,7 +1,7 @@
 ! `ddot` and `dnrm2` for the original DASKR, with the sums of the library (`daskr_vector`).
 ! DASKR works with any BLAS. With these two routines, the modern Krylov method must give its
-! results bit by bit. Used by make_reference.sh; the other BLAS routines are the reference
-! ones, in `external/blas`.
+! results bit by bit. Used by make_reference.sh and by the benchmark; the other BLAS routines
+! are those of DASKR itself, in `original/solver/dlinpk.f`.
 
 double precision function ddot(n, dx, incx, dy, incy)
    use daskr_vector, only: dot

@@ -40,6 +40,6 @@ build/bench/benchmark/bench_run --problem robertson --backend daskr --rtol 1e-6 
 | `reference/` | reference solutions computed by tight-tolerance runs (food web) |
 | `results/` | CSV data, figures, summary of the last sweep |
 
-The original DASKR (`original/solver/ddaskr.f`) is compiled unmodified, with the LINPACK
-part of `dlinpk.f` only (`scripts/linpack_only.py`), and with the vector operations
-of the library (`scripts/reference_blas.f90`), so that the two codes can be compared bit for bit.
+The original DASKR (`original/solver/ddaskr.f`) is compiled unmodified, with its own
+`dlinpk.f`, except `ddot` and `dnrm2` (`scripts/linpack_only.py`): these use the sums of the
+library (`../scripts/reference_blas.f90`), so that the two codes can be compared bit for bit.
