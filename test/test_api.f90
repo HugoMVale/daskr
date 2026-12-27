@@ -1,155 +1,22 @@
-module api_problems
-!! Four small problems for [[test_api]] (`core_*`): 1 Robertson (index-1 DAE, 3
-!! equations), 2 Van der Pol (2 equations, stiff), 3 heat-like chain (10 equations,
-!! tridiagonal), 4 index-1 DAE (2 equations), 5 a DAE without consistent initial values
-!! (2 equations). `id`, `ml`, `mu` are in [[ctx_t]].
-
-   use iso_c_binding, only: c_f_pointer, c_ptr
-   use iso_fortran_env, only: real64
-   use daskr, only: base_preconditioner, newton_system
-   use test_utils, only: neq_of, core_res, core_jac, core_roots
-   implicit none
-   integer, parameter :: dp = real64
-   private
-
-   public :: ctx_t, neq_of, core_res, core_jac, core_roots
-   public :: new_res, new_jac, new_roots, diagonal
-
-   type :: ctx_t
-      integer :: id = 1
-      integer :: ml = 0
-      integer :: mu = 0
-      integer :: psetup_ierr = 0
-         !! `ierr` that `setup` of `diagonal` returns, if not `0`.
-   end type ctx_t
-
-   type, extends(base_preconditioner) :: diagonal
-   !! The diagonal of the matrix as preconditioner.
-      real(dp), allocatable :: diag(:)
-   contains
-      procedure :: setup => diagonal_setup
-      procedure :: solve => diagonal_solve
-   end type diagonal
-
-contains
-
-   pure subroutine store_band(n, ml, mu, a, pd)
-   !! Copies `a` to `pd`: dense if `ml < 0`, else the band storage of LINPACK.
-      integer, intent(in) :: n, ml, mu
-      real(dp), intent(in) :: a(n, n)
-      real(dp), intent(inout) :: pd(*)
-      integer :: i, j, ld
-      if (ml < 0) then
-         do j = 1, n
-            do i = 1, n
-               pd(i + (j - 1)*n) = a(i, j)
-            end do
-         end do
-      else
-         ld = 2*ml + mu + 1
-         do j = 1, n
-            do i = max(1, j - mu), min(n, j + ml)
-               pd(i - j + ml + mu + 1 + (j - 1)*ld) = a(i, j)
-            end do
-         end do
-      end if
-   end subroutine store_band
-
-   ! ---- New API
-
-   impure subroutine new_res(neq, t, y, ydot, cj, delta, ierr, data)
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
-      real(dp), intent(out) :: delta(neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-      type(ctx_t), pointer :: c
-      call c_f_pointer(data, c)
-      call core_res(c%id, t, y, ydot, delta)
-   end subroutine new_res
-
-   impure subroutine new_jac(neq, t, y, ydot, cj, ldpd, pd, ierr, data)
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
-      integer, intent(in) :: ldpd
-      real(dp), intent(inout) :: pd(ldpd, neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-      type(ctx_t), pointer :: c
-      real(dp) :: a(neq, neq)
-      call c_f_pointer(data, c)
-      ! The leading dimension of the dense or banded storage; else stop
-      if (ldpd /= merge(neq, 2*c%ml + c%mu + 1, c%ml < 0)) then
-         ierr = -1
-         return
-      end if
-      call core_jac(c%id, y, cj, a)
-      call store_band(neq, c%ml, c%mu, a, pd)
-   end subroutine new_jac
-
-   impure subroutine diagonal_setup(self, system, ierr)
-      class(diagonal), intent(inout) :: self
-      type(newton_system), intent(inout) :: system
-      integer, intent(out) :: ierr
-      type(ctx_t), pointer :: c
-      real(dp) :: a(system%neq, system%neq)
-      integer :: i
-      call c_f_pointer(system%data, c)
-      ierr = c%psetup_ierr
-      if (ierr /= 0) return
-      call core_jac(c%id, system%y, system%cj, a)
-      if (.not. allocated(self%diag)) allocate (self%diag(system%neq))
-      do i = 1, system%neq
-         self%diag(i) = 1.0_dp/a(i, i)
-      end do
-   end subroutine diagonal_setup
-
-   impure subroutine diagonal_solve(self, system, b, ierr)
-      class(diagonal), intent(inout) :: self
-      type(newton_system), intent(inout) :: system
-      real(dp), intent(inout) :: b(system%neq)
-      integer, intent(out) :: ierr
-      b = b*self%diag
-      ierr = 0
-   end subroutine diagonal_solve
-
-   impure subroutine new_roots(neq, t, y, ydot, nroots, rval, ierr, data)
-      integer, intent(in) :: neq, nroots
-      real(dp), intent(in) :: t, y(neq), ydot(neq)
-      real(dp), intent(out) :: rval(nroots)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-      type(ctx_t), pointer :: c
-      call c_f_pointer(data, c)
-      call core_roots(c%id, y, nroots, rval)
-   end subroutine new_roots
-
-
-end module api_problems
-
 module api_pair
-!! A case run with the new API, whose every call is compared with the result of
-!! the legacy driver `ddaskr` for the same call, in `test/api_expected.txt`. The legacy
-!! driver, equal bit by bit to the original DASKR on all the reference cases, wrote that
-!! file: `DASKR_API_RECORD=file` with the test of commit 31546c9, where `ddot` and `dnrm2`
-!! were replaced by those of `scripts/reference_blas.f90` (now `reference_sums.f90`) and
-!! `src/daskr_vector.f90`.
-!! The current code cannot write it, so the cases must not change; add new cases to the
-!! reference cases instead. The test runs from the root of the repository.
+!! A case run with the library, whose every call is compared with the result of the
+!! original DASKR for the same call (see [[api_expected]]). After a change of the cases, run
+!! `scripts/make_reference.sh`. The test runs from the root of the repository.
 !!
 !! Two levels, as in `test_reference`: with `DASKR_STRICT=1` (gfortran or flang, debug,
-!! like the recording), everything bit by bit; otherwise the same status,
+!! like the original code), everything bit by bit; otherwise the same status,
 !! reason and `jroot`, and `t` and `y` within 100 times the tolerances when the status
 !! is `tstop`, `tout`, a root or the initial conditions (otherwise the point depends on
 !! the rounding).
 !!
-!! After a failure of the initial condition calculation, the legacy driver (called again
-!! with `info(1) = 1`) integrated from steps that were never set up, and returned a
-!! result without taking a step; the API refuses the next calls until `start`. So they are
-!! only checked for this, and not compared.
+!! After a failure of the initial condition calculation, the original DASKR (called again
+!! with `info(1) = 1`) integrates from steps that were never set up, and returns a result
+!! without taking a step; the library refuses the next calls until `start`. So they are only
+!! checked for this, and not compared.
 
    use iso_c_binding, only: c_loc
-   use iso_fortran_env, only: int64, real64
+   use iso_fortran_env, only: real64
+   use api_expected, only: original_t
    use api_options, only: BANDED, DENSE, init, KRYLOV, options_t, procedures_t
    use daskr, only: daskr_solver, daskr_status, daskr_statistics, DASKR_ILLEGAL_INPUT, &
       DASKR_SUCCESS
@@ -163,57 +30,19 @@ module api_pair
    public :: case_t, pair_t, nfail, setup_pair, solve_pair, step_pair, ic_pair, &
       max_step_pair, max_order_pair, fail
 
-   character(len=*), parameter :: expected_file = 'test/api_expected.txt'
-
-   type :: case_t
-      integer :: id = 1
-      integer :: linear = DENSE
-      integer :: ml = 0, mu = 0, nrt = 0
-      logical :: use_jac = .false., use_psetup = .false.
-      real(dp), allocatable :: rtol(:), atol(:)
-      real(dp) :: hmax = 0, h0 = 0
-      integer :: max_order = 5
-      logical :: nonneg = .false., excl = .false.
-      integer, allocatable :: constraints(:)
-      integer :: ic = 0
-      logical, allocatable :: algebraic(:)
-      integer :: mxnit = 0, mxnj = 0, mxnh = 0
-      logical :: line_search = .true.
-      real(dp) :: epin = 0, stptol = 0
-      integer :: maxl = 0, kmp = 0, nrmax = 5
-      real(dp) :: epli = 0.05_dp
-      real(dp) :: t0 = 0
-      real(dp), allocatable :: y0(:), yd0(:)
-   end type case_t
-
-   type :: expected_t
-   !! What the legacy driver returned for one call.
-      integer :: idid = 0
-      integer :: detail = 0
-         !! `iwork(31)`: the reason of an illegal input
-      integer :: counters(10) = 0
-         !! `nst`, `nre`, `nje`, `netf`, `ncfn`, `ncfl`, `nni`, `nli`, `nps`, `nrte`
-      integer :: k = 0, kold = 0
-      real(dp) :: h = 0, tn = 0, hold = 0, t = 0
-      real(dp), allocatable :: rtol(:), atol(:), y(:), ydot(:)
-      integer, allocatable :: jroot(:)
-   end type expected_t
-
    type :: pair_t
       type(case_t) :: c
       type(ctx_t) :: ctx
       type(daskr_solver) :: s
+      type(original_t) :: original
       integer :: neq = 0
       type(expected_t) :: e
+         !! Result of the original code for the last call.
       integer :: ic_failure = 0
          !! The status of a failure of the initial condition calculation, after which
-         !! the legacy driver continued from steps that were never set up (the API
+         !! the original code continues from steps that were never set up (the API
          !! computes the initial values again); `0` otherwise.
    end type pair_t
-
-   integer :: unit = 0
-   logical :: opened = .false.
-   logical :: strict = .false.
 
 contains
 
@@ -290,65 +119,16 @@ contains
          status = p%s%start(c%t0, c%y0, c%yd0)
          if (status%code /= DASKR_SUCCESS .or. .not. status%ok()) &
             call fail(name//': start failed')
+         call p%original%setup(c)
       end associate
    end subroutine setup_pair
 
-   impure subroutine read_expected(p, name)
-   !! Reads the next record of the legacy driver into `p%e`; its name must be `name`.
-      type(pair_t), intent(inout) :: p
-      character(len=*), intent(in) :: name
-
-      character(len=256) :: line
-      integer :: ints(18), nrtol, natol, neq, nrt, ios, n
-      integer(int64), allocatable :: r(:)
-      real(dp), allocatable :: x(:)
-
-      if (.not. opened) then
-         open (newunit=unit, file=expected_file, status='old', action='read', iostat=ios)
-         if (ios /= 0) then
-            print '(a)', 'test_api: cannot open '//expected_file// &
-               ' (run from the root of the repository)'
-            error stop 1
-         end if
-         opened = .true.
-         call get_environment_variable('DASKR_STRICT', line)
-         strict = trim(line) == '1'
-      end if
-      read (unit, '(a)', iostat=ios) line
-      if (ios /= 0 .or. trim(line) /= name) then
-         print '(a)', 'test_api: the record of '//expected_file//' is not "'//name// &
-            '": the cases changed'
-         error stop 1
-      end if
-      read (unit, '(a)') line
-      read (line, *) ints
-      nrtol = ints(15)
-      natol = ints(16)
-      neq = ints(17)
-      nrt = ints(18)
-      associate (e => p%e)
-         e%idid = ints(1)
-         e%detail = ints(2)
-         e%counters = ints(3:12)
-         e%k = ints(13)
-         e%kold = ints(14)
-         if (allocated(e%jroot)) deallocate (e%jroot)
-         allocate (e%jroot(nrt))
-         if (nrt > 0) read (line, *) ints, e%jroot
-         n = 5 + nrtol + natol + 2*neq
-         allocate (r(n))
-         read (unit, '(*(z16,1x))') r
-         x = transfer(r, 0.0_dp, n)
-         e%h = x(1)
-         e%tn = x(2)
-         e%hold = x(3)
-         e%t = x(4)
-         e%rtol = x(6:5 + nrtol)
-         e%atol = x(6 + nrtol:5 + nrtol + natol)
-         e%y = x(6 + nrtol + natol:5 + nrtol + natol + neq)
-         e%ydot = x(6 + nrtol + natol + neq:n)
-      end associate
-   end subroutine read_expected
+   impure logical function strict()
+   !! `DASKR_STRICT=1`: compare bit by bit.
+      character(len=8) :: env
+      call get_environment_variable('DASKR_STRICT', env)
+      strict = trim(env) == '1'
+   end function strict
 
    impure subroutine compare(p, name, status)
       type(pair_t), intent(inout) :: p
@@ -358,7 +138,6 @@ contains
       type(daskr_statistics) :: st
       real(dp), allocatable :: rtol(:), atol(:)
 
-      call read_expected(p, name)
       associate (e => p%e)
          if (p%ic_failure /= 0) then
             st = p%s%statistics()
@@ -371,7 +150,7 @@ contains
          end if
          if (e%idid < 0 .and. e%idid /= DASKR_ILLEGAL_INPUT .and. e%h == 0 &
              .and. e%counters(1) == 0) p%ic_failure = e%idid
-         if (.not. strict .and. (name == 'accuracy 2' .or. name == 'accuracy 3')) then
+         if (.not. strict() .and. (name == 'accuracy 2' .or. name == 'accuracy 3')) then
             ! The continuation after `DASKR_TOO_MUCH_ACCURACY` runs at the limit of the
             ! precision: its outcome depends on rounding (with FMA: -7 after 312 steps,
             ! instead of -1 after 500). Only strict comparison checks the record. After -7,
@@ -395,7 +174,7 @@ contains
          else if (any(rtol /= e%rtol) .or. any(atol /= e%atol)) then
             call fail(name//': tolerances differ')
          end if
-         if (.not. strict) return
+         if (.not. strict()) return
          st = p%s%statistics()
          if (any([st%nst, st%nre, st%nje, st%netf, st%ncfn, st%ncfl, st%nni, st%nli, &
                   st%nps, st%nrte] /= e%counters)) then
@@ -435,7 +214,7 @@ contains
       if (p%c%nrt > 0) then
          if (any(roots /= p%e%jroot)) call fail(name//': jroot differs')
       end if
-      if (strict) then
+      if (strict()) then
          if (t /= p%e%t) call fail(name//': t differs')
          if (any(y /= p%e%y)) call fail(name//': y differs')
          if (any(ydot /= p%e%ydot)) call fail(name//': ydot differs')
@@ -454,6 +233,8 @@ contains
       type(daskr_status) :: status
       real(dp) :: t, y(p%neq), ydot(p%neq)
       integer :: roots(max(p%c%nrt, 1))
+      call p%original%call_solver(name, tout, step=.false., ic_only=.false., &
+                                  tstop=tstop, e=p%e)
       roots = 0
       if (present(tstop) .and. p%c%nrt > 0) then
          status = p%s%solve(tout, t, y, ydot, tstop=tstop, roots=roots(1:p%c%nrt))
@@ -475,6 +256,8 @@ contains
       type(daskr_status) :: status
       real(dp) :: t, y(p%neq), ydot(p%neq)
       integer :: roots(max(p%c%nrt, 1))
+      call p%original%call_solver(name, tout, step=.true., ic_only=.false., &
+                                  tstop=tstop, e=p%e)
       roots = 0
       if (present(tstop)) then
          status = p%s%step(tout, t, y, ydot, tstop=tstop, roots=roots(1:p%c%nrt))
@@ -491,6 +274,8 @@ contains
       real(dp), intent(in), optional :: tstop
       type(daskr_status) :: status
       real(dp) :: y(p%neq), ydot(p%neq)
+      call p%original%call_solver(name, tout, step=.false., ic_only=.true., &
+                                  tstop=tstop, e=p%e)
       if (present(tstop)) then
          status = p%s%correct_initial(tout, y, ydot, tstop=tstop)
       else
@@ -499,7 +284,7 @@ contains
       call compare(p, name, status)
       if (p%ic_failure /= 0) return
       if (status%code /= DASKR_ILLEGAL_INPUT .and. status%code == p%e%idid) then
-         if (strict) then
+         if (strict()) then
             if (any(y /= p%e%y) .or. any(ydot /= p%e%ydot)) &
                call fail(name//': corrected y or ydot differ')
          else if (.not. close_to(p, y, p%e%y)) then
@@ -512,6 +297,7 @@ contains
       type(pair_t), intent(inout) :: p
       real(dp), intent(in) :: hmax
       type(daskr_status) :: status
+      call p%original%set_max_step(hmax)
       status = p%s%set_max_step(hmax)
    end function max_step_pair
 
@@ -519,6 +305,7 @@ contains
       type(pair_t), intent(inout) :: p
       integer, intent(in) :: m
       type(daskr_status) :: status
+      call p%original%set_max_order(m)
       status = p%s%set_max_order(m)
    end function max_order_pair
 
@@ -526,7 +313,7 @@ end module api_pair
 
 program test_api
 !! The Fortran API: life cycle and checks, equality bit by bit with the results of the
-!! legacy driver (see `api_pair`).
+!! original DASKR (see `api_pair`).
 
    use iso_c_binding, only: c_loc, c_ptr
    use iso_fortran_env, only: real64
@@ -873,11 +660,11 @@ contains
       end subroutine check_cfg
 
    ! ---------------------------------------------------------------------------------
-   ! Equality with the legacy driver
+   ! Equality with the original DASKR
    ! ---------------------------------------------------------------------------------
 
    impure subroutine run_solves(c, name, touts, allow_failure)
-   !! Runs a case with the touts; every call is compared with the legacy driver.
+   !! Runs a case with the touts; every call is compared with the original DASKR.
       type(case_t), intent(in) :: c
       character(len=*), intent(in) :: name
       real(dp), intent(in) :: touts(:)
