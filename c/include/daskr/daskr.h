@@ -868,8 +868,8 @@ DASKR_EXTERN int daskr_set_max_step(daskr_solver *s, double hmax);
 
 /**
  * @brief Changes the maximum order between calls, 1..5. It cannot exceed the value given to
- *        daskr_initialize() (3 is always possible for the direct methods), nor be lower than
- *        the order of the next step (DASKR_ILLEGAL_ORDER_CHANGE).
+ *        daskr_initialize(), nor be lower than the order of the next step
+ *        (DASKR_ILLEGAL_ORDER_CHANGE).
  */
 DASKR_EXTERN int daskr_set_max_order(daskr_solver *s, int max_order);
 

@@ -629,6 +629,7 @@ contains
       type(ctx_t), target :: ctx
       type(daskr_status) :: st
       real(dp) :: t, y(3), yd(3)
+      type(daskr_statistics) :: stats
       integer :: roots(1)
 
       ctx%id = 1
@@ -715,8 +716,11 @@ contains
       cfg%max_order = 1
       call expect(init(s, cb, 3, cfg), 0, 0, 're-initialize')
       call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], yd), 0, 0, 'start 2')
-      call expect(s%set_max_order(3), 0, 0, 'set_max_order 3 (direct)')
-      call ill(s%set_max_order(4), illegal_order_change, 'set_max_order > initial')
+      call ill(s%set_max_order(2), illegal_order_change, 'set_max_order 2 > initial 1')
+      call ill(s%set_max_order(3), illegal_order_change, 'set_max_order 3 > initial 1')
+      call need_ok(s%solve(1.0e-3_dp, t, y, yd), 'solve after refused set_max_order')
+      stats = s%statistics()
+      if (stats%order_last /= 1) call fail('set_max_order refused: order')
 
       ! constraints of y
       cfg%max_order = 5
@@ -1657,6 +1661,7 @@ contains
       real(dp) :: t, y(3), yd(3)
       real(dp) :: y3(3), yd3(3), y2s(2), y4(4), yd2s(2), yd4(4)
       type(daskr_statistics) :: stats
+      integer :: i
 
       ctx%id = 1
       cb%res => new_res
@@ -1690,17 +1695,21 @@ contains
       call expect(s%set_max_order(stats%order_next), 0, 0, &
                   'set_max_order = order of the next step')
 
-      ! Krylov: the columns of `phi` are `max_order + 1`
-      cfg%linear_solver = KRYLOV
+      ! The limit is that of `initialize`, for all the linear solvers
       cfg%max_order = 2
-      cfg%initial_conditions = DASKR_IC_NONE
-      call expect(init(s, cb, 3, cfg), 0, 0, 'max order krylov: initialize')
-      call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
-                  0, 0, 'max order krylov: start')
-      call expect(s%set_max_order(2), 0, 0, 'set_max_order = initialize (krylov)')
-      call ill(s%set_max_order(3), illegal_order_change, &
-               'set_max_order > initialize (krylov)')
-      call expect(s%set_max_order(1), 0, 0, 'set_max_order < initialize (krylov)')
+      cfg%initial_conditions = DASKR_IC_ALGEBRAIC
+      cfg%algebraic = [.false., .false., .true.]
+      do i = 1, 2
+         cfg%linear_solver = merge(KRYLOV, DENSE, i == 1)
+         call expect(init(s, cb, 3, cfg), 0, 0, 'max order limit: initialize')
+         call expect(s%start(0.0_dp, [1.0_dp, 0.0_dp, 0.0_dp], ydot_ref), &
+                     0, 0, 'max order limit: start')
+         call expect(s%set_max_order(2), 0, 0, 'set_max_order = initialize')
+         call ill(s%set_max_order(3), illegal_order_change, 'set_max_order > initialize')
+         call expect(s%set_max_order(1), 0, 0, 'set_max_order < initialize')
+         call expect(s%set_max_order(2), 0, 0, 'set_max_order: back to initialize')
+         call need_ok(s%solve(1.0e-3_dp, t, y, yd), 'max order limit: solve')
+      end do
 
       ! correct_initial: sizes of y and ydot
       cfg%linear_solver = DENSE

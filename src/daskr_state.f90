@@ -26,7 +26,7 @@ module daskr_state
 
    public :: solver_options, solver_state, solver_state_init, release_state, &
       copy_options
-   public :: phi_columns, ic_defaults, default_stptol
+   public :: ic_defaults, default_stptol
 
    type :: solver_options
    !! Options of an integration; [[daskr_solver]] makes them from [[daskr_config]] and
@@ -141,23 +141,6 @@ module daskr_state
 
 contains
 
-   pure function phi_columns(max_order, iterative) result(ncphi)
-   !! Number of columns of `phi`, which the first call fixes: the maximum order + 1, and
-   !! at least 4 for the direct methods, so that `set_max_order` always accepts 3. (DASKR
-   !! used the columns 3 and 4 as work arrays of the initial condition calculation.)
-      integer, intent(in) :: max_order
-         !! Maximum order of the method.
-      logical, intent(in) :: iterative
-         !! The linear solver is an iterative method.
-      integer :: ncphi
-
-      if (iterative) then
-         ncphi = max_order + 1
-      else
-         ncphi = max(max_order + 1, 4)
-      end if
-   end function phi_columns
-
    pure subroutine ic_defaults(iterative, mxnit, mxnj, mxnh, epin)
    !! Default values of the controls of the initial condition calculation
    !! (`info(17) = 0`) that are numbers, except `stptol` (see [[default_stptol]]).
@@ -194,7 +177,7 @@ contains
       integer, intent(in) :: nrt
          !! Number of root functions.
       integer, intent(in) :: ncphi
-         !! Number of columns of `phi`: the maximum order + 1 or more.
+         !! Number of columns of `phi`: the maximum order + 1.
       logical, intent(in) :: with_vt
          !! The algebraic variables are excluded from the error test.
       integer, intent(out) :: ierr

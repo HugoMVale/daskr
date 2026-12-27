@@ -16,6 +16,8 @@ change.
 ### Changed
 
 - The oldest version of gfortran that is tested is 13, instead of 12.
+- `set_max_order` (in C, `daskr_set_max_order`) never accepts an order above the `max_order` of
+  `initialize`. With a direct solver, it accepted 3 even if `max_order` was 1 or 2.
 
 ### Fixed
 
