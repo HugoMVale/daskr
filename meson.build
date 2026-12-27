@@ -5,10 +5,7 @@ project(
   meson_version: '>=1.1',
   license: 'MIT AND BSD-3-Clause AND LGPL-2.1-or-later',
   license_files: ['LICENSE', 'original/LICENSE', 'LICENSE-SPARSKIT', 'NOTICE.md'],
-  default_options: [
-  'buildtype=release',
-  'fortran_std=none'
-  ],
+  default_options: ['buildtype=release'],
 )
 
 cc = meson.get_compiler('c')
@@ -20,9 +17,7 @@ if fc.get_id() == 'gcc'
   # Procedures that implement a common interface (callbacks, the bindings of the linear
   # solvers and of `dae_problem`) need not use all its arguments
   add_project_arguments('-std=f2018', '-Wno-unused-dummy-argument', language: ['fortran'])
-elif fc.get_id() == 'llvm-flang'
-  add_project_arguments('', language: ['fortran'])
-else
+elif fc.get_id() != 'llvm-flang'
   warning('Compiler is @0@. If the build fails, try using the GCC compiler.'.format(fc.get_id()))
 endif
 

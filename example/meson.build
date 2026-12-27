@@ -1,3 +1,4 @@
+# The examples are tests too: their exit status is nonzero if the solver fails.
 examples = [
     'heat',
     'heat_ilu',
@@ -6,11 +7,12 @@ examples = [
 ]
 
 foreach example : examples
-    executable(
+    exe = executable(
       'example_@0@'.format(example),
       sources: files('example_@0@.f90'.format(example.underscorify())),
       kwargs: fortran_link,
     )
+    test('example_' + example, exe, suite: 'example', timeout: 60)
 endforeach
 
 # C examples of the C API (`c/example`), compiled with -Wall -Wextra -pedantic. They check

@@ -7,7 +7,8 @@ root finding. It is a modernization of the FORTRAN 77 code DASKR.
 ## Environment
 
 Activate the environment before running any command; it provides `gfortran`, `flang`, `fpm`,
-`meson`, `ford`, `gcovr` and `python` with `matplotlib` (for `scripts/readme_figure.py`):
+`meson`, `ford`, `gcovr` and `python` with `matplotlib` (for `scripts/readme_figure.py`).
+`micromamba create -f environment.yml` creates it, on Linux.
 
 ```sh
 export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"   # or: micromamba activate fortran

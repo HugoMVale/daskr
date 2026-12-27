@@ -7,7 +7,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# meson 1.13.0 passes clang-only -Werror=... options in the sanity check of the Fortran
+# meson 1.13.0 and 1.13.1 pass clang-only -Werror=... options in the sanity check of the Fortran
 # compiler, which flang rejects ("Compiler flang cannot compile programs"). Pinned to 1.12.1
 # in the jobs that use meson; remove the pin when a fixed meson is released.
 jobs:
@@ -27,7 +27,7 @@ jobs:
       
       - name: Test debug
         run: |
-          fpm test --profile debug --compiler flang-new
+          fpm test --profile debug --compiler flang
         
   # Test in Ubuntu with meson (tests, examples, optional libraries)
   test_meson_linux:
@@ -51,36 +51,31 @@ jobs:
 
   # Matrix test with meson
   test_matrix:
-    name: ${{ matrix.os }}-${{ matrix.compiler }}-${{ matrix.compiler-version }}
-    runs-on: ${{ matrix.os }}
+    name: windows-latest-flang-${{ matrix.compiler-version }}
+    runs-on: windows-latest # Ubuntu: see test_meson_linux
     needs: test_quick
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest] # Ubuntu: see test_meson_linux
-        compiler: [flang]
         compiler-version: ["22", "23"]
                 
     steps:
       - name: Set up Fortran
         uses: gha3mi/setup-fortran-conda@latest
         with:
-          compiler: ${{ matrix.compiler }}
+          compiler: flang
           compiler-version: ${{ matrix.compiler-version }}
-          platform: ${{ matrix.os }}
+          platform: windows-latest
           extra-packages: "pkg-config meson=1.12.1"
 
       - name: Test Debug
         run: |
-          meson setup --wipe build_debug --buildtype=debug --backend=ninja -Dbuild_tests=true
+          meson setup build_debug --buildtype=debug -Dbuild_tests=true
           meson compile -C build_debug
           meson test -C build_debug
 
       - name: Test Release
         run: |
-          meson setup --wipe build_release --buildtype=release --backend=ninja -Dbuild_tests=true
+          meson setup build_release -Dbuild_tests=true
           meson compile -C build_release
           meson test -C build_release
-   
-# fpm+windows+flang: fails  
-# flang-new: error: unsupported option '-fPIC' for target 'x86_64-pc-windows-msvc'

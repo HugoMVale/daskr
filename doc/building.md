@@ -25,7 +25,7 @@ The options (`meson configure builddir` lists them all):
 | `superlu`          | `enabled`, `disabled`                 | `disabled` | Build the library `daskr_superlu`: sparse linear solver with the sequential SuperLU, 5.3 or later (BSD), for Fortran and C. |
 | `build_shared`     | `true`, `false`                       | `false` | Build a shared library instead of a static one (see below). |
 | `build_tests`      | `true`, `false`                       | `false` | Build the tests (Fortran and C), and the reference tests. |
-| `build_examples`   | `true`, `false`                       | `false` | Build the examples (Fortran, and C as tests of the suite `example`). |
+| `build_examples`   | `true`, `false`                       | `false` | Build the examples (Fortran and C), which are also tests, of the suite `example`. |
 | `build_benchmark`  | `true`, `false`                       | `false` | Build the [benchmark](https://github.com/HugoMVale/daskr/tree/main/benchmark) against SUNDIALS IDA and the original DASKR. `sundials_prefix` is the directory of SUNDIALS. |
 | `valgrind_tests`   | `true`, `false`                       | `false` | Run the tests under Valgrind (needs `valgrind`). |
 

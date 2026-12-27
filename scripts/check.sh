@@ -68,7 +68,7 @@ for c in "${configs[@]}"; do
    IFS='|' read -r name _ <<< "$c"
    status="$(cat "$out/$name.status" 2>/dev/null || echo 99)"
    secs="$(cat "$out/$name.time" 2>/dev/null || echo ?)"
-   summary="$(grep -E '^(Ok|Fail|Timeout|Expected Fail|Unexpected Pass):' "$out/$name.log" \
+   summary="$(grep -E '^(Ok|Fail|Skipped|Timeout|Expected Fail|Unexpected Pass):' "$out/$name.log" \
               | tr -s ' ' | paste -sd' ' -)"
    if [[ "$status" == 0 ]]; then
       printf '%-22s OK    %4ss  %s\n' "$name" "$secs" "$summary"

@@ -227,7 +227,8 @@ program test_reference
    type(procs_t) :: procs
    character(len=256) :: arg, exe, cmd
    character(len=16) :: env
-   integer :: i, nfail, stat, envlen
+   integer :: i, nfail, nskip, stat, cmdstat, envlen
+   integer, parameter :: exit_skipped = 77 ! meson reports the test as skipped
    logical :: strict
 
    procs%solver => adapter_solver
@@ -254,19 +255,30 @@ program test_reference
          write (*, '(a)') 'unknown case: '//trim(arg)
          stop 2
       end if
+      if (len_trim(skip_reason(arg)) > 0) then
+         write (*, '(a)') 'SKIP '//trim(arg)//': '//trim(skip_reason(arg))
+         stop exit_skipped
+      end if
       if (.not. run_one(trim(arg))) stop 1
    else
       ! All cases, each one in its own process: the preconditioners of the original code
       ! keep data between calls, and a failure must not hide the others.
       call get_command_argument(0, exe)
       nfail = 0
+      nskip = 0
       do i = 1, ncases
          cmd = trim(exe)//' '//trim(case_name(i))
-         call execute_command_line(trim(cmd), exitstat=stat)
-         if (stat /= 0) nfail = nfail + 1
+         ! (Without `cmdstat`, flang ends the program if the exit status is not zero)
+         stat = 1
+         call execute_command_line(trim(cmd), exitstat=stat, cmdstat=cmdstat)
+         if (stat == exit_skipped) then
+            nskip = nskip + 1
+         else if (stat /= 0) then
+            nfail = nfail + 1
+         end if
       end do
-      write (*, '(a,i0,a,i0,a)') 'reference cases: ', ncases - nfail, ' of ', ncases, &
-         ' passed'
+      write (*, '(3(a,i0),a)') 'reference cases: ', ncases - nfail - nskip, ' of ', &
+         ncases, ' passed, ', nskip, ' skipped'
       if (nfail > 0) stop 1
    end if
 
@@ -298,17 +310,9 @@ contains
       logical :: ok
       integer :: unit, ios
       character(len=8) :: level
-      character(len=80) :: reason
 
       level = merge('strict ', 'default', strict)
       passed = .false.
-
-      reason = skip_reason(name)
-      if (len_trim(reason) > 0) then
-         write (*, '(a)') 'SKIP '//name//': '//trim(reason)
-         passed = .true.
-         return
-      end if
 
       open (newunit=unit, file=refdir//name//'.txt', status='old', action='read', &
             iostat=ios)

@@ -306,4 +306,6 @@ program example_heat
    write (stdout, '(1x, i5, 1x, a, i5, 1x, a, /)') &
       stats%ncfn, 'nonlinear conv. failures,', stats%ncfl, 'linear conv. failures'
 
+   if (.not. status%ok()) error stop 1
+
 end program example_heat

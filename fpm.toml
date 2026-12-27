@@ -9,12 +9,6 @@ copyright = "Copyright 2025, HugoMVale"
 auto-executables = false
 auto-examples = true
 auto-tests = true
-module-naming = false
-
-[install]
-library = false
 
 [fortran]
-implicit-typing = false
-implicit-external = false
 source-form = "default"
