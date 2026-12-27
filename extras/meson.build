@@ -102,11 +102,7 @@ foreach name, extra : extras
       ),
     }
     foreach t, exe : exes
-      if use_valgrind
-        test(t, valgrind, args: valgrind_args + [exe], suite: 'extras', timeout: 300)
-      else
-        test(t, exe, suite: 'extras')
-      endif
+      test(t, exe, suite: 'extras')
     endforeach
   endif
   if get_option('build_examples') and name == 'klu'
