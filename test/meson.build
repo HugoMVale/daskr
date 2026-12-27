@@ -136,12 +136,12 @@ python = find_program('python3', 'python', required: false)
 nm = find_program('nm', required: false)
 objdump = find_program('objdump', 'x86_64-w64-mingw32-objdump', required: false)
 export_tool = os == 'windows' ? objdump : nm
-# The export files, as text: no library is needed, so this runs in every build
+# The list for Windows, as text: no library is needed, so this runs in every build
 if python.found()
   test(
-    'export_lists',
+    'export_def',
     python,
-    args: [files('../export/check_exports.py'), '--lists'],
+    args: [files('../export/check_exports.py'), '--def'],
     suite: 'unit',
   )
 endif

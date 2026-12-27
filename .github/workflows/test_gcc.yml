@@ -67,8 +67,8 @@ jobs:
           meson test -C build_release --print-errorlogs
 
       # The shared library is the C ABI: the C tests and examples link it, the Fortran ones
-      # link the objects of the library. The tests `export_lists` and `exports` check the
-      # export lists (version script, exported symbols list or module definition file)
+      # link the objects of the library. The tests `export_def` and `exports` check the
+      # exported symbols
       - name: Test Shared Library
         run: |
           meson setup build_shared -Dbuild_shared=true -Dbuild_tests=true -Dbuild_examples=true

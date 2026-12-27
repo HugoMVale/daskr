@@ -55,9 +55,9 @@ daskr_source = files(
 
 # Library
 if get_option('build_shared')
-  # The shared library exports only the functions of the C API, so that no other
-  # symbol enters the namespace of a host process. Linux: version script; macOS: list of exported symbols; Windows:
-  # module definition file.
+  # The shared library exports only the functions of the C API: the Fortran procedures are not
+  # part of its ABI, nor enter the namespace of a host process. Linux: version script; macOS:
+  # list of exported symbols; Windows: module definition file.
   export_dir = meson.project_source_root() / 'export'
   export_args = []
   export_files = files()
