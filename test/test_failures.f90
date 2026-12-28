@@ -69,9 +69,9 @@ end module failures_m
 
 program test_failures
 !! Calls after a failure, and calls of the methods from a procedure of the problem: both are
-!! refused. And `roots` is zero if no root was found. (See also `c/test/test_failures.c`.)
+!! refused, and change no argument. And `roots` is zero if no root was found. (See also `c/test/test_failures.c`.)
 
-   use daskr, only: DASKR_CALLBACK_STOP, DASKR_ILLEGAL_INPUT, DASKR_ROOT_FOUND, &
+   use daskr, only: DASKR_CALLBACK_STOP, DASKR_IC_Y, DASKR_ILLEGAL_INPUT, DASKR_ROOT_FOUND, &
       DASKR_TOUT_REACHED, daskr_config, daskr_status
    use daskr_status_codes, only: DASKR_ILLEGAL_AFTER_FAILURE, DASKR_ILLEGAL_REENTRANT_CALL
    use iso_fortran_env, only: real64
@@ -82,6 +82,7 @@ program test_failures
 
    call test_reentrant()
    call test_after_failure()
+   call test_illegal_arguments()
    call test_roots()
    call finish('test_failures')
 
@@ -127,12 +128,67 @@ contains
       call check(status%code == DASKR_ILLEGAL_INPUT &
                  .and. status%detail == DASKR_ILLEGAL_AFTER_FAILURE, &
                  'after failure: refused')
+      call unchanged('after failure')
       stop_at = 0
       status = solver%start(0.0_dp, [1.0_dp], [-1.0_dp])
       call check(status%ok(), 'after failure: start')
       status = solver%solve(0.5_dp, t, y, ydot)
       call check(status%code == DASKR_TOUT_REACHED, 'after failure: works again')
    end subroutine test_after_failure
+
+   impure subroutine test_illegal_arguments()
+   !! Illegal input that is found before the state is prepared, and after it.
+      type(daskr_config) :: config
+      type(daskr_status) :: status
+      real(dp) :: y(1), ydot(1)
+
+      call begin()
+      call unchanged('tout = t', tout=0.0_dp)
+      call unchanged('tstop before tout', tstop=0.5_dp)
+
+      config%rtol = [1.0e-6_dp]
+      config%atol = [1.0e-8_dp]
+      config%initial_conditions = DASKR_IC_Y
+      status = solver%initialize(res, 1, config, roots=roots, nroots=2)
+      call check(status%ok(), 'initialize')
+      y = 7
+      ydot = 8
+      status = solver%correct_initial(1.0_dp, y, ydot)
+      call check(status%code == DASKR_ILLEGAL_INPUT, 'correct_initial: not started')
+      call check(all(abs([y - 7, ydot - 8]) <= 0), 'correct_initial: not started, unchanged')
+      status = solver%start(0.0_dp, [1.0_dp], [-1.0_dp])
+      status = solver%correct_initial(0.0_dp, y, ydot)
+      call check(status%code == DASKR_ILLEGAL_INPUT, 'correct_initial: tout = t')
+      call check(all(abs([y - 7, ydot - 8]) <= 0), 'correct_initial: tout = t, unchanged')
+   end subroutine test_illegal_arguments
+
+   impure subroutine unchanged(name, tout, tstop)
+   !! `solve` and `step` return illegal input and do not change their arguments.
+      character(len=*), intent(in) :: name
+      real(dp), intent(in), optional :: tout, tstop
+
+      integer :: i, found(2)
+      real(dp) :: t, t_end, y(1), ydot(1)
+      type(daskr_status) :: status
+
+      t_end = 1
+      if (present(tout)) t_end = tout
+      do i = 1, 2
+         t = 6
+         y = 7
+         ydot = 8
+         found = 9
+         if (i == 1) then
+            status = solver%solve(t_end, t, y, ydot, tstop=tstop, roots=found)
+         else
+            status = solver%step(t_end, t, y, ydot, tstop=tstop, roots=found)
+         end if
+         call check(status%code == DASKR_ILLEGAL_INPUT, name//': illegal input')
+         call check(abs(t - 6) <= 0, name//': t is unchanged')
+         call check(all(abs([y - 7, ydot - 8]) <= 0) .and. all(found == 9), &
+                    name//': the other arguments are unchanged')
+      end do
+   end subroutine unchanged
 
    impure subroutine test_roots()
       integer :: found(2), n

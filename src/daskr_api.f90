@@ -666,10 +666,10 @@ contains
       class(daskr_solver), intent(inout) :: self
       real(dp), intent(in) :: tout
          !! Point towards which the integration will go: gives the direction.
-      real(dp), intent(out), optional :: y(:)
-         !! The computed `y`, `neq` elements.
-      real(dp), intent(out), optional :: ydot(:)
-         !! The computed `ydot`, `neq` elements.
+      real(dp), intent(inout), optional :: y(:)
+         !! The computed `y`, `neq` elements (unchanged on illegal input).
+      real(dp), intent(inout), optional :: ydot(:)
+         !! The computed `ydot`, `neq` elements (unchanged on illegal input).
       real(dp), intent(in), optional :: tstop
          !! Point that the integration must not pass, as in `solve`: it bounds the first
          !! step size, which the calculation uses.
@@ -698,14 +698,14 @@ contains
       tstop_ = zero
       if (present(tstop)) tstop_ = tstop
       status = advance(self, tout, present(tstop), tstop_, .false., .true.)
+      if (status%code == DASKR_ILLEGAL_INPUT) return
       if (present(y)) y = self%y
       if (present(ydot)) ydot = self%ydot
    end function daskr_solver_correct_initial
 
    impure function daskr_solver_solve(self, tout, t, y, ydot, tstop, roots) result(status)
    !! Integrates to `tout`, and returns there, or when a root is found (see the code of the
-   !! status). On `DASKR_ILLEGAL_INPUT`, `t` is `0`, and `y`,
-   !! `ydot` and `roots` are unchanged.
+   !! status). On `DASKR_ILLEGAL_INPUT`, `t`, `y`, `ydot` and `roots` are unchanged.
    !!
    !! To go on, call it again; after `DASKR_TOO_MANY_STEPS` and `DASKR_TOO_MUCH_ACCURACY`
    !! too. After any other failure, the integration has ended, and the next call returns
@@ -713,10 +713,10 @@ contains
       class(daskr_solver), intent(inout) :: self
       real(dp), intent(in) :: tout
          !! Point where the solution is wanted.
-      real(dp), intent(out) :: t
-         !! Point reached.
+      real(dp), intent(inout) :: t
+         !! Point reached (`intent(inout)`: unchanged on illegal input).
       real(dp), intent(inout) :: y(:)
-         !! Solution at `t`, `neq` elements (`intent(inout)`: unchanged on illegal input).
+         !! Solution at `t`, `neq` elements (unchanged on illegal input).
       real(dp), intent(inout) :: ydot(:)
          !! Derivative at `t`, `neq` elements (unchanged on illegal input).
       real(dp), intent(in), optional :: tstop
@@ -740,10 +740,10 @@ contains
       class(daskr_solver), intent(inout) :: self
       real(dp), intent(in) :: tout
          !! Point towards which the integration goes.
-      real(dp), intent(out) :: t
-         !! Point reached.
+      real(dp), intent(inout) :: t
+         !! Point reached (`intent(inout)`: unchanged on illegal input).
       real(dp), intent(inout) :: y(:)
-         !! Solution at `t`, `neq` elements (`intent(inout)`: unchanged on illegal input).
+         !! Solution at `t`, `neq` elements (unchanged on illegal input).
       real(dp), intent(inout) :: ydot(:)
          !! Derivative at `t`, `neq` elements (unchanged on illegal input).
       real(dp), intent(in), optional :: tstop
@@ -788,7 +788,7 @@ contains
       type(daskr_solver), intent(inout) :: self
       logical, intent(in) :: intermediate
       real(dp), intent(in) :: tout
-      real(dp), intent(out) :: t
+      real(dp), intent(inout) :: t
       real(dp), intent(inout) :: y(:), ydot(:)
       real(dp), intent(in), optional :: tstop
       integer, intent(inout), optional :: roots(:)
@@ -796,7 +796,6 @@ contains
 
       real(dp) :: tstop_value
 
-      t = zero
       status = check_ready(self)
       if (status%code /= 0) return
       if (size(y) /= self%neq .or. size(ydot) /= self%neq) then
