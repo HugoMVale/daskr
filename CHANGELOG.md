@@ -34,6 +34,10 @@ change.
 - **Breaking, Fortran**: the routine `rblock` of `rbd_preconditioner` and `rbg_preconditioner` has the
   arguments `rblock(ns, t, jx, jy, uxy, rxy, ierr, data)`. With `ierr`, it can report a failure, as the
   other procedures of the problem: a positive value to try a smaller step, a negative one to stop.
+- The weighted norm of the error tests is calculated in one pass, which compilers can vectorize, and
+  divides only if the squares could overflow or vanish. The integration takes up to 20 % less time if the
+  matrix is cheap (gfortran, x86-64). The last digits of the results change, also for the direct methods,
+  and the counters can change a little.
 - The oldest version of gfortran that is tested is 13, instead of 12.
 - `set_max_order` (in C, `daskr_set_max_order`) never accepts an order above the `max_order` of
   `initialize`. With a direct solver, it accepted 3 even if `max_order` was 1 or 2.

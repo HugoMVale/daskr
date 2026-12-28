@@ -24,8 +24,8 @@ sundials_dep = declare_dependency(
   compile_args: ['-isystem', sundials_prefix / 'include'],
 )
 
-# Original DASKR (FORTRAN 77). `ddot` and `dnrm2` of dlinpk.f are left out (generated copy), and
-# replaced by those of `reference_sums.f90`, which use the sums of the library, so that the two
+# Original DASKR (FORTRAN 77). `ddot` and `dnrm2` of dlinpk.f, and `ddwnrm` of ddaskr.f, are left
+# out (generated copies), and replaced by those of `reference_sums.f90`, which use the sums of the library, so that the two
 # codes can be compared bit for bit.
 bench_sums = static_library(
   'bench_sums',
@@ -36,18 +36,18 @@ bench_sums = static_library(
   install: false,
 )
 python3 = find_program('python3')
-dlinpk_f = custom_target(
-  'dlinpk_without_sums',
-  input: '../original/solver/dlinpk.f',
-  output: 'dlinpk_without_sums.f',
-  command: [python3, '-I', files('../scripts/dlinpk_without_sums.py'), '@INPUT@', '@OUTPUT@'],
-)
+without_sums = []
+foreach name : ['dlinpk', 'ddaskr']
+  without_sums += custom_target(
+    name + '_without_sums',
+    input: '../original/solver' / name + '.f',
+    output: name + '_without_sums.f',
+    command: [python3, '-I', files('../scripts/without_sums.py'), '@INPUT@', '@OUTPUT@'],
+  )
+endforeach
 ddaskr_f77 = static_library(
   'ddaskr_f77',
-  sources: [files(
-    '../original/solver/ddaskr.f',
-    '../original/solver/daux.f',
-  ), dlinpk_f],
+  sources: [files('../original/solver/daux.f'), without_sums],
   fortran_args: ['-std=legacy', '-w'],
   pic: true,
   install: false,

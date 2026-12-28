@@ -41,5 +41,5 @@ build/bench/benchmark/bench_run --problem robertson --backend daskr --rtol 1e-6 
 | `results/` | CSV data, figures, summary of the last sweep |
 
 The original DASKR (`original/solver/ddaskr.f`) is compiled unmodified, with its own
-`dlinpk.f`, except `ddot` and `dnrm2` (`../scripts/dlinpk_without_sums.py`): these use the sums of the
-library (`../scripts/reference_sums.f90`), so that the two codes can be compared bit for bit.
+`dlinpk.f`, except `ddot`, `dnrm2` and the norm `ddwnrm` (`../scripts/without_sums.py`): these use the
+sums of the library (`../scripts/reference_sums.f90`), so that the two codes can be compared bit for bit.

@@ -1,7 +1,7 @@
-! `ddot` and `dnrm2` for the original DASKR, with the sums of the library (`daskr_vector`).
-! DASKR works with any BLAS. With these two routines, the modern Krylov method must give its
-! results bit by bit. Used by make_reference.sh and by the benchmark; the other BLAS routines
-! are those of DASKR itself, in `original/solver/dlinpk.f`.
+! `ddot`, `dnrm2` and `ddwnrm` for the original DASKR, with the sums of the library
+! (`daskr_vector` and `daskr_norms`), which adds in an order that compilers can vectorize. With
+! these routines, the library must give the results of DASKR bit by bit. Used by
+! make_reference.sh and by the benchmark; without_sums.py leaves out the original ones.
 
 double precision function ddot(n, dx, incx, dy, incy)
    use daskr_vector, only: dot
@@ -22,3 +22,13 @@ double precision function dnrm2(n, dx, incx)
    if (incx /= 1) error stop 'dnrm2: increment'
    dnrm2 = norm(n, dx)
 end function dnrm2
+
+! Weighted root-mean-square norm. (For a vector of NaN, that of DASKR is zero.)
+double precision function ddwnrm(neq, v, rwt, rpar, ipar)
+   use daskr_norms, only: weighted_rms_norm
+   implicit none
+   integer, intent(in) :: neq, ipar(*)
+   double precision, intent(in) :: v(*), rwt(*), rpar(*)
+
+   ddwnrm = weighted_rms_norm(neq, v, rwt)
+end function ddwnrm
