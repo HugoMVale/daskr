@@ -30,7 +30,8 @@ contains
    pure function dot(n, x, y) result(s)
    !! Dot product. Adds the products in `nsum` interleaved partial sums, and these in
    !! pairs. The order is fixed in the code, so that the result does not depend on the
-   !! vector instructions of the machine.
+   !! length of the vector registers. The last bits can still differ between machines, if
+   !! the compiler uses fused multiply-add (FMA), which is faster and rounds only once.
       integer, intent(in) :: n
       real(dp), intent(in) :: x(n)
       real(dp), intent(in) :: y(n)
