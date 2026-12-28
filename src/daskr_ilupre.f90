@@ -13,9 +13,9 @@ module daskr_ilupre
 !! Internally, the incomplete LU factorization is achieved via one of two routines — [[ilut]]
 !! or [[ilutp]] — from the SPARSKIT library. The routine [[ilut]] performs an ILU factorization
 !! of a sparse matrix using a dual thresholding technique based on a drop tolerance (`tolilut`)
-!! and a level of fill-in parameter (`lfililut`). The parameter `lfililut` controls the
-!! amount of fill-in allowed in the factorization (limited to a maximum of `2*lfililut*neq`,
-!! but normally much less). Increasing `lfililut` will generally make the ILU factorization
+!! and a level of fill-in parameter (`lfil`). The parameter `lfil` limits the number of
+!! elements in each row of the factors: `lfil` in \(L\), and `lfil - 1` in \(U\), without
+!! the diagonal. Increasing `lfil` will generally make the ILU factorization
 !! more accurate. The parameter `tolilut` also controls the accuracy of the ILU factorization
 !! via a drop tolerance based on element size. Decreasing `tolilut` will increase the amount
 !! of fill-in and make for a more accurate factorization. The routine [[ilutp]] is a variant
@@ -75,9 +75,10 @@ module daskr_ilupre
       integer :: method = ILU_METHOD_ILUT
          !! `ILU_METHOD_ILUT` or `ILU_METHOD_ILUTP`.
       integer :: lfil = 0
-         !! Fill-in parameter of [[ilut]] and [[ilutp]], `>= 0`: the largest `lfil`
-         !! elements per row of the L and U factors are kept, in addition to the original
-         !! nonzero elements.
+         !! Fill-in parameter of [[ilut]] and [[ilutp]], `>= 0`: only the largest elements
+         !! of each row of the factors are kept, `lfil` in L and `lfil - 1` in U, and the
+         !! diagonal. All the elements count, also those that \(J\) has in the same place.
+         !! So `0`, the default value, and `1` leave (almost) only the diagonal: set it.
       logical :: reorder = .false.
          !! Reverse Cuthill-McKee reordering of \(J\) before the factorization.
       logical :: row_norm = .false.

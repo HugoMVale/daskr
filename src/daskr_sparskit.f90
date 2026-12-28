@@ -421,7 +421,7 @@ contains
    !! row of
    !!    `a`) is dropped.
    !! 2. Keeping only the largest `lfil` elements in the \(i\)-th row of L and the largest
-   !!    `lfil` elements in the \(i\)-th row of U (excluding the diagonal elements).
+   !!    `lfil - 1` elements in the \(i\)-th row of U (excluding the diagonal elements).
    !!
    !! One can use `droptol = 0` to get a strategy based on keeping the largest elements in
    !! each row of L and U. Taking `droptol /= 0` but `lfil = n` gives the usual threshold
@@ -444,9 +444,9 @@ contains
       integer, intent(in) :: ia(n + 1)
          !! Row pointers of the matrix.
       integer, intent(in) :: lfil
-         !! Fill-in parameter: each row of L and each row of U will have a maximum of
-         !! `lfil`
-         !! elements (excluding the diagonal element). Must be `>= 0`.
+         !! Fill-in parameter: each row of L will have a maximum of `lfil` elements, and
+         !! each row of U a maximum of `lfil - 1` (excluding the diagonal element). Must
+         !! be `>= 0`. (The comments of SPARSKIT say `lfil` for U; its code does this.)
       real(dp), intent(in) :: droptol
          !! Threshold for dropping small terms in the factorization.
       real(dp), intent(inout) :: alu(*)
@@ -706,9 +706,7 @@ contains
       integer, intent(in) :: ia(n + 1)
          !! Row pointers of the matrix.
       integer, intent(in) :: lfil
-         !! Fill-in parameter: each row of L and each row of U will have a maximum of
-         !! `lfil`
-         !! elements. Must be `>= 0`.
+         !! Fill-in parameter, as in [[ilut]]. Must be `>= 0`.
       real(dp), intent(in) :: droptol
          !! Threshold for dropping small terms in the factorization (see [[ilut]]).
       real(dp), intent(in) :: permtol
