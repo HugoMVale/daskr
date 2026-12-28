@@ -244,6 +244,9 @@ contains
             return
          end if
          newton%e = newton%e - newton%delta
+         ! (DASKR corrects only `e`, but `y` and `ydot` can be returned to the user)
+         y = y - newton%delta
+         ydot = ydot - cj*newton%delta
       end if
 
       newton%jcalc = 1

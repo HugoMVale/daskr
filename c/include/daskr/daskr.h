@@ -334,7 +334,9 @@ typedef struct {
     /** Boolean: all components of the solution must be non-negative, during the
      *  integration; default 0. After each converged corrector iteration, negative
      *  components are set to zero if the change is small in the error norm; otherwise the
-     *  step is retried with a smaller step size. It applies to all components. */
+     *  step is retried with a smaller step size. It applies to all components. The solutions
+     *  between two steps, which are interpolated, are limited in the same way. (`ydot` is
+     *  not.) */
     int nonnegative;
     /** NULL (default), or `neq` sign constraints: 0 none, 1 `y >= 0`, 2 `y > 0`, -1
      *  `y <= 0`, -2 `y < 0`. They act only on the calculation of the initial values and

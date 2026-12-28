@@ -37,6 +37,9 @@ change.
 - `set_max_order`: after it raised the maximum order, the solver could choose the order of the next
   step with an error estimate from values that no step had computed. The number of steps after such
   a call can change. Inherited from DASKR.
+- `nonnegative`: the solution that `step` returned, that between two steps, and that of the root
+  functions could have negative components, smaller than the tolerances. The steps do not change.
+  Inherited from DASKR.
 - `ilu_preconditioner` with `scale_columns`: the square root of the number of equations was computed
   in single precision. Unless it is an integer, the solution of the preconditioner had a relative error
   of up to 6e-8. The last digits of the results can change, and the counters a little. Inherited from DASKR.
