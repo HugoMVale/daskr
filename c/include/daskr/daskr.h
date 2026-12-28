@@ -415,18 +415,22 @@ typedef struct {
     int method;
     /** Fill-in parameter, `>= 0`: only the largest elements of each row of the factors are
      *  kept, `lfil` in L and `lfil - 1` in U, and the diagonal. All the elements count, also
-     *  those that the matrix has in the same place. So 0, the default value, and 1 leave
-     *  (almost) only the diagonal: set it. */
+     *  those that the matrix has in the same place. 0 (default):
+     *  `(lenpfac + lenplufac)/2`, the largest value for which the space of the factors is
+     *  always enough. */
     int lfil;
     /** Boolean: reverse Cuthill-McKee reordering before the factorization. */
     int reorder;
-    /** Boolean: scale the rows of the system by their norms. */
+    /** Boolean, default 1: scale the rows of the system by their norms. Without it, `tolilut`
+     *  can drop elements that matter: in a DAE, the rows of the differential equations are
+     *  often much larger than those of the algebraic ones. */
     int row_norm;
     /** Norm of `row_norm`: 0 max-norm, 1 1-norm, 2 2-norm. */
     int norm_type;
     /** Boolean: scale the columns by the inverses of the error weights. */
     int scale_columns;
-    /** Drop tolerance, `>= 0`; good values are 0.001 to 0.01. */
+    /** Drop tolerance, `>= 0`; default 0.001; good values are 0.001 to 0.01. 0: no element
+     *  is dropped because it is small. */
     double tolilut;
     /** Tolerance ratio of the pivoting of DASKR_ILU_ILUTP, `>= 0`; good values are 0.01 to
      *  0.1. Used and checked only with DASKR_ILU_ILUTP. */

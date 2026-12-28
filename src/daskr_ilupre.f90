@@ -36,7 +36,7 @@ module daskr_ilupre
 !!
 !! ```fortran
 !! status = solver%initialize(res, neq, config, linear_solver=krylov_solver( &
-!!    ilu_preconditioner(ilu_options(ml=1, mu=1, lenpfac=5, lenplufac=5, lfil=5))))
+!!    ilu_preconditioner(ilu_options(ml=1, mu=1, lenpfac=5, lenplufac=5))))
 !! ```
 !!
 !! It can also be a part of a preconditioner that the user writes, whose procedures then call
@@ -78,18 +78,21 @@ module daskr_ilupre
          !! Fill-in parameter of [[ilut]] and [[ilutp]], `>= 0`: only the largest elements
          !! of each row of the factors are kept, `lfil` in L and `lfil - 1` in U, and the
          !! diagonal. All the elements count, also those that \(J\) has in the same place.
-         !! So `0`, the default value, and `1` leave (almost) only the diagonal: set it.
+         !! `0`, the default value: `(lenpfac + lenplufac)/2`, the largest value for which
+         !! the space of the factors is always enough.
       logical :: reorder = .false.
          !! Reverse Cuthill-McKee reordering of \(J\) before the factorization.
-      logical :: row_norm = .false.
-         !! Row norms as scalings of the preconditioner system.
+      logical :: row_norm = .true.
+         !! Row norms as scalings of the preconditioner system. Without them, `tolilut` can
+         !! drop elements that matter: in a DAE, the rows of the differential equations are
+         !! often much larger than those of the algebraic ones.
       integer :: norm_type = 0
          !! Type of row norm scaling: `0` max-norm, `1` 1-norm, `2` 2-norm.
       logical :: scale_columns = .false.
          !! Scaling of the columns of \(J\) by the inverses of the weights.
-      real(dp) :: tolilut = 0
+      real(dp) :: tolilut = 1.0e-3_dp
          !! Drop tolerance of [[ilut]] and [[ilutp]], `>= 0`; good values range from 0.001
-         !! to 0.01.
+         !! to 0.01. `0`: no element is dropped because it is small.
       real(dp) :: permtol = 0
          !! Tolerance ratio for the column pivoting of [[ilutp]], `>= 0`; good values are
          !! from 0.1 to 0.01.
@@ -282,7 +285,7 @@ contains
       integer, intent(inout) :: ierr
       logical, intent(out) :: stop_res
 
-      integer :: i, neq, nnzmx
+      integer :: i, lfil, neq, nnzmx
       real(dp) :: sqrtn
 
       stop_res = .false.
@@ -317,13 +320,18 @@ contains
                              self%jlu(nnzmx + neq + 1:nnzmx + 2*neq))
          end if
 
-         ! Compute ILU decomposition.
+         ! Compute ILU decomposition. By default, `lfil` is such that the factors always
+         ! fit: with the diagonal and the pointers, they have at most
+         ! `neq + 1 + (neq - 1)*(2*lfil - 1)` elements, because the first row of L and the
+         ! last one of U are empty.
+         lfil = o%lfil
+         if (lfil == 0) lfil = (o%lenpfac + o%lenplufac)/2
          if (o%method == ILU_METHOD_ILUT) then
-            call ilut(neq, self%jac, self%jac_ja, self%jac_ia, o%lfil, o%tolilut, &
+            call ilut(neq, self%jac, self%jac_ja, self%jac_ia, lfil, o%tolilut, &
                       self%plu, self%jlu, self%ju, self%lenplumx, self%rwk1, &
                       self%iwk1, ierr)
          else
-            call ilutp(neq, self%jac, self%jac_ja, self%jac_ia, o%lfil, o%tolilut, &
+            call ilutp(neq, self%jac, self%jac_ja, self%jac_ia, lfil, o%tolilut, &
                        o%permtol, neq, self%plu, self%jlu, self%ju, self%lenplumx, &
                        self%rwk1, self%iwk1, self%iperm, ierr)
          end if

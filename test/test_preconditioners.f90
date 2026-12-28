@@ -6,7 +6,7 @@ program test_preconditioners
 !! bit by bit with `DASKR_STRICT=1` (debug, like the original code), otherwise to a relative
 !! 1e-8.
 
-   use iso_c_binding, only: c_loc
+   use iso_c_binding, only: c_loc, c_null_ptr, c_ptr
    use iso_fortran_env, only: real64
    use preconditioner_calls, only: factorize, init, nre_counted => nre, setup, solve
    use preconditioner_expected, only: banded_expected, ilu_expected, rb_expected
@@ -28,6 +28,7 @@ program test_preconditioners
    call alternate_ilu()
    call solve_without_setup()
    call test_ilu_boundaries()
+   call test_ilu_default_lfil()
    call test_ilu_flags()
    call test_ilu_storage()
    call test_ilu_column_scaling()
@@ -149,7 +150,7 @@ contains
 
       call fill_rhs(neq, x)
       o = ilu_options(ml=mx, mu=mx, lenpfac=5, lenplufac=10, method=ILU_METHOD_ILUT, &
-                      lfil=4, tolilut=1e-3_dp)
+                      lfil=4, row_norm=.false., tolilut=1e-3_dp)
       call ilu_expected(neq, mx, o, x, ie1, s1, n1)
       call ilu_new(neq, mx, o, x, ie2, s2, pre, n2)
       call check(ie1 == 0 .and. ie2 == 0, 'ilu: ierr')
@@ -185,7 +186,8 @@ contains
       call init(pre, 0, o, ierr)
       call check(ierr == 40, 'ilu: init neq')
       ! too few nonzeros allowed: lenpfac = 2 is below the 5 of the 2D Laplacian
-      o = ilu_options(ml=mx, mu=mx, lenpfac=2, lenplufac=10, lfil=4, tolilut=1e-3_dp)
+      o = ilu_options(ml=mx, mu=mx, lenpfac=2, lenplufac=10, lfil=4, &
+                      row_norm=.false., tolilut=1e-3_dp)
       call ilu_expected(neq, mx, o, x, ie1, s1, n1)
       call ilu_new(neq, mx, o, x, ie2, s2, pre, n2)
       call check(ie1 /= 0 .and. ie2 == -1, 'ilu: storage of J exceeded')
@@ -537,6 +539,63 @@ contains
       if (present(nre)) nre = nre_counted
    end subroutine ilu_setup_flag
 
+   impure subroutine test_ilu_default_lfil()
+   !! `lfil = 0` is `(lenpfac + lenplufac)/2`. With it, the factors always fit, and with a
+   !! larger `lfil` not: here for a matrix whose rows fill up, without a drop tolerance.
+      type(ilu_options) :: o
+      type(ilu_preconditioner) :: automatic, explicit
+      integer, parameter :: n = 400
+      real(dp) :: y(n), ydot(n), r0(n), rewt(n), b1(n), b2(n)
+      integer :: extra, ierr, method
+
+      call make_state(n, y, ydot, rewt)
+      ierr = 0
+      call res_mesh(n, 0.0_dp, y, ydot, 1.0_dp, r0, ierr, c_null_ptr)
+      do method = ILU_METHOD_ILUT, ILU_METHOD_ILUTP
+         do extra = 2, 15
+            o = ilu_options(ml=20, mu=20, lenpfac=5, lenplufac=extra, method=method, &
+                            tolilut=0.0_dp)
+            call init(automatic, n, o, ierr)
+            call setup(automatic, res_mesh, c_null_ptr, n, 0.0_dp, y, ydot, r0, rewt, &
+                       0.1_dp, 5.0_dp, ierr)
+            call check(ierr == 0, 'ilu default lfil: the factors fit')
+            o%lfil = (5 + extra)/2
+            call init(explicit, n, o, ierr)
+            call setup(explicit, res_mesh, c_null_ptr, n, 0.0_dp, y, ydot, r0, rewt, &
+                       0.1_dp, 5.0_dp, ierr)
+            b1 = 1
+            b2 = 1
+            call solve(automatic, b1, ierr, rewt)
+            call solve(explicit, b2, ierr, rewt)
+            call check(all(abs(b1 - b2) <= 0), 'ilu default lfil: the documented value')
+            o%lfil = o%lfil + 1
+            call init(explicit, n, o, ierr)
+            call setup(explicit, res_mesh, c_null_ptr, n, 0.0_dp, y, ydot, r0, rewt, &
+                       0.1_dp, 5.0_dp, ierr)
+            call check(ierr == -2 .or. ierr == -3, 'ilu default lfil: the largest')
+         end do
+      end do
+   end subroutine test_ilu_default_lfil
+
+   impure subroutine res_mesh(neq, t, y, ydot, cj, delta, ierr, data)
+   !! `ydot + A y`; each component is coupled with those at the distances 1 and 20.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+      integer, parameter :: distance(4) = [-20, -1, 1, 20]
+      integer :: i, j, k
+      do i = 1, neq
+         delta(i) = ydot(i) + 4*y(i)
+         do k = 1, size(distance)
+            j = i + distance(k)
+            if (j < 1 .or. j > neq) cycle
+            delta(i) = delta(i) - (1 + 0.1_dp*sin(1.0_dp*i*k))*y(j)
+         end do
+      end do
+   end subroutine res_mesh
+
    impure subroutine test_ilu_boundaries()
    !! Codes 1, 2, 3, 4, 5, 6, 9, 21, 22, 40 of `init`, at both sides of each limit.
       type(ilu_options) :: g, o
@@ -747,7 +806,7 @@ contains
       ! Zero row of J: the flag of ILUT is `5` (positive); with `row_norm`, the row
       do k = 1, 2
          o = ilu_options(ml=5, mu=5, lenpfac=5, lenplufac=10, lfil=4, tolilut=1.0e-3_dp, &
-                         method=k, permtol=0.1_dp)
+                         method=k, permtol=0.1_dp, row_norm=.false.)
          prob = problem_t(25, 5, 0.7_dp, 0, 0, 7)
          call ilu_setup_flag(25, 5, o, prob, ierr, pre)
          call check(ierr == 5, 'ilu setup: zero row, no row_norm')
@@ -1143,10 +1202,11 @@ contains
    impure subroutine test_zero_component()
    !! An algebraic variable that is zero, with a zero derivative: the increment of the
    !! finite differences must not be lost by rounding. (That of DASKR is, with a small
-   !! absolute tolerance. Then the banded matrix is singular.)
+   !! absolute tolerance. Then the banded matrix is singular.) And the default options of
+   !! the incomplete LU must not drop the couplings of the algebraic equation.
       call zero_component('banded', krylov_solver(banded_preconditioner(1, 1)))
       call zero_component('ilu', krylov_solver(ilu_preconditioner( &
-         ilu_options(ml=1, mu=1, lenpfac=5, lenplufac=5, lfil=5))))
+         ilu_options(ml=1, mu=1, lenpfac=5, lenplufac=5))))
    end subroutine test_zero_component
 
    impure subroutine zero_component(name, linear_solver)

@@ -89,23 +89,30 @@ tolerance, improve the preconditioner, increase the maximum dimension, or use KL
 
 ### Options of the incomplete LU preconditioner
 
-Start with these values, which the measurements below used:
+Start with these values:
 
 | Option | Start with | Meaning |
 | ------ | ---------- | ------- |
 | `ml`, `mu` | the half-bandwidths of the matrix | outside of this band, elements are not calculated |
 | `lenpfac` | nonzero elements in a row, + 1: 6 in 2D, 8 in 3D | space for the matrix |
 | `lenplufac` | 12 | space for the factors |
-| `lfil` | 5 | largest number of elements in each row of the factors: `lfil` in L, `lfil - 1` in U, and the diagonal |
-| `tolilut` | 0.001 | elements below this relative size are dropped |
+| `lfil` | 0 (default): `(lenpfac + lenplufac)/2` | largest number of elements in each row of the factors: `lfil` in L, `lfil - 1` in U, and the diagonal |
+| `tolilut` | 0.001 (default) | elements below this relative size are dropped |
+| `row_norm` | true (default) | scales the rows of the matrix by their norms |
 
 `lfil` counts all the elements of a row, not only the fill-in. If it is smaller than the number of
 nonzero elements that the matrix has in a row on one side of the diagonal, some of these are dropped,
-too. Its default value, 0, leaves only the diagonal.
+too. The default uses the space that `lenpfac` and `lenplufac` reserve, so that the factors always
+fit. The measurements below used `lfil = 5`; the default takes about the same time.
+
+Keep `row_norm` if you use `tolilut`. In a DAE, the rows of the differential equations are often much
+larger than those of the algebraic ones. Without the scaling, couplings that matter can look small and be
+dropped, and the integration can need very many steps.
 
 With several unknowns at each point, add the couplings between them to `lenpfac`. If the space is
 too small, the integration ends with `DASKR_PRECONDITIONER_SPACE`, possibly late: increase `lenpfac`
-or `lenplufac`. A larger `lfil` and a smaller `tolilut` make the preconditioner better, but more expensive.
+(or `lenplufac`, if you set `lfil`). A larger `lfil` or `lenplufac` and a smaller `tolilut` make the
+preconditioner better, but more expensive.
 
 ## Measured times
 

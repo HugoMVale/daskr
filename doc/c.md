@@ -289,8 +289,6 @@ daskr_ilu_options_defaults(&ilu, sizeof ilu);
 ilu.ml = ilu.mu = mx;        /* half-bandwidths: here, a 2D grid with mx points in a row */
 ilu.lenpfac = 6;             /* space for the matrix, elements per row */
 ilu.lenplufac = 12;          /* space for the factors */
-ilu.lfil = 5;
-ilu.tolilut = 0.001;
 
 daskr_preconditioner *p = daskr_ilu_preconditioner(&ilu);
 daskr_linear_solver *ls = daskr_krylov_solver(p, NULL);
