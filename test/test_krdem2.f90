@@ -74,7 +74,7 @@ contains
 
    end subroutine jac
 
-   pure subroutine root(neq, t, y, ydot, nroots, rval, data)
+   pure subroutine root(neq, t, y, ydot, nroots, rval, ierr, data)
      !! Roots routine.
 
       integer, intent(in) :: neq
@@ -83,6 +83,7 @@ contains
       real(dp), intent(in) :: ydot(neq)
       integer, intent(in) :: nroots
       real(dp), intent(out) :: rval(nroots)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
 
       rval(1) = y(1)
@@ -117,8 +118,8 @@ program test_krdem2
 !! If the errors are too large, or other difficulty occurs, a warning message is printed.
 !! To run the demonstration problem with full printing, set `iprint = 3`.
 
-   use iso_fortran_env, only: stdout => output_unit, real64
-   use daskr, only: daskr_callbacks, daskr_config, daskr_solver, daskr_statistics, &
+   use iso_fortran_env, only: int64, stdout => output_unit, real64
+   use daskr, only: daskr_config, daskr_solver, daskr_statistics, dense_solver, &
                     daskr_status, DASKR_ROOT_FOUND
    use krdem2_m, only: res, root, jac, neq, nrt
    implicit none
@@ -127,11 +128,12 @@ program test_krdem2
    real(dp), parameter :: one = 1.0_dp
    real(dp), parameter :: two = 2.0_dp
 
-   integer :: iout, jtype, iprint, lout, nerr, nre, nrea, nrte, nje, nst, kroot
+   integer :: iout, jtype, iprint, lout, nerr, kroot
+   integer(int64) :: nre, nrea, nrte, nje, nst
    integer :: jroot(nrt)
    real(dp) :: errt, t, tout, tzero
    real(dp) :: y(neq), ydot(neq)
-   type(daskr_callbacks) :: callbacks
+   type(dense_solver) :: linear_solver
    type(daskr_config) :: config
    type(daskr_solver) :: solver
    type(daskr_status) :: status
@@ -146,8 +148,6 @@ program test_krdem2
    nerr = 0
    config%rtol = [1e-6_dp, 1e-6_dp]
    config%atol = [1e-6_dp, 1e-4_dp]
-   callbacks%res => res
-   callbacks%roots => root
 
    if (iprint >= 2) then
       write (lout, '(/, a, /)') "DKRDEM-2: Test Program for DASKR"
@@ -166,14 +166,15 @@ program test_krdem2
    ! Loop over JTYPE = 1, 2.  Set remaining parameters and print JTYPE.
    do jtype = 1, 2
 
-      ! Start a new problem. Tell the solver the Jacobian type: with JTYPE = 1, the `jac`
-      ! callback is present, otherwise the solver computes the Jacobian internally.
+      ! Start a new problem. Tell the solver the Jacobian type: with JTYPE = 1, it has the
+      ! routine `jac`, otherwise the solver computes the Jacobian internally.
       if (jtype == 1) then
-         callbacks%jac => jac
+         linear_solver = dense_solver(jac)
       else
-         callbacks%jac => null()
+         linear_solver = dense_solver()
       end if
-      status = solver%initialize(callbacks, neq, config, nroots=nrt)
+      status = solver%initialize(res, neq, config, roots=root, nroots=nrt, &
+                                 linear_solver=linear_solver)
       if (.not. status%ok()) error stop trim(status%message())
       t = zero
       y(1) = two

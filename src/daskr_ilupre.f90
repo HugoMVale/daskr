@@ -13,9 +13,9 @@ module daskr_ilupre
 !! Internally, the incomplete LU factorization is achieved via one of two routines — [[ilut]]
 !! or [[ilutp]] — from the SPARSKIT library. The routine [[ilut]] performs an ILU factorization
 !! of a sparse matrix using a dual thresholding technique based on a drop tolerance (`tolilut`)
-!! and a level of fill-in parameter (`lfililut`). The parameter `lfililut` controls the
-!! amount of fill-in allowed in the factorization (limited to a maximum of `2*lfililut*neq`,
-!! but normally much less). Increasing `lfililut` will generally make the ILU factorization
+!! and a level of fill-in parameter (`lfil`). The parameter `lfil` limits the number of
+!! elements in each row of the factors: `lfil` in \(L\), and `lfil - 1` in \(U\), without
+!! the diagonal. Increasing `lfil` will generally make the ILU factorization
 !! more accurate. The parameter `tolilut` also controls the accuracy of the ILU factorization
 !! via a drop tolerance based on element size. Decreasing `tolilut` will increase the amount
 !! of fill-in and make for a more accurate factorization. The routine [[ilutp]] is a variant
@@ -34,27 +34,21 @@ module daskr_ilupre
 !!
 !! ## Usage
 !!
-!! A program holds an [[ilu_preconditioner]] (for example, in the data behind the `data`
-!! pointer of the callbacks) and:
+!! ```fortran
+!! status = solver%initialize(res, neq, config, linear_solver=krylov_solver( &
+!!    ilu_preconditioner(ilu_options(ml=1, mu=1, lenpfac=5, lenplufac=5))))
+!! ```
 !!
-!! * fills an [[ilu_options]] and calls `init(neq, options, ierr)` once, before the
-!!   integration;
-!! * calls `setup(res, data, neq, t, y, ydot, savr, rwt, h, cj, ierr)` from its `psetup`
-!!   callback, passing the `res` and `data` of the problem and the arguments of `psetup`;
-!! * calls `solve(b, rwt, ierr)` from its `psolve` callback; `rwt` is the weight array
-!!   that `psolve` receives (it is used only if `scale_columns` is set).
-!!
-!! The object owns its work arrays, so that several objects can be used at the same time,
-!! also in different threads. The number of calls of `res` made by `setup` is accumulated
-!! in the component `nre`.
+!! It can also be a part of a preconditioner that the user writes, whose procedures then call
+!! `initialize`, `setup` and `solve` of the part.
 !!
 !! ## Example
 !!
 !! The program [[example_heat_ilu]] demonstrates the use of this preconditioner.
 
-   use iso_c_binding, only: c_ptr
-   use daskr_kinds, only: dp, i8, zero, one
-   use daskr_problem, only: res_t
+   use daskr_kinds, only: dp, i8, zero
+   use daskr_increment, only: perturb_components, restore_components
+   use daskr_solver_types, only: base_preconditioner, newton_system, out_of_space
    implicit none
    private
 
@@ -81,26 +75,30 @@ module daskr_ilupre
       integer :: method = ILU_METHOD_ILUT
          !! `ILU_METHOD_ILUT` or `ILU_METHOD_ILUTP`.
       integer :: lfil = 0
-         !! Fill-in parameter of [[ilut]] and [[ilutp]], `>= 0`: the largest `lfil`
-         !! elements per row of the L and U factors are kept, in addition to the original
-         !! nonzero elements.
+         !! Fill-in parameter of [[ilut]] and [[ilutp]], `>= 0`: only the largest elements
+         !! of each row of the factors are kept, `lfil` in L and `lfil - 1` in U, and the
+         !! diagonal. All the elements count, also those that \(J\) has in the same place.
+         !! `0`, the default value: `(lenpfac + lenplufac)/2`, the largest value for which
+         !! the space of the factors is always enough.
       logical :: reorder = .false.
          !! Reverse Cuthill-McKee reordering of \(J\) before the factorization.
-      logical :: row_norm = .false.
-         !! Row norms as scalings of the preconditioner system.
+      logical :: row_norm = .true.
+         !! Row norms as scalings of the preconditioner system. Without them, `tolilut` can
+         !! drop elements that matter: in a DAE, the rows of the differential equations are
+         !! often much larger than those of the algebraic ones.
       integer :: norm_type = 0
          !! Type of row norm scaling: `0` max-norm, `1` 1-norm, `2` 2-norm.
       logical :: scale_columns = .false.
          !! Scaling of the columns of \(J\) by the inverses of the weights.
-      real(dp) :: tolilut = 0
+      real(dp) :: tolilut = 1.0e-3_dp
          !! Drop tolerance of [[ilut]] and [[ilutp]], `>= 0`; good values range from 0.001
-         !! to 0.01.
+         !! to 0.01. `0`: no element is dropped because it is small.
       real(dp) :: permtol = 0
          !! Tolerance ratio for the column pivoting of [[ilutp]], `>= 0`; good values are
          !! from 0.1 to 0.01.
    end type ilu_options
 
-   type :: ilu_preconditioner
+   type, extends(base_preconditioner) :: ilu_preconditioner
    !! Incomplete LU factorization of a finite-difference sparse approximation of the
    !! iteration matrix. It owns all its data.
    !!
@@ -109,12 +107,13 @@ module daskr_ilupre
    !! value of the flag of [[ilut]] or [[ilutp]] (a zero pivot, or `1`, `4`, `5` for the
    !! negative flags `-1`, `-4`, `-5`, whose meaning is described there); `-1` more than
    !! `lenpfac*neq` nonzeros in \(J\) (increase `lenpfac`); `-2`, `-3` more storage needed
-   !! in the factorization (increase `lenplufac`, or decrease `lfil`); the nonzero `ierr`
-   !! set by `res`, as it is; `-99` the object is not initialized or `neq` differs from
-   !! the size given to `init`.
+   !! in the factorization (increase `lenplufac`, or decrease `lfil`); `1` or `-1` if the
+   !! residual failed; `-99` the object is not initialized or `neq` differs from the size
+   !! given to `initialize`.
       private
+      type(ilu_options), public :: options
+         !! Options.
       integer :: neq = 0
-      type(ilu_options) :: opts
       integer :: nnzmx = 0
       integer :: lenplumx = 0
       real(dp), allocatable :: jac(:)
@@ -150,76 +149,20 @@ module daskr_ilupre
       real(dp), allocatable :: yw(:)
       real(dp), allocatable :: ydw(:)
       real(dp), allocatable :: wk(:)
-      integer, public :: nre = 0
-         !! Number of calls of `res` made by `setup`, accumulated.
       logical, private :: factored = .false.
-         !! `setup` succeeded since `init`: `solve` can be called.
+         !! `setup` succeeded since `initialize`: `solve` can be called.
    contains
-      procedure :: init => ilu_preconditioner_init
+      procedure :: check => ilu_preconditioner_check
+      procedure :: initialize => ilu_preconditioner_initialize
       procedure :: setup => ilu_preconditioner_setup
       procedure :: solve => ilu_preconditioner_solve
    end type ilu_preconditioner
 
+   interface ilu_preconditioner
+      module procedure :: new_ilu_preconditioner
+   end interface ilu_preconditioner
+
 contains
-
-   pure subroutine ilu_factorize(neq, nnzmx, jac, ja, ia, ju, plu, jlu, rwk1, iwk1, &
-                                 lenplumx, tolilut, lfililut, permtol, premeth, iperm, &
-                                 ierr)
-   !! This subroutine computes the incomplete LU decomposition of the Jacobian matrix and
-   !! returns it in any given storage format.
-   !!
-   !! In DASKR: `JILU`.
-
-      use daskr_sparskit, only: ilut, ilutp
-
-      integer, intent(in) :: neq
-         !! Problem size.
-      integer, intent(in) :: nnzmx
-         !! Maximum number of nonzeros in Jacobian.
-      real(dp), intent(in) :: jac(nnzmx)
-         !! Nonzero Jacobian elements.
-      integer, intent(inout) :: ja(nnzmx)
-         !! Column indices of nonzero Jacobian elements.
-      integer, intent(in) :: ia(neq + 1)
-         !! Pointers to beginning of each row in `jac` and `ja`.
-      integer, intent(out) :: ju(neq)
-         !! Pointer to beginning of each row of U in matrix `plu` and `jlu`.
-      real(dp), intent(inout) :: rwk1(neq)
-         !! Real work space.
-      integer, intent(inout) :: iwk1(2*neq)
-         !! Integer work space.
-      integer, intent(in) :: lenplumx
-         !! Length of `plu` and `jlu` arrays.
-      integer, intent(out) :: jlu(lenplumx)
-         !! Sizes and array indices for elements of ILU.
-      real(dp), intent(out) :: plu(lenplumx)
-         !! Matrix elements of ILU.
-      real(dp), intent(in) :: tolilut
-         !! Tolerance for ILU decomposition.
-      integer, intent(in) :: lfililut
-         !! Fill-in parameter: the largest `lfililut` elements per row of the L and U
-         !! factors are kept, in addition to the original nonzeros.
-      real(dp), intent(in) :: permtol
-         !! Tolerance for permutation.
-      character(len=8), intent(in) :: premeth
-         !! Preconditioner method.
-      integer, intent(inout) :: iperm(*)
-         !! Integer work space, `(2*neq)`; used only by `ILUTP`.
-      integer, intent(out) :: ierr
-         !! Error flag of [[ilut]] or [[ilutp]] (0 means success, else failure); see
-         !! those procedures for the meaning of the values.
-
-      ierr = 0
-
-      if (premeth == 'ILUT') then
-         call ilut(neq, jac, ja, ia, lfililut, tolilut, plu, jlu, ju, lenplumx, &
-                   rwk1, iwk1, ierr)
-      else if (premeth == 'ILUTP') then
-         call ilutp(neq, jac, ja, ia, lfililut, tolilut, permtol, neq, plu, jlu, ju, &
-                    lenplumx, rwk1, iwk1, iperm, ierr)
-      end if
-
-   end subroutine ilu_factorize
 
    pure subroutine ilu_reorder(neq, nnzmx, jac, ja, ia, awk, jwk, iwk, perm, qperm, &
                                levels, mask)
@@ -281,54 +224,19 @@ contains
 
    end subroutine ilu_reorder
 
-   pure subroutine ilu_perturb(j, neq, mband, h, cj, rewt, y, ydot, ysave, ydsave)
-   !! Saves and perturbs the components `j, j + mband, ...` of `y` and `ydot` (the saved
-   !! values are in the positions of the components).
-      integer, intent(in) :: j
-      integer, intent(in) :: neq
-      integer, intent(in) :: mband
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: cj
-      real(dp), intent(in) :: rewt(*)
-      real(dp), intent(inout) :: y(*)
-      real(dp), intent(inout) :: ydot(*)
-      real(dp), intent(inout) :: ysave(*)
-      real(dp), intent(inout) :: ydsave(*)
-
-      real(dp) :: del, sqrt_uround
-      integer :: jj
-
-      sqrt_uround = sqrt(epsilon(one))
-      do jj = j, neq, mband
-         ysave(jj) = y(jj)
-         ydsave(jj) = ydot(jj)
-         del = sqrt_uround*max(abs(y(jj)), abs(h*ydot(jj)), abs(1/rewt(jj)))
-         del = sign(del, h*ydot(jj))
-         del = (y(jj) + del) - y(jj)
-         y(jj) = y(jj) + del
-         ydot(jj) = ydot(jj) + cj*del
-      end do
-
-   end subroutine ilu_perturb
-
    pure subroutine ilu_collect( &
-      j, neq, ml, mu, h, rewt, r1, r0, y, ydot, ysave, ydsave, nnzmx, rcoo, jcoo, icoo, &
-      nnz, overflow)
-   !! Restores the components of `y` and `ydot` perturbed by `ilu_perturb` and appends
-   !! the nonzero difference quotients to the coordinate format. `overflow` is `.true.` if
-   !! more than `nnzmx` nonzeros are found.
+      j, neq, ml, mu, r1, r0, delinv, nnzmx, rcoo, jcoo, icoo, nnz, overflow)
+   !! Appends the nonzero difference quotients of the residual `r1`, for the components
+   !! `j, j + ml + mu + 1, ...`, to the coordinate format. `overflow` is `.true.` if more
+   !! than `nnzmx` nonzeros are found.
       integer, intent(in) :: j
       integer, intent(in) :: neq
       integer, intent(in) :: ml
       integer, intent(in) :: mu
-      real(dp), intent(in) :: h
-      real(dp), intent(in) :: rewt(*)
       real(dp), intent(in) :: r1(*)
       real(dp), intent(in) :: r0(*)
-      real(dp), intent(inout) :: y(*)
-      real(dp), intent(inout) :: ydot(*)
-      real(dp), intent(in) :: ysave(*)
-      real(dp), intent(in) :: ydsave(*)
+      real(dp), intent(in) :: delinv(*)
+         !! Inverses of the increments, from [[restore_components]].
       integer, intent(in) :: nnzmx
       real(dp), intent(inout) :: rcoo(*)
       integer, intent(inout) :: jcoo(*)
@@ -336,25 +244,20 @@ contains
       integer, intent(inout) :: nnz
       logical, intent(out) :: overflow
 
-      real(dp) :: del, delinv, jacelem, sqrt_uround
-      integer :: i, i1, i2, jj, mband
+      real(dp) :: jacelem
+      integer :: i, i1, i2, jj, k, mband
 
       overflow = .false.
       mband = ml + mu + 1
-      sqrt_uround = sqrt(epsilon(one))
+      k = 0
       do jj = j, neq, mband
-         y(jj) = ysave(jj)
-         ydot(jj) = ydsave(jj)
-         del = sqrt_uround*max(abs(y(jj)), abs(h*ydot(jj)), abs(1/rewt(jj)))
-         del = sign(del, h*ydot(jj))
-         del = (y(jj) + del) - y(jj)
-         delinv = 1/del
+         k = k + 1
          i1 = max(1, (jj - mu))
          i2 = min(neq, (jj + ml))
          do i = i1, i2
             ! Calculate possibly nonzero Jacobian elements for this variable,
             ! and store nonzero elements in coordinate format.
-            jacelem = (r1(i) - r0(i))*delinv
+            jacelem = (r1(i) - r0(i))*delinv(k)
             if (jacelem /= zero) then
                if (nnz > nnzmx) then
                   overflow = .true.
@@ -375,28 +278,27 @@ contains
    !! scaling of the columns and rows, reordering, and incomplete LU factorization.
    !! `ierr` is the flag of the last step; `stop_res` is `.true.` if more storage is
    !! needed (`ierr = -2, -3`).
-      use daskr_sparskit, only: amudia, roscal
+      use daskr_sparskit, only: amudia, ilut, ilutp, roscal
 
       class(ilu_preconditioner), intent(inout) :: self
       real(dp), intent(in) :: rewt(*)
       integer, intent(inout) :: ierr
       logical, intent(out) :: stop_res
 
-      character(len=8), parameter :: pmeth(2) = [character(len=8) :: 'ILUT', 'ILUTP']
-      integer :: i, neq, nnzmx
+      integer :: i, lfil, neq, nnzmx
       real(dp) :: sqrtn
 
       stop_res = .false.
       neq = self%neq
       nnzmx = self%nnzmx
 
-      associate (o => self%opts)
+      associate (o => self%options)
 
          ! Multiply Jacobian columns by inverse of scaling vector REWT.
          ! In PSOLILU, the WGHT array equals REWT/SQRT(NEQ), so we must be consistent
          ! here.
          if (o%scale_columns) then
-            sqrtn = sqrt(real(neq))
+            sqrtn = sqrt(real(neq, dp))
             do i = 1, neq
                self%wk(i) = sqrtn/rewt(i)
             end do
@@ -418,11 +320,21 @@ contains
                              self%jlu(nnzmx + neq + 1:nnzmx + 2*neq))
          end if
 
-         ! Compute ILU decomposition.
-         call ilu_factorize(neq, nnzmx, self%jac, self%jac_ja, self%jac_ia, self%ju, &
-                            self%plu, self%jlu, self%rwk1, self%iwk1, self%lenplumx, &
-                            o%tolilut, o%lfil, o%permtol, pmeth(o%method), self%iperm, &
-                            ierr)
+         ! Compute ILU decomposition. By default, `lfil` is such that the factors always
+         ! fit: with the diagonal and the pointers, they have at most
+         ! `neq + 1 + (neq - 1)*(2*lfil - 1)` elements, because the first row of L and the
+         ! last one of U are empty.
+         lfil = o%lfil
+         if (lfil == 0) lfil = (o%lenpfac + o%lenplufac)/2
+         if (o%method == ILU_METHOD_ILUT) then
+            call ilut(neq, self%jac, self%jac_ja, self%jac_ia, lfil, o%tolilut, &
+                      self%plu, self%jlu, self%ju, self%lenplumx, self%rwk1, &
+                      self%iwk1, ierr)
+         else
+            call ilutp(neq, self%jac, self%jac_ja, self%jac_ia, lfil, o%tolilut, &
+                       o%permtol, neq, self%plu, self%jlu, self%ju, self%lenplumx, &
+                       self%rwk1, self%iwk1, self%iperm, ierr)
+         end if
          stop_res = (ierr == -2) .or. (ierr == -3)
 
       end associate
@@ -440,7 +352,7 @@ contains
       integer :: i, neq
 
       neq = self%neq
-      associate (o => self%opts)
+      associate (o => self%options)
 
          ! Scale c by multiplying by row-normalization factors, if used.
          if (o%row_norm) then
@@ -476,8 +388,8 @@ contains
       type(ilu_options), intent(in) :: o
          !! Options.
       integer, intent(out) :: ierr
-         !! `0` success; else the error flag of `init` (`41` if a length is larger than
-         !! `huge(0)`).
+         !! `0` success; else the code of `check` of [[ilu_preconditioner]], or `41` if a length
+         !! is larger than `huge(0)`.
       integer, intent(out) :: nnzmx
          !! Maximum number of nonzeros of the Jacobian.
       integer, intent(out) :: lenplumx
@@ -500,9 +412,9 @@ contains
          ierr = 6
       else if (o%norm_type < 0 .or. o%norm_type > 2) then
          ierr = 9
-      else if (o%tolilut < zero) then
+      else if (.not. (o%tolilut >= zero)) then
          ierr = 21
-      else if (o%method == ILU_METHOD_ILUTP .and. o%permtol < zero) then
+      else if (o%method == ILU_METHOD_ILUTP .and. .not. (o%permtol >= zero)) then
          ierr = 22
       end if
       if (ierr /= 0) return
@@ -538,41 +450,62 @@ contains
       if (allocated(self%wk)) deallocate (self%wk)
    end subroutine ilu_preconditioner_free
 
-   pure subroutine ilu_preconditioner_init(self, neq, options, ierr)
-   !! Checks the options and allocates the storage. It can be called again to change them.
+   pure function new_ilu_preconditioner(options) result(preconditioner)
+   !! ILU preconditioner with these options.
+      type(ilu_options), intent(in) :: options
+      type(ilu_preconditioner) :: preconditioner
+
+      preconditioner%options = options
+   end function new_ilu_preconditioner
+
+   pure function ilu_preconditioner_check(self, neq) result(ierr)
+   !! Checks the options for a problem of size `neq`: `0` legal; `1`, `2`, `3`, `4`, `5`,
+   !! `6`, `9` illegal `ml`, `mu`, `lenpfac`, `lenplufac`, `method`, `lfil`, `norm_type`;
+   !! `21` illegal `tolilut`; `22` illegal `permtol` (only for `ILUTP`); `40` illegal `neq`
+   !! (`< 1`).
+      class(ilu_preconditioner), intent(in) :: self
+      integer, intent(in) :: neq
+      integer :: ierr
+
+      integer :: nnzmx, lenplumx
+
+      if (neq < 1) then
+         ierr = 40
+         return
+      end if
+      call ilu_check(neq, self%options, ierr, nnzmx, lenplumx)
+      if (ierr == 41) ierr = 0
+   end function ilu_preconditioner_check
+
+   impure subroutine ilu_preconditioner_initialize(self, neq, ierr)
+   !! Checks the options and allocates the storage. The object is unusable after an error;
+   !! after out of memory it holds no memory.
       class(ilu_preconditioner), intent(inout) :: self
       integer, intent(in) :: neq
          !! Problem size.
-      type(ilu_options), intent(in) :: options
-         !! Options.
       integer, intent(out) :: ierr
-         !! `0` success; `1`, `2`, `3`, `4`, `5`, `6`, `9` illegal `ml`, `mu`, `lenpfac`,
-         !! `lenplufac`, `method`, `lfil`, `norm_type`; `21` illegal `tolilut`; `22`
-         !! illegal `permtol` (only for `ILUTP`); `40` illegal `neq` (`< 1`); `41` out of
-         !! memory (or an array with more than `huge(0)` elements). The object is
-         !! unusable after an error; after
-         !! out of memory it holds no memory.
+         !! `0` success; `-1` illegal options (see `check`); `1` out of memory (or an array
+         !! with more than `huge(0)` elements).
 
       integer :: nnzmx, lenplumx, nnorm, nperm, niperm
 
       self%neq = 0
       self%factored = .false.
-      if (neq < 1) then
-         ierr = 40
+      ierr = 0
+      if (self%check(neq) /= 0) ierr = -1
+      if (ierr /= 0) return
+      call ilu_check(neq, self%options, ierr, nnzmx, lenplumx)
+      if (ierr /= 0) then
+         ierr = 1
          return
       end if
 
-      call ilu_check(neq, options, ierr, nnzmx, lenplumx)
-      if (ierr /= 0) return
-
       self%neq = neq
-      self%opts = options
-      self%nre = 0
       self%nnzmx = nnzmx
       self%lenplumx = lenplumx
-      nnorm = merge(neq, 0, options%row_norm)
-      nperm = merge(neq, 0, options%reorder)
-      niperm = merge(2*neq, 0, options%method == ILU_METHOD_ILUTP)
+      nnorm = merge(neq, 0, self%options%row_norm)
+      nperm = merge(neq, 0, self%options%reorder)
+      niperm = merge(2*neq, 0, self%options%method == ILU_METHOD_ILUTP)
       call ilu_preconditioner_free(self)
       allocate (self%jac(nnzmx), self%jac_ja(nnzmx), self%jac_ia(neq + 1), &
                 self%rownrms(nnorm), self%plu(lenplumx), self%jlu(lenplumx), &
@@ -580,7 +513,7 @@ contains
                 self%rwk1(neq), self%iwk1(2*neq), self%iperm(niperm), self%yw(neq), &
                 self%ydw(neq), self%wk(neq), stat=ierr)
       if (ierr /= 0) then
-         ierr = 41
+         ierr = 1
          self%neq = 0
          call ilu_preconditioner_free(self)
          return
@@ -598,73 +531,54 @@ contains
       self%iwk1 = 0
       self%iperm = 0
 
-   end subroutine ilu_preconditioner_init
+   end subroutine ilu_preconditioner_initialize
 
-   impure subroutine ilu_preconditioner_setup(self, res, data, neq, t, y, ydot, savr, &
-                                              rwt, h, cj, ierr)
+   impure subroutine ilu_preconditioner_setup(self, system, ierr)
    !! Computes the sparse approximation of the iteration matrix by finite differences,
-   !! with `min(ml + mu + 1, neq)` calls of `res`, and its incomplete LU factorization
-   !! ([[ilut]] or [[ilutp]]). To be called from `psetup`.
+   !! with `min(ml + mu + 1, neq)` residuals, and its incomplete LU factorization ([[ilut]]
+   !! or [[ilutp]]).
       use daskr_sparskit, only: coocsr
 
       class(ilu_preconditioner), intent(inout) :: self
-      procedure(res_t) :: res
-         !! Residual of the problem.
-      type(c_ptr), intent(in) :: data
-         !! User data, passed to `res`.
-      integer, intent(in) :: neq
-         !! Problem size.
-      real(dp), intent(in) :: t
-         !! Independent variable.
-      real(dp), intent(in) :: y(neq)
-         !! Solution.
-      real(dp), intent(in) :: ydot(neq)
-         !! Derivative of the solution.
-      real(dp), intent(in) :: savr(neq)
-         !! Residual at `(t, y, ydot)`.
-      real(dp), intent(in) :: rwt(neq)
-         !! Reciprocal error weights.
-      real(dp), intent(in) :: h
-         !! Step size.
-      real(dp), intent(in) :: cj
-         !! Scalar of the iteration matrix.
+      type(newton_system), intent(inout) :: system
       integer, intent(out) :: ierr
          !! `0` success; see [[ilu_preconditioner]] for the other values.
 
-      integer :: j, mband, mba, nnz, nre, ierr_res
+      integer :: j, mband, mba, ml, mu, neq, nnz
       logical :: overflow, stop_res
 
       ierr = 0
       self%factored = .false.
+      neq = system%neq
       if (self%neq < 1 .or. neq /= self%neq) then
          ierr = -99
          return
       end if
 
-      associate (o => self%opts)
-         mband = o%ml + o%mu + 1
+      associate (o => self%options)
+         ! Larger values mean the full width
+         ml = min(o%ml, neq)
+         mu = min(o%mu, neq)
+         mband = int(min(int(ml, i8) + mu + 1, int(huge(0), i8)))
          mba = min(mband, neq)
 
          ! Calculate Jacobian matrix.
-         self%yw = y
-         self%ydw = ydot
+         self%yw = system%y
+         self%ydw = system%ydot
          nnz = 1
-         nre = 0
          do j = 1, mba
-            call ilu_perturb(j, neq, mband, h, cj, rwt, self%yw, self%ydw, &
-                             self%jac, self%jac(neq + 1:))
-            ierr_res = 0
-            call res(neq, t, self%yw, self%ydw, cj, self%wk, ierr_res, data)
-            if (ierr_res /= 0) then
-               ierr = ierr_res
-               return
-            end if
-            nre = nre + 1
-            call ilu_collect(j, neq, o%ml, o%mu, h, rwt, self%wk, savr, self%yw, &
-                             self%ydw, self%jac, self%jac(neq + 1:), self%nnzmx, &
-                             self%plu, self%jlu, self%ju, nnz, overflow)
+            ! (`jac` is a work array here)
+            call perturb_components(j, neq, mband, system%h, system%cj, system%weights, &
+                                    self%yw, self%ydw, self%jac, self%jac(neq + 1:))
+            call system%eval_residual(self%yw, self%ydw, self%wk, ierr)
+            if (ierr /= 0) return
+            call restore_components(j, neq, mband, system%h, system%weights, self%yw, &
+                                    self%ydw, self%jac, self%jac(neq + 1:))
+            call ilu_collect(j, neq, ml, mu, self%wk, system%residual, self%jac, &
+                             self%nnzmx, self%plu, self%jlu, self%ju, nnz, overflow)
             if (overflow) then
                ierr = -1
+               call out_of_space(system)
                return
             end if
          end do
@@ -673,36 +587,34 @@ contains
          ! Convert Jacobian from coordinate to compressed sparse row format.
          call coocsr(neq, nnz, self%plu, self%ju, self%jlu, self%jac, self%jac_ja, &
                      self%jac_ia)
-         self%nre = self%nre + nre
 
          ! Scale, reorder and factorize.
-         call ilu_finish(self, rwt, ierr, stop_res)
+         call ilu_finish(self, system%weights, ierr, stop_res)
       end associate
 
+      if (stop_res) call out_of_space(system)
       if (.not. stop_res .and. ierr < 0) ierr = -ierr
       self%factored = ierr == 0
 
    end subroutine ilu_preconditioner_setup
 
-   pure subroutine ilu_preconditioner_solve(self, b, rwt, ierr)
+   impure subroutine ilu_preconditioner_solve(self, system, b, ierr)
    !! Solves \(P x = b\) with the incomplete LU factors of the last `setup`
-   !! ([[lusol]]). To be called from `psolve`.
+   !! ([[lusol]]).
       class(ilu_preconditioner), intent(inout) :: self
-      real(dp), intent(inout) :: b(:)
+      type(newton_system), intent(inout) :: system
+         !! Its weights are used only with `scale_columns`.
+      real(dp), intent(inout) :: b(system%neq)
          !! Right-hand side on entry, solution on return.
-      real(dp), intent(in) :: rwt(:)
-         !! Weights, as received by `psolve` (used only with `scale_columns`).
       integer, intent(out) :: ierr
-         !! `0` success; `-99` no successful `setup` since `init`, or wrong size of `b` or
-         !! `rwt`.
+         !! `0` success; `-99` no successful `setup` since `initialize`, or wrong size.
 
-      if (.not. self%factored .or. self%neq < 1 .or. size(b) /= self%neq &
-          .or. size(rwt) /= self%neq) then
+      if (.not. self%factored .or. system%neq /= self%neq) then
          ierr = -99
          return
       end if
       ierr = 0
-      call ilu_apply(self, b, rwt)
+      call ilu_apply(self, b, system%weights)
 
    end subroutine ilu_preconditioner_solve
 

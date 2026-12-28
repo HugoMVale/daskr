@@ -1,0 +1,31 @@
+# Development environment on Linux, from conda-forge (see AGENTS.md):
+#   micromamba create -f environment.yml
+# On macOS and Windows, the packages of flang have other names, and there is no Valgrind.
+name: fortran
+channels:
+  - conda-forge
+dependencies:
+  # Compilers. flang needs its runtime libraries, and clang for the C code
+  - gfortran=15
+  - gcc=15
+  - flang=22
+  - flang-rt_linux-64=22
+  - libflang-rt=22
+  - clang=22
+  # Build and test. meson 1.13.0 and 1.13.1 do not work with flang
+  # (see .github/workflows/test_flang.yml)
+  - meson=1.12.1
+  - ninja
+  - pkg-config
+  - fpm
+  - valgrind
+  - gcovr
+  # Optional libraries (extras/)
+  - openblas
+  - suitesparse
+  - superlu
+  # Documentation and figures
+  - ford
+  - graphviz
+  - python
+  - matplotlib

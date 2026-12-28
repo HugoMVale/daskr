@@ -17,13 +17,14 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gfortran valgrind meson ninja-build
+          sudo apt-get install -y gfortran valgrind meson ninja-build pkg-config \
+            liblapack-dev libsuitesparse-dev libsuperlu-dev
 
-      # The reference BLAS is used to avoid noise from the threads of an external BLAS
       - name: Build
         run: |
-          meson setup build_valgrind --buildtype=debug -Dblas_option=refblas -Dbuild_tests=true -Dvalgrind_tests=true
+          meson setup build_valgrind --buildtype=debug -Dbuild_tests=true \
+            -Dlapack=enabled -Dklu=enabled -Dsuperlu=enabled
           meson compile -C build_valgrind
 
       - name: Test with Valgrind
-        run: meson test -C build_valgrind --print-errorlogs
+        run: meson test -C build_valgrind --setup=valgrind --print-errorlogs

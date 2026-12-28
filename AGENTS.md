@@ -7,7 +7,8 @@ root finding. It is a modernization of the FORTRAN 77 code DASKR.
 ## Environment
 
 Activate the environment before running any command; it provides `gfortran`, `flang`, `fpm`,
-`meson`, `ford`, `gcovr` and `python` with `matplotlib` (for `scripts/readme_figure.py`):
+`meson`, `ford`, `gcovr` and `python` with `matplotlib` (for `scripts/readme_figure.py`).
+`micromamba create -f environment.yml` creates it, on Linux.
 
 ```sh
 export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"   # or: micromamba activate fortran
@@ -16,10 +17,15 @@ export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"   # or: micromamba
 ## Source layout
 
 ```
-src/        — library source files
+src/        — library source files, with the C entry points (daskr_capi.f90)
+c/          — C header, and the tests and examples of the C API
 test/       — tests (test_*.f90)
 example/    — example programs
-external/   — vendored reference BLAS subset (fallback)
+extras/     — linear solvers that need other libraries (LAPACK, KLU, SuperLU), each one a library of its own
+export/     — lists of the symbols that the shared library exports
+doc/        — guides, pages of the FORD site
+media/      — figure of the README
+benchmark/  — comparison with SUNDIALS IDA and the original DASKR (CI does not build it)
 scripts/    — installation and development scripts
 original/   — untouched DASKR distribution: the reference for the numerical behavior
 ```
@@ -27,7 +33,7 @@ original/   — untouched DASKR distribution: the reference for the numerical be
 ## Building and testing
 
 ```sh
-meson setup builddir --buildtype=debug -Dblas_option=refblas -Dbuild_tests=true -Dbuild_examples=true
+meson setup builddir --buildtype=debug -Dbuild_tests=true -Dbuild_examples=true
 meson compile -C builddir
 meson test -C builddir
 ```
@@ -50,9 +56,11 @@ With fpm, `fpm test` runs the Fortran tests (not the C ones);
 - **`original/solver/ddaskr.f` decides what is correct**, not the current code: parts of `src/`
   were translated without sufficient tests, and errors have been found. If you find a difference,
   report it; do not adapt a test to it.
-- Do not change reference data to make a test pass.
+- Do not change reference data to make a test pass. `scripts/make_reference.sh` generates
+  `test/reference/` and `test/*_expected.txt` with the original DASKR; run it after a change of
+  their cases or tests.
 - Stay within the files that your task names. Report other problems instead of fixing them.
-- Do not edit `original/`, `external/`, or generated directories (`_site/`, `build*/`).
+- Do not edit `original/` or generated directories (`_site/`, `build*/`).
 - Unless you are the orchestrator, do not commit, push, or switch branches.
 - Report failures and skipped steps as they are, with the output.
 
@@ -75,7 +83,10 @@ These apply to new and modified code; not all existing code complies yet.
   not import them (from `daskr_kinds` or `daskr`): they define their own, as a user program
   does (`integer, parameter :: dp = real64`, with `use iso_fortran_env, only: real64`).
 - **Intrinsic modules**: `use iso_c_binding, only: ...`, not `use, intrinsic :: ...`.
-- **BLAS**: explicit interfaces, from `daskr_blas_interfaces`.
+- **BLAS**: not used. Vector operations from `daskr_vector`, or array syntax. The strict tests
+  depend on the order of their operations. `axpy` keeps that of the reference BLAS; `dot`, `norm`
+  and `weighted_rms_norm` have their own, and the original DASKR is linked with them (`scripts/reference_sums.f90`)
+  to generate the reference data.
 - **Names**: `ydot` for the derivative, `neq` for the problem size, `ierr` for error flags. The
   suffix `_t` is for abstract interfaces of procedures (`res_t`), not for derived types.
 - **Purity**: every function and subroutine, interface bodies included, says `pure` or

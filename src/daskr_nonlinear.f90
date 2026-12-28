@@ -2,15 +2,24 @@ module daskr_nonlinear
 !! The corrector of the integration step: a modified Newton iteration, with a direct or a
 !! Krylov linear solver (DNEDD/DNSD and DNEDK/DNSK in DASKR).
 
-   use daskr_kinds, only: dp, zero, one
+   use daskr_kinds, only: dp, zero, one, uround
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_norms, only: weighted_rms_norm
    use daskr_linear_solver, only: linear_solver
+   use daskr_status_codes, only: DASKR_CALLBACK_RECOVERABLE, DASKR_CALLBACK_STOP, &
+      DASKR_KRYLOV_FAILED, DASKR_PRECONDITIONER_FAILED, DASKR_PRECONDITIONER_SPACE, &
+      DASKR_PSOLVE_FAILED, DASKR_SINGULAR_MATRIX
    implicit none
    private
 
    public :: newton_state, newton_init, nonlinear_solve
+   public :: epcon
+
+   real(dp), parameter :: epcon = 0.33_dp
+      !! Convergence test constant of the Newton iteration.
+   integer, parameter :: maxit = 4
+      !! Maximum number of Newton iterations in one attempt.
 
    type :: newton_state
    !! State of the Newton iteration that is kept between the steps.
@@ -40,14 +49,11 @@ contains
       integer, intent(in) :: neq
          !! Problem size.
       integer, intent(out) :: ierr
-         !! `0` success; `1` out of memory. After an error the arrays are not allocated.
+         !! `0` success; `1` out of memory. After an error, the caller frees the arrays.
 
       allocate (newton%savr(neq), newton%delta(neq), newton%e(neq), stat=ierr)
       if (ierr /= 0) then
          ierr = 1
-         if (allocated(newton%savr)) deallocate (newton%savr)
-         if (allocated(newton%delta)) deallocate (newton%delta)
-         if (allocated(newton%e)) deallocate (newton%e)
          return
       end if
       newton%savr = zero
@@ -56,8 +62,8 @@ contains
    end subroutine newton_init
 
    impure subroutine nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, &
-                                     jstart, idid, phi, gama, newton, cj, cjlast, &
-                                     uround, epli, epscon, kp1, nonneg, iernls)
+                                     first_step, idid, phi, gama, newton, cj, cjlast, &
+                                     epli, kp1, nonneg, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
@@ -70,7 +76,7 @@ contains
    !! The direct and the Krylov methods differ in these points, as in DASKR:
    !!
    !! * the tolerance of the first iteration: `100*uround*norm(y)` (direct) or
-   !!   `epli*epscon` (Krylov);
+   !!   `epli*epcon` (Krylov);
    !! * on the first step, the Krylov method also sets `s = 100`;
    !! * the Newton step of the direct method is multiplied by `2/(1 + cj/cjold)`, to
    !!   account for the change of `cj` since the matrix was evaluated;
@@ -90,16 +96,15 @@ contains
          !! The problem: residual, Jacobian or preconditioner routines.
       type(daskr_statistics), intent(inout) :: stats
          !! Counters.
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations. Its `cj_setup` is the value of `cj`
          !! at the last setup (`cjold` in DASKR).
       real(dp), intent(in) :: h
          !! Step size.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error control.
-      integer, intent(in) :: jstart
-         !! Flag indicating whether this is the first call to this routine.
-         !! If `jstart = 0`, then this is the first call, otherwise it is not.
+      logical, intent(in) :: first_step
+         !! This is the first step (`jstart = 0` in DASKR).
       integer, intent(inout) :: idid
          !! Completion flag.
       integer, intent(in) :: kp1
@@ -116,29 +121,23 @@ contains
          !! Scalar used in forming the system Jacobian.
       real(dp), intent(in) :: cjlast
          !! Previous value of `cj`.
-      real(dp), intent(in) :: uround
-         !! Unit roundoff.
       real(dp), intent(in) :: epli
          !! Convergence test constant for the Krylov iterations (not the same as
          !! `epslin`, the tolerance of the linear solver).
-      real(dp), intent(in) :: epscon
-         !! Tolerance for convergence of the Newton iteration.
-      integer, intent(in) :: nonneg
-         !! Flag indicating whether nonnegativity constraints are imposed on the
-         !! solution. `0`: no constraints; `1`: constraints are imposed.
+      logical, intent(in) :: nonneg
+         !! Impose nonnegativity constraints on the solution.
       integer, intent(out) :: iernls
          !! Error flag for the nonlinear solver.
          !! `0`: nonlinear solver converged.
          !! `1`: recoverable error inside the nonlinear solver.
          !! `-1`: unrecoverable error inside the nonlinear solver.
 
-      integer, parameter :: maxit = 4
       real(dp), parameter :: xrate = 0.25_dp
       integer :: ierj, iernew, iersl, ires, j
       real(dp) :: confac, deltanorm, epslin, pnorm, temp1, temp2, tolnew
 
       ! If this is the first step, perform initializations.
-      if (jstart == 0) then
+      if (first_step) then
          solver%cj_setup = cj
          newton%jcalc = -1
          if (solver%iterative) newton%s = 1e2_dp
@@ -180,7 +179,7 @@ contains
 
          ! (`epli` is not set for the direct method.)
          if (solver%iterative) then
-            epslin = epli*epscon
+            epslin = epli*epcon
             tolnew = epslin
          else
             epslin = zero
@@ -202,8 +201,8 @@ contains
          ! indicator that this has been done.
          if (newton%jcalc == -1) then
             newton%jcalc = 0
-            call solver%setup(problem, stats, t, y, ydot, newton%delta, wt, newton%e, &
-                              cj, h, uround, ires, ierj)
+            call solver%setup(problem, stats, t, y, ydot, newton%delta, wt, cj, h, ires, &
+                              ierj)
             solver%cj_setup = cj
             newton%s = 1e2_dp
             if (ires < 0 .or. ierj /= 0) then
@@ -217,8 +216,7 @@ contains
          confac = one
          if (.not. solver%iterative) confac = 2/(one + cj/solver%cj_setup)
          call newton_iterate(t, y, ydot, neq, problem, stats, solver, wt, newton, cj, &
-                             epslin, epscon, confac, tolnew, maxit, ires, iersl, &
-                             iernew)
+                             epslin, confac, tolnew, ires, iersl, iernew)
 
          if (.not. (iernew > 0 .and. newton%jcalc /= 0)) exit
 
@@ -237,15 +235,18 @@ contains
       ! The Newton iteration has converged. If nonnegativity of solution is required, set
       ! the solution nonnegative, if the perturbation to do it is small enough. If the
       ! change is too large, then consider the corrector iteration to have failed.
-      if (nonneg /= 0) then
+      if (nonneg) then
          newton%delta = min(y, zero)
          deltanorm = weighted_rms_norm(neq, newton%delta, wt)
-         if (deltanorm > epscon) then
+         if (deltanorm > epcon) then
             call nonlinear_failure(solver%iterative, ires, ierj, iersl, idid, iernls, &
                                    newton%jcalc)
             return
          end if
          newton%e = newton%e - newton%delta
+         ! (DASKR corrects only `e`, but `y` and `ydot` can be returned to the user)
+         y = y - newton%delta
+         ydot = ydot - cj*newton%delta
       end if
 
       newton%jcalc = 1
@@ -274,27 +275,27 @@ contains
 
       if ((ires <= -2) .or. (iersl < 0)) then
          iernls = -1
-         if (ires <= -2) idid = -11
-         if (iersl < 0) idid = -13
+         if (ires <= -2) idid = DASKR_CALLBACK_STOP
+         if (ires == -3) idid = DASKR_PRECONDITIONER_SPACE
+         if (iersl < 0) idid = DASKR_PSOLVE_FAILED
       else
          iernls = 1
-         if (ires == -1) idid = -10
+         if (ires == -1) idid = DASKR_CALLBACK_RECOVERABLE
          if (ierj /= 0) then
             if (iterative) then
-               idid = -5
+               idid = DASKR_PRECONDITIONER_FAILED
             else
-               idid = -8
+               idid = DASKR_SINGULAR_MATRIX
             end if
          end if
-         if (iersl > 0) idid = -14
+         if (iersl > 0) idid = DASKR_KRYLOV_FAILED
       end if
       jcalc = 1
 
    end subroutine nonlinear_failure
 
    impure subroutine newton_iterate(t, y, ydot, neq, problem, stats, solver, wt, newton, &
-                                    cj, epslin, epscon, confac, tolnew, maxit, ires, &
-                                    iersl, iernew)
+                                    cj, epslin, confac, tolnew, ires, iersl, iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
@@ -313,7 +314,7 @@ contains
          !! The problem: residual and preconditioner routines.
       type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nni`, `nre` and those of the linear solver are updated.
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
       real(dp), intent(inout) :: wt(neq)
          !! Weights for error criterion.
@@ -327,14 +328,10 @@ contains
          !! Scalar used in forming the system Jacobian.
       real(dp), intent(in) :: epslin
          !! Tolerance for linear system solver (Krylov method).
-      real(dp), intent(in) :: epscon
-         !! Tolerance for convergence of the Newton iteration.
       real(dp), intent(in) :: confac
          !! Residual scale factor to improve convergence (direct method).
       real(dp), intent(in) :: tolnew
          !! Tolerance on the norm of the Newton correction in the first iteration.
-      integer, intent(in) :: maxit
-         !! Maximum number of Newton iterations allowed.
       integer, intent(inout) :: ires
          !! Error flag from the residual.
       integer, intent(out) :: iersl
@@ -345,7 +342,7 @@ contains
          !! `1`: recoverable error inside the Newton iteration.
          !! `-1`: unrecoverable error inside the Newton iteration.
 
-      integer :: m
+      integer :: i, m
       real(dp) :: deltanorm, oldnorm, rate
       logical :: converged
 
@@ -364,7 +361,9 @@ contains
             newton%savr = newton%delta
          else
             ! Multiply residual by convergence factor.
-            newton%delta = newton%delta*confac
+            do i = 1, neq
+               newton%delta(i) = newton%delta(i)*confac
+            end do
          end if
 
          ! Compute a new iterate. Store the correction in DELTA.
@@ -373,12 +372,15 @@ contains
          if ((ires /= 0) .or. (iersl /= 0)) exit
 
          ! Update Y, E, and YDOT.
-         y = y - newton%delta
-         newton%e = newton%e - newton%delta
-         ydot = ydot - cj*newton%delta
+         do i = 1, neq
+            y(i) = y(i) - newton%delta(i)
+            newton%e(i) = newton%e(i) - newton%delta(i)
+            ydot(i) = ydot(i) - cj*newton%delta(i)
+         end do
 
          ! Test for convergence of the iteration.
          deltanorm = weighted_rms_norm(neq, newton%delta, wt)
+         if (.not. (deltanorm <= huge(one))) exit ! NaN: a recoverable failure
          if (m == 0) then
             oldnorm = deltanorm
             if (deltanorm <= tolnew) then
@@ -391,7 +393,7 @@ contains
             newton%s = rate/(one - rate)
          end if
 
-         if (newton%s*deltanorm <= epscon) then
+         if (newton%s*deltanorm <= epcon) then
             converged = .true.
             exit
          end if

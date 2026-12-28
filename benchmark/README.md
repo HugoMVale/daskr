@@ -2,12 +2,18 @@
 
 Results and conclusions: [REPORT.md](REPORT.md); tables: [results/summary.md](results/summary.md).
 
+The benchmark of the linear solvers of daskr is another one, without SUNDIALS:
+[`linear_solvers/run.py`](linear_solvers/run.py).
+
 ## Reproduce
+
+It needs cmake, ninja, and Python with numpy and matplotlib. The sweep writes over the files in
+`results/` and `reference/`. The first line adds the compilers to the path: adapt it, or leave it out.
 
 ```sh
 export PATH="$HOME/.local/share/mamba/envs/fortran/bin:$PATH"
 benchmark/scripts/build_sundials.sh          # SUNDIALS 7.9.0 (IDA) into build/sundials
-meson setup build/bench --buildtype=release -Dblas_option=refblas -Dbuild_benchmark=true
+meson setup build/bench --buildtype=release -Dbuild_benchmark=true
 meson compile -C build/bench
 meson test -C build/bench --suite benchmark  # validation of problems and backends
 python -I benchmark/scripts/sweep.py reference all   # about 15 minutes
@@ -64,13 +70,9 @@ Differences from the Test Set are described in the header of each problem file. 
 general, the Test Set driver restarts the integration at the discontinuities of `medakzo`,
 `emep`, `pump`, `tba` and `nand`; this benchmark integrates across them.
 
-The committed results (`results/`, `REPORT.md`) were computed before `hires` ... `wheel`
-(the last 17 names of `bench_run --list`) were added. To add them on the same machine:
-
-```sh
-python -I benchmark/scripts/sweep.py workprecision identity   # all problems, about 10 min
-python -I benchmark/scripts/plots.py
-```
+The committed results (`results/`, `REPORT.md`) are those of the version just before 0.2.0. They lack
+`hires` ... `wheel` (the last 17 names of `bench_run --list`), and the times have changed since then.
+[Reproduce](#reproduce) says how to compute all of them again.
 
 ## Layout
 
@@ -83,6 +85,6 @@ python -I benchmark/scripts/plots.py
 | `reference/` | reference solutions computed by tight-tolerance runs (food web) |
 | `results/` | CSV data, figures, summary of the last sweep |
 
-The original DASKR (`original/solver/ddaskr.f`) is compiled unmodified, with the LINPACK
-part of `dlinpk.f` only (`scripts/linpack_only.py`), so that it uses the same BLAS as the
-library and the two codes can be compared bit for bit.
+The original DASKR (`original/solver/ddaskr.f`) is compiled unmodified, with its own
+`dlinpk.f`, except `ddot`, `dnrm2` and the norm `ddwnrm` (`../scripts/without_sums.py`): these use the
+sums of the library (`../scripts/reference_sums.f90`), so that the two codes can be compared bit for bit.

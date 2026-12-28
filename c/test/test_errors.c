@@ -11,6 +11,10 @@
 #include "check.h"
 
 static daskr_solver *g_handle;
+/* Without root functions and user data */
+#define INITIALIZE(s, neq, nroots, ls, config) \
+    daskr_initialize(s, robertson_res, neq, config, NULL, nroots, ls, NULL)
+
 static int g_calls, g_reentrant_codes[4], g_reentrant_detail;
 
 /* A residual that calls the API on its own handle. */
@@ -19,18 +23,36 @@ static int reentrant_res(int neq, double t, const double *y, const double *ydot,
 {
     double tt, yy[3], yd[3];
     daskr_config cfg;
-    daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
 
     if (g_calls++ == 2) {
-        daskr_config_defaults(&cfg);
+        daskr_config_defaults(&cfg, sizeof cfg);
         g_reentrant_codes[0] = daskr_solve(g_handle, 1.0, NULL, &tt, yy, yd, NULL);
         g_reentrant_codes[1] = daskr_start(g_handle, 0.0, yy, yd);
-        g_reentrant_codes[2] = daskr_initialize(g_handle, 3, 0, &cb, NULL, &cfg);
+        g_reentrant_codes[2] = 
+            daskr_initialize(g_handle, robertson_res, 3, &cfg, NULL, 0, NULL, NULL);
         g_reentrant_codes[3] = daskr_set_max_step(g_handle, 1.0);
         g_reentrant_detail = daskr_status_detail(g_handle);
         daskr_destroy(g_handle); /* ignored while busy */
     }
     return robertson_res(neq, t, y, ydot, cj, delta, data);
+}
+
+/* Initializes with the preconditioner `p`, and releases it before and the linear solver
+   after the call: both were copied. `text` is a part of the message; NULL: it is legal. */
+static void check_precond(daskr_solver *s, const daskr_config *config,
+                          daskr_preconditioner *p, const char *text)
+{
+    daskr_linear_solver *ls = daskr_krylov_solver(p, NULL);
+
+    CHECK(p != NULL && ls != NULL);
+    daskr_preconditioner_destroy(p);
+    if (text != NULL) {
+        CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, ls, config),
+                     DASKR_ILLEGAL_PRECONDITIONER, text);
+    } else {
+        CHECK(INITIALIZE(s, 3, 0, ls, config) == DASKR_SUCCESS);
+    }
+    daskr_linear_solver_destroy(ls);
 }
 
 #ifdef HAVE_GUARD_PAGE
@@ -44,7 +66,6 @@ static void check_ntol_before_reading(void)
                      -1, 0);
     daskr_solver *s = daskr_create();
     daskr_config config;
-    daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
     double *rtol, *atol;
     int ntol;
 
@@ -55,22 +76,56 @@ static void check_ntol_before_reading(void)
     atol = (double *)(mem + page) - 2;
     *rtol = 1.0e-6;
     *atol = 1.0e-9;
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.rtol = rtol;
     config.atol = atol;
     for (ntol = -3; ntol <= 40; ntol++) {
         if (ntol == 1 || ntol == 3) continue; /* legal: neq = 3 */
         config.ntol = ntol;
         CHECK_STATUS(s, DASKR_ILLEGAL_INPUT,
-                     daskr_initialize(s, 3, 0, &cb, NULL, &config), DASKR_ILLEGAL_SIZE,
+                     INITIALIZE(s, 3, 0, NULL, &config), DASKR_ILLEGAL_SIZE,
                      "illegal input");
     }
     config.ntol = 1;
-    CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
+    CHECK(INITIALIZE(s, 3, 0, NULL, &config) == DASKR_SUCCESS);
     daskr_destroy(s);
     munmap(mem, 2 * (size_t)page);
 }
 #endif
+
+/* daskr_correct_initial(): each output, and tstop, can be NULL. */
+static void check_correct_initial_outputs(void)
+{
+    const double rtol = 1e-6, atol = 1e-8, tstop = 2.0;
+    const double y0[3] = {1.0, 0.0, 1e-3}, ydot0[3] = {0.0, 0.0, 0.0};
+    const int algebraic[3] = {0, 0, 1};
+    double y[3], ydot[3], y1[3], ydot1[3];
+    int i, k;
+    daskr_config config;
+    daskr_solver *s = daskr_create();
+
+    CHECK(s != NULL);
+    daskr_config_defaults(&config, sizeof config);
+    config.ntol = 1;
+    config.rtol = &rtol;
+    config.atol = &atol;
+    config.initial_conditions = DASKR_IC_ALGEBRAIC;
+    config.algebraic = algebraic;
+    CHECK(INITIALIZE(s, 3, 0, NULL, &config) == DASKR_SUCCESS);
+    for (k = 0; k < 2; k++) {
+        const double *ts = k == 0 ? NULL : &tstop;
+        CHECK(daskr_start(s, 0.0, y0, ydot0) == DASKR_SUCCESS);
+        CHECK(daskr_correct_initial(s, 1.0, ts, y, ydot) == DASKR_INITIAL_CONDITIONS);
+        CHECK(fabs(y[2]) < 1e-6 && fabs(ydot[0] + 0.04) < 1e-6);
+        CHECK(daskr_start(s, 0.0, y0, ydot0) == DASKR_SUCCESS);
+        CHECK(daskr_correct_initial(s, 1.0, ts, y1, NULL) == DASKR_INITIAL_CONDITIONS);
+        CHECK(daskr_start(s, 0.0, y0, ydot0) == DASKR_SUCCESS);
+        CHECK(daskr_correct_initial(s, 1.0, ts, NULL, ydot1) == DASKR_INITIAL_CONDITIONS);
+        for (i = 0; i < 3; i++)
+            CHECK(y1[i] == y[i] && ydot1[i] == ydot[i]);
+    }
+    daskr_destroy(s);
+}
 
 int main(void)
 {
@@ -86,8 +141,11 @@ int main(void)
         "DASKR_KRYLOV_FAILED", "DASKR_ILLEGAL_INPUT"};
     daskr_solver *s = daskr_create();
     daskr_config config;
-    daskr_callbacks cb = {robertson_res, NULL, NULL, NULL, NULL};
     daskr_statistics st;
+    daskr_linear_solver *ls;
+    daskr_preconditioner *p;
+    daskr_krylov_options krylov;
+    daskr_ilu_options ilu;
     double rtol = 1.0e-6, atol = 1.0e-9;
     double y[3] = {1.0, 0.0, 0.0}, ydot[3] = {-0.04, 0.04, 0.0}, t, tol[3];
     int algebraic[3] = {0, 0, 1};
@@ -106,32 +164,32 @@ int main(void)
     CHECK(DASKR_MESSAGE_LEN == 160);
 
     /* NULL handle */
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;
     CHECK(daskr_status_detail(NULL) == DASKR_ILLEGAL_NULL_HANDLE);
     CHECK(strstr(daskr_message(NULL), "NULL") != NULL);
-    CHECK(daskr_initialize(NULL, 3, 0, &cb, NULL, &config) == DASKR_ILLEGAL_INPUT);
+    CHECK(INITIALIZE(NULL, 3, 0, NULL, &config) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_start(NULL, 0.0, y, ydot) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_correct_initial(NULL, 1.0, NULL, NULL, NULL) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_solve(NULL, 1.0, NULL, &t, y, ydot, NULL) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_step(NULL, 1.0, NULL, &t, y, ydot, NULL) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_set_max_step(NULL, 1.0) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_set_max_order(NULL, 3) == DASKR_ILLEGAL_INPUT);
-    CHECK(daskr_get_statistics(NULL, &st) == DASKR_ILLEGAL_INPUT);
+    CHECK(daskr_get_statistics(NULL, &st, sizeof st) == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_get_tolerances(NULL, tol, tol) == DASKR_ILLEGAL_INPUT);
     daskr_destroy(NULL);
-    daskr_config_defaults(NULL);
+    daskr_config_defaults(NULL, sizeof(daskr_config));
 
     /* Calls in the wrong order */
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_start(s, 0.0, y, ydot),
                  DASKR_ILLEGAL_NOT_INITIALIZED, "not initialized");
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL),
                  DASKR_ILLEGAL_NOT_INITIALIZED, "not initialized");
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_statistics(s, &st),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_statistics(s, &st, sizeof st),
                  DASKR_ILLEGAL_NOT_INITIALIZED, "not initialized");
-    CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
+    CHECK(INITIALIZE(s, 3, 0, NULL, &config) == DASKR_SUCCESS);
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_solve(s, 1.0, NULL, &t, y, ydot, NULL),
                  DASKR_ILLEGAL_NOT_STARTED, "no integration");
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_correct_initial(s, 1.0, NULL, NULL, NULL),
@@ -149,7 +207,7 @@ int main(void)
                  DASKR_ILLEGAL_NULL_POINTER, "argument y");
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_step(s, 1.0, NULL, &t, y, NULL, NULL),
                  DASKR_ILLEGAL_NULL_POINTER, "ydot");
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_statistics(s, NULL),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_statistics(s, NULL, sizeof(daskr_statistics)),
                  DASKR_ILLEGAL_NULL_POINTER, "stats");
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_get_tolerances(s, NULL, tol),
                  DASKR_ILLEGAL_NULL_POINTER, "rtol");
@@ -157,95 +215,104 @@ int main(void)
                  DASKR_ILLEGAL_NULL_POINTER, "atol");
 
     /* Initialization */
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, NULL, NULL, &config),
-                 DASKR_ILLEGAL_NULL_POINTER, "cb");
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, NULL),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, NULL, NULL),
                  DASKR_ILLEGAL_NULL_POINTER, "config");
     config.rtol = NULL;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, NULL, &config),
                  DASKR_ILLEGAL_NULL_POINTER, "rtol");
     config.rtol = &rtol;
     config.atol = NULL;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, NULL, &config),
                  DASKR_ILLEGAL_NULL_POINTER, "atol");
     config.atol = &atol;
-    cb.res = NULL;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT,
+                 daskr_initialize(s, NULL, 3, &config, NULL, 0, NULL, NULL),
                  DASKR_ILLEGAL_CALLBACK, "callback");
-    cb.res = robertson_res;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 1, &cb, NULL, &config),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 1, NULL, &config),
                  DASKR_ILLEGAL_CALLBACK, "callback");
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 0, 0, &cb, NULL, &config),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 0, 0, NULL, &config),
                  DASKR_ILLEGAL_NEQ, "neq");
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, -1, &cb, NULL, &config),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, -1, NULL, &config),
                  30, "root");
     config.ntol = 2;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, NULL, &config),
                  DASKR_ILLEGAL_SIZE, "size");
     config.ntol = 1;
     config.max_order = 6;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, NULL, &config),
                  DASKR_ILLEGAL_MAX_ORDER, "order");
+    config.max_order = 2;
+    CHECK(INITIALIZE(s, 3, 0, NULL, &config) == DASKR_SUCCESS);
+    CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_SUCCESS);
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_set_max_order(s, 3),
+                 DASKR_ILLEGAL_ORDER_CHANGE, "order");
     config.max_order = 5;
     config.initial_conditions = DASKR_IC_ALGEBRAIC;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, NULL, &config),
                  DASKR_ILLEGAL_ALGEBRAIC, "algebraic");
     config.algebraic = algebraic;
-    CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
+    CHECK(INITIALIZE(s, 3, 0, NULL, &config) == DASKR_SUCCESS);
     CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_SUCCESS);
     CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_solve(s, 0.0, NULL, &t, y, ydot, NULL),
                  DASKR_ILLEGAL_TOUT_EQUAL_T, "tout");
     config.initial_conditions = DASKR_IC_NONE;
     config.algebraic = NULL;
 
+    /* Linear solvers: the options are checked by daskr_initialize() */
+    ls = daskr_banded_solver(3, 0, NULL);
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, ls, &config), DASKR_ILLEGAL_ML,
+                 "ml");
+    daskr_linear_solver_destroy(ls);
+    ls = daskr_banded_solver(0, -1, NULL);
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, ls, &config), DASKR_ILLEGAL_MU,
+                 "mu");
+    daskr_linear_solver_destroy(ls);
+    daskr_krylov_options_defaults(&krylov, sizeof krylov);
+    krylov.max_dimension = 4;
+    ls = daskr_krylov_solver(NULL, &krylov);
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, ls, &config),
+                 DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION, "dimension");
+    daskr_linear_solver_destroy(ls);
+
     /* Preconditioners */
-    config.linear_solver = DASKR_KRYLOV;
-    config.preconditioner = 3;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
-                 DASKR_ILLEGAL_OPTION, "option");
-    config.preconditioner = DASKR_PRECOND_BANDED;
-    config.linear_solver = DASKR_DENSE;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
-                 DASKR_ILLEGAL_OPTION, "option");
-    config.linear_solver = DASKR_KRYLOV;
-    config.precond_ml = 5;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
-                 DASKR_ILLEGAL_PRECONDITIONER, "illegal precond_ml");
-    config.precond_ml = 1;
-    config.precond_mu = -1;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
-                 DASKR_ILLEGAL_PRECONDITIONER, "illegal precond_mu");
-    config.precond_mu = 1;
-    CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
-    config.preconditioner = DASKR_PRECOND_ILU;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
-                 DASKR_ILLEGAL_PRECONDITIONER, "illegal ilu_lenpfac");
-    config.ilu_lenpfac = 3;
-    config.ilu_lenplufac = 3;
-    config.ilu_lfil = -1;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
-                 DASKR_ILLEGAL_PRECONDITIONER, "illegal ilu_lfil");
-    config.ilu_lfil = 2;
-    config.ilu_method = 9;
-    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, daskr_initialize(s, 3, 0, &cb, NULL, &config),
-                 DASKR_ILLEGAL_PRECONDITIONER, "illegal ilu_method");
-    config.ilu_method = DASKR_ILU_ILUT;
-    config.precond_ml = 2; /* the whole matrix */
-    config.precond_mu = 2;
-    CHECK(daskr_initialize(s, 3, 0, &cb, NULL, &config) == DASKR_SUCCESS);
+    check_precond(s, &config, daskr_banded_preconditioner(5, 1), "illegal ml of the");
+    check_precond(s, &config, daskr_banded_preconditioner(1, -1), "illegal mu of the");
+    check_precond(s, &config, daskr_banded_preconditioner(1, 1), NULL);
+    check_precond(s, &config, daskr_ilu_preconditioner(NULL), "illegal ml of the");
+    daskr_ilu_options_defaults(&ilu, sizeof ilu);
+    ilu.ml = 1;
+    ilu.mu = 1;
+    check_precond(s, &config, daskr_ilu_preconditioner(&ilu), "illegal lenpfac of the");
+    ilu.lenpfac = 3;
+    ilu.lenplufac = 3;
+    ilu.lfil = -1;
+    check_precond(s, &config, daskr_ilu_preconditioner(&ilu), "illegal lfil of the");
+    ilu.lfil = 2;
+    ilu.method = 9;
+    check_precond(s, &config, daskr_ilu_preconditioner(&ilu), "illegal method of the");
+    ilu.method = DASKR_ILU_ILUT;
+    ilu.ml = 2; /* the whole matrix */
+    ilu.mu = 2;
+    p = daskr_user_preconditioner(NULL, NULL);
+    ls = daskr_krylov_solver(p, NULL);
+    CHECK_STATUS(s, DASKR_ILLEGAL_INPUT, INITIALIZE(s, 3, 0, ls, &config),
+                 DASKR_ILLEGAL_CALLBACK, "callback");
+    daskr_linear_solver_destroy(ls);
+    daskr_preconditioner_destroy(p);
+    daskr_linear_solver_destroy(NULL);
+    daskr_preconditioner_destroy(NULL);
+    check_precond(s, &config, daskr_ilu_preconditioner(&ilu), NULL);
     CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_SUCCESS);
     n = daskr_solve(s, 0.4, NULL, &t, y, ydot, NULL);
     CHECK(n == DASKR_TOUT_REACHED);
-    CHECK(daskr_get_statistics(s, &st) == DASKR_SUCCESS);
+    CHECK(daskr_get_statistics(s, &st, sizeof st) == DASKR_SUCCESS);
     CHECK(st.nre_precond > 0 && st.nli > 0);
     daskr_destroy(s);
 
     /* A callback that calls the API on its own handle */
     g_handle = s = daskr_create();
-    config.linear_solver = DASKR_DENSE;
-    config.preconditioner = DASKR_PRECOND_USER;
-    cb.res = reentrant_res;
-    CHECK(daskr_initialize(s, 3, 0, &cb, &n, &config) == DASKR_SUCCESS);
+    CHECK(daskr_initialize(s, reentrant_res, 3, &config, NULL, 0, NULL, &n) ==
+          DASKR_SUCCESS);
     CHECK(daskr_start(s, 0.0, y, ydot) == DASKR_SUCCESS);
     CHECK(daskr_solve(s, 0.4, NULL, &t, y, ydot, NULL) == DASKR_TOUT_REACHED);
     CHECK(g_calls > 2);
@@ -259,6 +326,7 @@ int main(void)
 #ifdef HAVE_GUARD_PAGE
     check_ntol_before_reading();
 #endif
+    check_correct_initial_outputs();
 
     if (nfail != 0) {
         printf("test_errors: %d FAILED\n", nfail);

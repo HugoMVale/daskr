@@ -21,6 +21,8 @@
 #define MSG_LEN 256
 
 enum problem_kind { ROBERTSON, HEAT };
+enum solver_kind { DENSE, BANDED, KRYLOV };
+enum preconditioner_kind { USER, PRECOND_BANDED, PRECOND_ILU };
 
 /* One case: a problem and the options of the solver. */
 typedef struct job {
@@ -92,8 +94,8 @@ static int rob_jac(int neq, double t, const double *y, const double *ydot, doubl
     return 0;
 }
 
-static void rob_roots(int neq, double t, const double *y, const double *ydot, int nroots,
-                      double *rval, void *p)
+static int rob_roots(int neq, double t, const double *y, const double *ydot, int nroots,
+                     double *rval, void *p)
 {
     (void)neq;
     (void)t;
@@ -102,6 +104,7 @@ static void rob_roots(int neq, double t, const double *y, const double *ydot, in
     (void)p;
     rval[0] = y[0] - 0.98;
     rval[1] = y[2] - 1.0e-3;
+    return 0;
 }
 
 /* ---- Heat equation: y_i' = k (y_(i-1) - 2 y_i + y_(i+1)), y = 0 at both ends ------------ */
@@ -150,35 +153,19 @@ static int heat_jac(int neq, double t, const double *y, const double *ydot, doub
 }
 
 /* User preconditioner: the inverse of the diagonal, kept in the data of the solver. */
-static int heat_psetup(int neq, double t, const double *y, const double *ydot,
-                       const double *savr, const double *rwt, double h, double cj, void *p)
+static int heat_psetup(daskr_newton_system *system, void *memory)
 {
-    data *d = p;
-    (void)t;
-    (void)y;
-    (void)ydot;
-    (void)savr;
-    (void)rwt;
-    (void)h;
-    for (int i = 0; i < neq; i++) {
-        d->pdiag[i] = 1.0 / (2.0 * d->k + cj);
+    data *d = memory;
+    for (int i = 0; i < system->neq; i++) {
+        d->pdiag[i] = 1.0 / (2.0 * d->k + system->cj);
     }
     return 0;
 }
 
-static int heat_psolve(int neq, double t, const double *y, const double *ydot,
-                       const double *savr, const double *rwt, double cj, double epslin,
-                       double *b, void *p)
+static int heat_psolve(daskr_newton_system *system, double *b, void *memory)
 {
-    const data *d = p;
-    (void)t;
-    (void)y;
-    (void)ydot;
-    (void)savr;
-    (void)rwt;
-    (void)cj;
-    (void)epslin;
-    for (int i = 0; i < neq; i++) {
+    const data *d = memory;
+    for (int i = 0; i < system->neq; i++) {
         b[i] *= d->pdiag[i];
     }
     return 0;
@@ -190,7 +177,10 @@ static void run(const job *j, outcome *out)
 {
     daskr_solver *s = daskr_create();
     daskr_config config;
-    daskr_callbacks cb = {0};
+    daskr_linear_solver *ls = NULL;
+    daskr_preconditioner *p = NULL;
+    daskr_res_fn res = j->kind == ROBERTSON ? rob_res : heat_res;
+    daskr_jac_fn jac = NULL;
     data d = {0};
     double rtol = 1.0e-6, atol = 1.0e-8;
     double rtol_v[MAX_N], atol_v[MAX_N];
@@ -210,7 +200,7 @@ static void run(const job *j, outcome *out)
     }
     d.n = neq;
     d.k = j->k;
-    daskr_config_defaults(&config);
+    daskr_config_defaults(&config, sizeof config);
     config.ntol = 1;
     config.rtol = &rtol;
     config.atol = &atol;
@@ -223,30 +213,42 @@ static void run(const job *j, outcome *out)
         config.rtol = rtol_v;
         config.atol = atol_v;
     }
-    config.linear_solver = j->linear_solver;
-    if (j->linear_solver == DASKR_BANDED) {
-        config.ml = 1;
-        config.mu = 1;
+    if (j->use_jac) {
+        jac = j->kind == ROBERTSON ? rob_jac : heat_jac;
     }
-    if (j->linear_solver == DASKR_KRYLOV) {
-        config.preconditioner = j->preconditioner;
-        config.precond_ml = 1;
-        config.precond_mu = 1;
-        config.ilu_method = j->ilu_method;
-        config.ilu_lenpfac = 3;
-        config.ilu_lenplufac = 3;
-        config.ilu_lfil = 2;
-        config.ilu_tolilut = 1.0e-3;
-        config.ilu_permtol = 0.1;
+    if (j->linear_solver == DENSE) {
+        ls = daskr_dense_solver(jac);
+    } else if (j->linear_solver == BANDED) {
+        ls = daskr_banded_solver(1, 1, jac);
+    } else {
+        if (j->preconditioner == USER) {
+            daskr_user_preconditioner_functions f = {0};
+            f.size = sizeof f;
+            f.setup = heat_psetup;
+            f.solve = heat_psolve;
+            p = daskr_user_preconditioner(&f, &d);
+        } else if (j->preconditioner == PRECOND_BANDED) {
+            p = daskr_banded_preconditioner(1, 1);
+        } else {
+            daskr_ilu_options ilu;
+            daskr_ilu_options_defaults(&ilu, sizeof ilu);
+            ilu.ml = 1;
+            ilu.mu = 1;
+            ilu.method = j->ilu_method;
+            ilu.lenpfac = 3;
+            ilu.lenplufac = 3;
+            ilu.lfil = 2;
+            ilu.tolilut = 1.0e-3;
+            ilu.permtol = 0.1;
+            p = daskr_ilu_preconditioner(&ilu);
+        }
+        ls = daskr_krylov_solver(p, NULL);
     }
     if (j->illegal) {
         config.max_order = 9; /* not in 1..5 */
     }
 
     if (j->kind == ROBERTSON) {
-        cb.res = rob_res;
-        cb.jac = j->use_jac ? rob_jac : NULL;
-        cb.roots = nroots > 0 ? rob_roots : NULL;
         y[0] = 1.0;
         y[1] = 0.0;
         y[2] = 0.0;
@@ -254,19 +256,16 @@ static void run(const job *j, outcome *out)
         ydot[1] = 0.04;
         ydot[2] = 0.0;
     } else {
-        cb.res = heat_res;
-        cb.jac = j->use_jac ? heat_jac : NULL;
-        if (j->linear_solver == DASKR_KRYLOV && j->preconditioner == DASKR_PRECOND_USER) {
-            cb.psetup = heat_psetup;
-            cb.psolve = heat_psolve;
-        }
         for (int i = 0; i < neq; i++) {
             y[i] = sin(3.141592653589793 * (i + 1) / (neq + 1));
         }
         heat_f(&d, y, ydot);
     }
 
-    code = daskr_initialize(s, neq, nroots, &cb, &d, &config);
+    code = daskr_initialize(s, res, neq, &config, nroots > 0 ? rob_roots : NULL, nroots,
+                            ls, &d);
+    daskr_linear_solver_destroy(ls);
+    daskr_preconditioner_destroy(p);
     if (j->illegal) {
         out->codes[out->ncodes++] = code;
         out->detail = daskr_status_detail(s);
@@ -296,7 +295,7 @@ static void run(const job *j, outcome *out)
     out->t = t;
     memcpy(out->y, y, sizeof(double) * (size_t)neq);
     memcpy(out->ydot, ydot, sizeof(double) * (size_t)neq);
-    daskr_get_statistics(s, &out->st);
+    daskr_get_statistics(s, &out->st, sizeof out->st);
     out->ncalls = d.ncalls;
     out->detail = daskr_status_detail(s);
     strncpy(out->message, daskr_message(s), MSG_LEN - 1);
@@ -343,24 +342,24 @@ static void add(job j)
 
 static void make_jobs(void)
 {
-    add((job){.kind = ROBERTSON, .linear_solver = DASKR_DENSE, .use_jac = 1, .roots = 2});
-    add((job){.kind = ROBERTSON, .linear_solver = DASKR_DENSE, .vector_tol = 1,
+    add((job){.kind = ROBERTSON, .linear_solver = DENSE, .use_jac = 1, .roots = 2});
+    add((job){.kind = ROBERTSON, .linear_solver = DENSE, .vector_tol = 1,
               .use_tstop = 1});
-    add((job){.kind = HEAT, .linear_solver = DASKR_DENSE, .use_jac = 0, .n = 20});
-    add((job){.kind = HEAT, .linear_solver = DASKR_BANDED, .use_jac = 1});
-    add((job){.kind = HEAT, .linear_solver = DASKR_BANDED, .use_jac = 0, .n = 33, .k = 20.0});
-    add((job){.kind = HEAT, .linear_solver = DASKR_KRYLOV,
-              .preconditioner = DASKR_PRECOND_BANDED});
-    add((job){.kind = HEAT, .linear_solver = DASKR_KRYLOV,
-              .preconditioner = DASKR_PRECOND_ILU, .ilu_method = DASKR_ILU_ILUT});
-    add((job){.kind = HEAT, .linear_solver = DASKR_KRYLOV,
-              .preconditioner = DASKR_PRECOND_ILU, .ilu_method = DASKR_ILU_ILUTP, .n = 50,
+    add((job){.kind = HEAT, .linear_solver = DENSE, .use_jac = 0, .n = 20});
+    add((job){.kind = HEAT, .linear_solver = BANDED, .use_jac = 1});
+    add((job){.kind = HEAT, .linear_solver = BANDED, .use_jac = 0, .n = 33, .k = 20.0});
+    add((job){.kind = HEAT, .linear_solver = KRYLOV,
+              .preconditioner = PRECOND_BANDED});
+    add((job){.kind = HEAT, .linear_solver = KRYLOV,
+              .preconditioner = PRECOND_ILU, .ilu_method = DASKR_ILU_ILUT});
+    add((job){.kind = HEAT, .linear_solver = KRYLOV,
+              .preconditioner = PRECOND_ILU, .ilu_method = DASKR_ILU_ILUTP, .n = 50,
               .k = 10.0});
-    add((job){.kind = HEAT, .linear_solver = DASKR_KRYLOV,
-              .preconditioner = DASKR_PRECOND_USER, .vector_tol = 1});
-    add((job){.kind = HEAT, .linear_solver = DASKR_KRYLOV,
-              .preconditioner = DASKR_PRECOND_USER, .n = 25, .k = 5.0});
-    add((job){.kind = HEAT, .linear_solver = DASKR_DENSE, .illegal = 1});
+    add((job){.kind = HEAT, .linear_solver = KRYLOV,
+              .preconditioner = USER, .vector_tol = 1});
+    add((job){.kind = HEAT, .linear_solver = KRYLOV,
+              .preconditioner = USER, .n = 25, .k = 5.0});
+    add((job){.kind = HEAT, .linear_solver = DENSE, .illegal = 1});
 }
 
 typedef struct worker {

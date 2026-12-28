@@ -29,7 +29,7 @@ jobs:
       - name: Install Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: "3.13"
       - name: Setup Graphviz
         uses: ts-graphviz/setup-graphviz@v2
       - name: Install FORD and other dependencies
@@ -39,7 +39,6 @@ jobs:
       - name: Build docs with FORD
         run: |
           ford ./api-doc-ford.md
-          ls -l
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact

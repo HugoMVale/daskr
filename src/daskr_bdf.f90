@@ -7,29 +7,33 @@ module daskr_bdf
    use daskr_linear_solver, only: linear_solver
    use daskr_norms, only: weighted_rms_norm
    use daskr_nonlinear, only: newton_state, nonlinear_solve
+   use daskr_status_codes, only: DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED, &
+      DASKR_CONVERGENCE_FAILED, DASKR_ERROR_TEST_FAILED, DASKR_STEP_TAKEN
    implicit none
    private
 
-   public :: bdf_state, bdf_init, bdf_step, bdf_interpolate
+   public :: bdf_state, bdf_init, bdf_step, bdf_solution, limit_to_nonnegative
 
    type :: bdf_state
    !! State of the BDF method that is kept between the steps. The step size `h`, the
-   !! independent variable `tn` and the flag `jstart` are arguments of [[bdf_step]].
+   !! independent variable `tn` and the flag `first_step` are arguments of [[bdf_step]].
       integer :: maxord = 5
          !! Maximum order of the method (at most 5).
+      logical :: nonneg = .false.
+         !! Impose nonnegativity constraints on the solution.
       real(dp), allocatable :: phi(:, :)
          !! Divided differences, `neq` by `maxord + 1`.
-      real(dp), allocatable :: alpha(:)
+      real(dp) :: alpha(6) = zero
          !! Ratios of `h` to the sums of the last step sizes: `h/psi(i)` (6 elements).
-      real(dp), allocatable :: beta(:)
+      real(dp) :: beta(6) = zero
          !! Factors that change `phi` to the differences for the current step size (6
          !! elements).
-      real(dp), allocatable :: gamma(:)
+      real(dp) :: gamma(6) = zero
          !! Coefficients of the predictor of `ydot` (6 elements).
-      real(dp), allocatable :: psi(:)
+      real(dp) :: psi(6) = zero
          !! Sums of the last step sizes: `psi(i)` is the distance from the new `t` to the
          !! `i`-th point before it (6 elements).
-      real(dp), allocatable :: sigma(:)
+      real(dp) :: sigma(6) = zero
          !! Coefficients of the error estimates (6 elements).
       real(dp) :: cj = zero
          !! Scalar used in forming the system Jacobian.
@@ -60,7 +64,7 @@ contains
          !! Number of columns of `phi`: the maximum order + 1.
       integer, intent(out) :: ierr
          !! `0` success; `1` out of memory (or `phi` has more elements than `huge(0)`).
-         !! After an error the arrays are not allocated.
+         !! After an error, the caller frees the arrays.
 
       ierr = 0
       if (int(neq, i8)*ncphi > huge(0)) then
@@ -68,38 +72,15 @@ contains
          return
       end if
       allocate (bdf%phi(neq, ncphi), stat=ierr)
-      if (ierr == 0) then
-         allocate (bdf%alpha(6), bdf%beta(6), bdf%gamma(6), bdf%psi(6), bdf%sigma(6), &
-                   stat=ierr)
-      end if
       if (ierr /= 0) then
          ierr = 1
-         call bdf_free(bdf)
          return
       end if
       bdf%phi = zero
-      bdf%alpha = zero
-      bdf%beta = zero
-      bdf%gamma = zero
-      bdf%psi = zero
-      bdf%sigma = zero
    end subroutine bdf_init
 
-   pure subroutine bdf_free(bdf)
-   !! Deallocates the arrays of `bdf` that are allocated.
-      type(bdf_state), intent(inout) :: bdf
-
-      if (allocated(bdf%phi)) deallocate (bdf%phi)
-      if (allocated(bdf%alpha)) deallocate (bdf%alpha)
-      if (allocated(bdf%beta)) deallocate (bdf%beta)
-      if (allocated(bdf%gamma)) deallocate (bdf%gamma)
-      if (allocated(bdf%psi)) deallocate (bdf%psi)
-      if (allocated(bdf%sigma)) deallocate (bdf%sigma)
-   end subroutine bdf_free
-
    impure subroutine bdf_step(t, y, ydot, neq, problem, stats, solver, h, wt, vt, &
-                              jstart, idid, bdf, newton, hmin, uround, epli, epscon, &
-                              nonneg)
+                              first_step, idid, bdf, newton, hmin, epli)
 
    !! This routine solves a system of differential/algebraic equations of the form:
    !!
@@ -124,7 +105,7 @@ contains
          !! The problem: residual, Jacobian or preconditioner routines.
       type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nst`, `netf`, `ncfn` and those of the nonlinear solver are updated.
-      class(linear_solver), intent(inout) :: solver
+      type(linear_solver), intent(inout) :: solver
          !! Linear solver of the Newton iterations.
       real(dp), intent(inout) :: h
          !! Step size.
@@ -134,9 +115,8 @@ contains
          !! Masked weights for error control (the algebraic variables have no weight).
          !! If absent, `wt` is used: this is not a copy, because the Krylov solver
          !! scales `wt` and the last bits change.
-      integer, intent(inout) :: jstart
-         !! Flag indicating whether this is the first call to this routine.
-         !! If `jstart = 0`, then this is the first call, otherwise it is not.
+      logical, intent(inout) :: first_step
+         !! This is the first step (`jstart = 0` in DASKR). `.false.` on return.
       integer, intent(inout) :: idid
          !! Completion flag.
       type(bdf_state), intent(inout) :: bdf
@@ -147,15 +127,9 @@ contains
          !! is also a work array of the step; `e` is the error accumulation vector.
       real(dp), intent(in) :: hmin
          !! Minimum step size.
-      real(dp), intent(in) :: uround
-         !! Unit roundoff.
       real(dp), intent(in) :: epli ! @note: not the same as 'epslin'!
          !! Convergence test constant for the iterative solution of linear systems
          !! ([[daskr_config]]: `krylov_tolerance`).
-      real(dp), intent(in) :: epscon
-         !! Tolerance for convergence of the Newton iteration.
-      integer, intent(in) :: nonneg
-         !! Flag indicating whether nonnegativity constraints are imposed on the solution.
 
       integer :: i, iernls, j, kdiff, km1, knew, kp1, kp2, ncf, nef, nsp1
       real(dp) :: alpha0, alphas, cjlast, ck, enorm, erk, erkm1, erkm2, erkp1, err, est, &
@@ -167,7 +141,7 @@ contains
       nef = 0
 
       ! On the first step, set the order to 1 and initialize other variables.
-      if (jstart == 0) then
+      if (first_step) then
          bdf%k = 1
          bdf%kold = 0
          bdf%hold = zero
@@ -237,15 +211,15 @@ contains
          end do
 
          t = t + h
-         idid = 1
+         idid = DASKR_STEP_TAKEN
 
          !--------------------------------------------------------------------------------
          ! Solve the nonlinear system to obtain the solution and its derivative.
          !--------------------------------------------------------------------------------
 
-         call nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, jstart, &
-                              idid, bdf%phi, bdf%gamma, newton, bdf%cj, cjlast, uround, &
-                              epli, epscon, kp1, nonneg, iernls)
+         call nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, &
+                              first_step, idid, bdf%phi, bdf%gamma, newton, bdf%cj, &
+                              cjlast, epli, kp1, bdf%nonneg, iernls)
 
          if (iernls == 0) then
 
@@ -261,11 +235,16 @@ contains
             knew = bdf%k
 
             if (bdf%k /= 1) then
-               newton%delta = bdf%phi(:, kp1) + newton%e
+               ! (Loops, here and below: an array expression can need a temporary array)
+               do i = 1, neq
+                  newton%delta(i) = bdf%phi(i, kp1) + newton%e(i)
+               end do
                erkm1 = bdf%sigma(bdf%k)*vnorm(newton%delta)
                terkm1 = bdf%k*erkm1
                if (bdf%k > 2) then
-                  newton%delta = newton%delta + bdf%phi(:, bdf%k)
+                  do i = 1, neq
+                     newton%delta(i) = newton%delta(i) + bdf%phi(i, bdf%k)
+                  end do
                   erkm2 = bdf%sigma(bdf%k - 1)*vnorm(newton%delta)
                   terkm2 = (bdf%k - 1)*erkm2
                   lower = .not. (max(terkm1, terkm2) > terk)
@@ -280,7 +259,7 @@ contains
 
             ! Error test with the local error of this step
             err = ck*enorm
-            if (.not. (err > one)) exit
+            if (err <= one) exit ! (not if it is a NaN)
 
          end if
 
@@ -312,8 +291,8 @@ contains
             h = h*r
             retry = ncf < 10 .and. abs(h) >= hmin
             if (.not. retry) then
-               if (idid == 1) idid = -7
-               if (nef >= 3) idid = -9
+               if (idid == DASKR_STEP_TAKEN) idid = DASKR_CONVERGENCE_FAILED
+               if (nef >= 3) idid = DASKR_CONVERGENCE_AND_ERROR_TEST_FAILED
             end if
 
          else
@@ -327,6 +306,7 @@ contains
                temp2 = real(bdf%k + 1, dp)
                r = 0.9_dp*(2*est + 1e-4_dp)**(-1/temp2)
                r = max(0.25_dp, min(0.9_dp, r))
+               if (.not. (est <= huge(one))) r = 0.25_dp
             else if (nef == 2) then
                bdf%k = knew
                r = 0.25_dp
@@ -336,7 +316,7 @@ contains
             end if
             h = h*r
             retry = abs(h) >= hmin
-            if (.not. retry) idid = -6
+            if (.not. retry) idid = DASKR_ERROR_TEST_FAILED
 
          end if
 
@@ -344,8 +324,9 @@ contains
             ! Restore `y` to its last value, and interpolate to find `ydot`. The callbacks
             ! could have changed `idid` to a nonnegative value.
             call bdf_interpolate(t, t, y, ydot, neq, bdf%k, bdf%phi, bdf%psi)
-            jstart = 1
-            if (idid >= 0) idid = -7
+            call limit_to_nonnegative(bdf, y)
+            first_step = .false.
+            if (idid >= 0) idid = DASKR_CONVERGENCE_FAILED
             return
          end if
 
@@ -361,7 +342,7 @@ contains
       ! The step is successful. Determine the best order and step size for the next step.
       !-----------------------------------------------------------------------------------
 
-      idid = 1
+      idid = DASKR_STEP_TAKEN
       stats%nst = stats%nst + 1
       kdiff = bdf%k - bdf%kold
       bdf%kold = bdf%k
@@ -386,7 +367,9 @@ contains
 
             ! Estimate the error at order `k+1`, unless the order is already the maximum,
             ! the step size was not constant, or the previous step raised the order.
-            newton%delta = newton%e - bdf%phi(:, kp2)
+            do i = 1, neq
+               newton%delta(i) = newton%e(i) - bdf%phi(i, kp2)
+            end do
             erkp1 = (one/(bdf%k + 2))*vnorm(newton%delta)
             terkp1 = (bdf%k + 2)*erkp1
             if (bdf%k > 1) then
@@ -415,13 +398,15 @@ contains
 
       end if
 
-      ! Update the differences for the next step.
-      if (bdf%kold /= bdf%maxord) bdf%phi(:, kp2) = newton%e
+      ! Update the differences for the next step. The column `kp2` is needed to estimate
+      ! the error at order `k+1`. DASKR does not save it at the maximum order, but this
+      ! can be raised before the next step: save it whenever the column exists.
+      if (kp2 <= size(bdf%phi, 2)) bdf%phi(:, kp2) = newton%e
       bdf%phi(:, kp1) = bdf%phi(:, kp1) + newton%e
       do j = kp1 - 1, 1, -1
          bdf%phi(:, j) = bdf%phi(:, j) + bdf%phi(:, j + 1)
       end do
-      jstart = 1
+      first_step = .false.
 
 
    contains
@@ -438,6 +423,40 @@ contains
       end function vnorm
 
    end subroutine bdf_step
+
+   pure subroutine bdf_solution(bdf, tn, t, y, ydot)
+   !! Solution and derivative at `t`, a point of the last step, which ended at `tn`.
+      type(bdf_state), intent(in) :: bdf
+         !! State of the BDF method.
+      real(dp), intent(in) :: tn
+         !! Current value of the independent variable.
+      real(dp), intent(in) :: t
+         !! Value of the independent variable at which the solution is desired.
+      real(dp), intent(out) :: y(size(bdf%phi, 1))
+         !! Solution at `t`.
+      real(dp), intent(out) :: ydot(size(bdf%phi, 1))
+         !! Derivative at `t`.
+
+      call bdf_interpolate(tn, t, y, ydot, size(bdf%phi, 1), bdf%kold, bdf%phi, bdf%psi)
+      call limit_to_nonnegative(bdf, y)
+   end subroutine bdf_solution
+
+   pure subroutine limit_to_nonnegative(bdf, y)
+   !! If the solution must be nonnegative, sets its negative components to zero. That of a
+   !! step has none, but the polynomial between two steps can have. (DASKR returns it as
+   !! it is.)
+      type(bdf_state), intent(in) :: bdf
+         !! State of the BDF method.
+      real(dp), intent(inout) :: y(:)
+         !! Solution.
+
+      integer :: i
+
+      if (.not. bdf%nonneg) return
+      do i = 1, size(y)
+         if (y(i) < zero) y(i) = zero
+      end do
+   end subroutine limit_to_nonnegative
 
    pure subroutine bdf_interpolate(t, tout, yout, ydotout, neq, kold, phi, psi)
    !! The methods in subroutine [[bdf_step]] use polynomials to approximate the solution.

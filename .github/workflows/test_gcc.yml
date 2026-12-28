@@ -19,7 +19,7 @@ jobs:
           compiler: gfortran
           compiler-version: 14
           platform: ubuntu-latest
-          extra-packages: "openblas pkg-config"
+          extra-packages: "pkg-config"
       
       - name: Test Debug
         run: |
@@ -35,12 +35,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         compiler: [gfortran]
-        compiler-version: ["14", "12"]
-        exclude:
-          - os: windows-latest
-            compiler-version: "12" # not available in Windows
-          - os: macos-latest
-            compiler-version: "12" # missing linker issue
+        compiler-version: ["15", "13"]
                 
     steps:
       - name: Set up Fortran
@@ -49,11 +44,14 @@ jobs:
           compiler: ${{ matrix.compiler }}
           compiler-version: ${{ matrix.compiler-version }}
           platform: ${{ matrix.os }}
-          extra-packages: "openblas pkg-config"
+          # (OpenBLAS 0.3.34 crashes on Windows with AMD Zen 4 and 5: OpenBLAS issue 6013)
+          extra-packages: "pkg-config ${{ matrix.os == 'windows-latest' && 'openblas=0.3.33' || 'openblas' }} suitesparse ${{ matrix.os != 'windows-latest' && 'superlu' || '' }}"
 
+      # With the optional libraries: LAPACK (OpenBLAS; Accelerate on macOS), KLU,
+      # and SuperLU, which conda-forge does not have for Windows
       - name: Test Debug
         run: |
-          meson setup build_debug --buildtype=debug -Dbuild_tests=true
+          meson setup build_debug --buildtype=debug -Dbuild_tests=true -Dlapack=enabled -Dklu=enabled -Dsuperlu=${{ matrix.os == 'windows-latest' && 'disabled' || 'enabled' }}
           meson compile -C build_debug
           meson test -C build_debug --print-errorlogs
 
@@ -64,11 +62,11 @@ jobs:
           meson test -C build_release --print-errorlogs
 
       # The shared library is the C ABI: the C tests and examples link it, the Fortran ones
-      # link the objects of the library. The tests `export_lists` and `exports` check the
-      # export lists (version script, exported symbols list or module definition file)
+      # link the objects of the library. The tests `export_def` and `exports` check the
+      # exported symbols
       - name: Test Shared Library
         run: |
-          meson setup build_shared -Dbuild_shared=true -Dblas_option=refblas -Dbuild_tests=true -Dbuild_examples=true
+          meson setup build_shared -Dbuild_shared=true -Dbuild_tests=true -Dbuild_examples=true
           meson compile -C build_shared
           meson test -C build_shared --print-errorlogs
 
@@ -79,9 +77,9 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          meson setup build_install_static -Dblas_option=refblas --prefix="$PWD/stage_static"
+          meson setup build_install_static --prefix="$PWD/stage_static"
           meson install -C build_install_static
-          meson setup build_install_shared -Dbuild_shared=true -Dblas_option=refblas --prefix="$PWD/stage_shared"
+          meson setup build_install_shared -Dbuild_shared=true --prefix="$PWD/stage_shared"
           meson install -C build_install_shared
           cat > consumer.c <<'EOF'
           #include <daskr/daskr.h>
@@ -97,13 +95,35 @@ jobs:
              implicit none
              type(daskr_solver) :: solver
              type(daskr_config) :: config
-             print '(a, i0)', 'default linear solver ', config%linear_solver
+             print '(a, i0)', 'default maximum order ', config%max_order
           end program consumer
           EOF
           LIBDIR=$(dirname "$(find stage_static -name 'libdaskr.a' | head -n 1)")
           INCDIR=$(dirname "$(find stage_static -name 'daskr.mod' | head -n 1)")
           gfortran -I"$INCDIR" consumer.f90 -L"$LIBDIR" -ldaskr -o consumer_f
           ./consumer_f
+          # With the optional libraries, found by pkg-config (that of conda expects `lib`)
+          meson setup build_install_extras --prefix="$PWD/stage_extras" --libdir=lib \
+            -Dlapack=enabled -Dklu=enabled -Dsuperlu=enabled
+          meson install -C build_install_extras
+          cat > extras.f90 <<'EOF'
+          program extras
+             use daskr_klu, only: klu_solver
+             use daskr_lapack, only: lapack_dense_solver
+             use daskr_superlu, only: superlu_solver
+             implicit none
+             type(klu_solver) :: klu
+             type(lapack_dense_solver) :: lapack
+             type(superlu_solver) :: superlu
+             klu = klu_solver([1, 2], [1])
+             superlu = superlu_solver([1, 2], [1])
+             lapack = lapack_dense_solver()
+             print '(a, i0)', 'elements of the pattern: ', size(klu%rowind)
+          end program extras
+          EOF
+          export PKG_CONFIG_PATH="$PWD/stage_extras/lib/pkgconfig:$PKG_CONFIG_PATH"
+          gfortran extras.f90 $(pkg-config --cflags --libs daskr_klu daskr_lapack daskr_superlu) -o extras_f
+          ./extras_f
           gcc -std=c99 -Istage_static/include -c consumer.c -o consumer_static.o
           gfortran consumer_static.o -L"$LIBDIR" -ldaskr -o consumer_c_static
           ./consumer_c_static
@@ -111,13 +131,6 @@ jobs:
           gcc -std=c99 -Istage_shared/include -c consumer.c -o consumer_shared.o
           gfortran consumer_shared.o -L"$SLIBDIR" -ldaskr -o consumer_c_shared
           LD_LIBRARY_PATH="$SLIBDIR" ./consumer_c_shared
-
-      - name: Run Examples (Release)
-        run: |
-          ./build_release/example/example_heat
-          ./build_release/example/example_heat_ilu
-          ./build_release/example/example_web
-          ./build_release/example/example_web_ilu
 
   # Coverage of the tests (meson), uploaded to Codecov
   coverage:
@@ -136,15 +149,11 @@ jobs:
 
       - name: Test with Coverage
         run: |
-          meson setup build_coverage --buildtype=debug -Dblas_option=refblas -Db_coverage=true \
+          meson setup build_coverage --buildtype=debug -Db_coverage=true \
             -Dfortran_args=-fprofile-abs-path -Dc_args=-fprofile-abs-path \
             -Dbuild_tests=true -Dbuild_examples=true
           meson compile -C build_coverage
           meson test -C build_coverage --print-errorlogs
-          ./build_coverage/example/example_heat
-          ./build_coverage/example/example_heat_ilu
-          ./build_coverage/example/example_web
-          ./build_coverage/example/example_web_ilu
           gcovr --filter src --gcov-ignore-parse-errors=negative_hits.warn \
             --print-summary --cobertura-pretty --output coverage.xml
 

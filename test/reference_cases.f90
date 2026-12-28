@@ -305,7 +305,8 @@ module reference_cases
       'ic_nj_dir', 'ic_mult_kry', 'ic_nojac_kry', 'ic_ratio_dir', &
       'size_dense_con3', 'size_dense_con3_m1i', &
       'fd_del_dense', 'fd_del_band', 'nl_ires2_old', 'nl_psol_old', &
-      'expo_tstop_dist_inter']
+      'expo_tstop_dist_inter', 'expo_tstop_dist_far', &
+      'expo_tstop_step_near', 'expo_tstop_step_far']
 
    integer, parameter :: ncases = size(names)
 
@@ -1850,6 +1851,27 @@ contains
          c%ev = 2
          c%ev_tstop = .true.
          c%ev_dist = 50
+      case ('expo_tstop_dist_far')
+         ! The same, but `tstop` is outside of the tolerance: the solver takes a step
+         call loose_expo(c)
+         c%info(3) = 1
+         c%touts = [1.0_dp, 2.0_dp, 5.0_dp]
+         c%ev = 2
+         c%ev_tstop = .true.
+         c%ev_dist = 200
+      case ('expo_tstop_step_near', 'expo_tstop_step_far')
+         ! The first step ends a little before `tstop`. The tolerance is 100 units of
+         ! roundoff of `|tn| + |h|`, where `h` is the next step, at most twice the first:
+         ! 200 to 300 units here. If the step ends within it, the solver returns at
+         ! `tstop`; if not, it takes another step.
+         call loose_expo(c)
+         c%info(4) = 1
+         call setr(c, 1, one)
+         c%info(8) = 1
+         c%rec_state = .true.
+         call setr(c, 3, one - epsilon(one) &
+                   *merge(100, 1000, name == 'expo_tstop_step_near'))
+         c%touts = [1.0_dp]
       case default
          found = .false.
       end select

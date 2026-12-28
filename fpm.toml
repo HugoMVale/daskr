@@ -1,6 +1,6 @@
 name = "daskr"
-version = "0.2.0"
-license = "MIT"
+version = "0.3.0"
+license = "MIT AND BSD-3-Clause AND LGPL-2.1-or-later"
 author = "HugoMVale"
 maintainer = "57530119+HugoMVale@users.noreply.github.com"
 copyright = "Copyright 2025, HugoMVale"
@@ -9,16 +9,6 @@ copyright = "Copyright 2025, HugoMVale"
 auto-executables = false
 auto-examples = true
 auto-tests = true
-module-naming = false
-link = ["openblas"]
-
-[install]
-library = false
 
 [fortran]
-implicit-typing = false
-# No implicit interface anywhere: the procedure pointers of `procs_t`
-# (`test/reference_cases.f90`) have explicit abstract interfaces that fit the original
-# DASKR and the adapter. With false, fpm adds -Werror=implicit-interface.
-implicit-external = false
 source-form = "default"

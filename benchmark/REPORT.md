@@ -5,6 +5,11 @@ SUNDIALS 7.9.0 built from source with the flags of daskr (`-O3`, double precisio
 32-bit indices). Detailed tables: [results/summary.md](results/summary.md); raw data:
 `results/*.csv`; figures: `results/figures/`. How to reproduce: [README.md](README.md).
 
+**Status of this report.** The measurements are those of the version just before 0.2.0. An
+independent check on 24 December 2026, with the current code on another machine (Xeon, gfortran 13),
+repeated all 1296 runs: with the direct solvers, the numbers of steps, residuals and matrices are the
+same. What is different now is marked with "now" in the text.
+
 ## Setup
 
 Three solvers integrate the same problems through the same C callbacks
@@ -13,7 +18,7 @@ Three solvers integrate the same problems through the same C callbacks
 | Backend | Code |
 |---|---|
 | `daskr` | the modernized library, through its C API |
-| `ddaskr` | the original FORTRAN 77 `ddaskr.f`, linked with the same BLAS |
+| `ddaskr` | the original FORTRAN 77 `ddaskr.f`, with the same vector operations as `daskr` (now those of the library, which needs no BLAS) |
 | `ida` | SUNDIALS IDA 7.9 (dense, band, SPGMR) |
 
 The comparison of `daskr` with `ddaskr` separates regressions of the modernization
@@ -39,7 +44,8 @@ Problems: linear (closed form), Robertson, Akzo Nobel, transistor amplifier, pen
    noise.
 
 2. **daskr is as efficient as IDA.** At equal accuracy (geometric mean over the common
-   accuracy range, analytic Jacobian):
+   accuracy range, analytic Jacobian). Now, on the other machine, the ratios of the small dense
+   problems are 0.9 to 1.2:
 
    | problem | time daskr/IDA | residual calls daskr/IDA |
    |---|---|---|
@@ -54,7 +60,8 @@ Problems: linear (closed form), Robertson, Akzo Nobel, transistor amplifier, pen
    | andrews | 1.18 | 1.05 |
    | heat (band, n = 10) | 1.23 | 1.01 |
 
-   The work (residual calls) is within 10% of IDA on every problem. The two codes share
+   The work (residual calls) is within about 10% of IDA on these problems. (`andrews_raw` is not in
+   the table: almost all its runs fail in all the codes.) The two codes share
    the BDF step, order and error-test logic (verified in the source: same formulas in
    `DDSTP` and in IDA), except in the first steps: DASKR raises the order and doubles h
    after the first step, IDA after the second. They often take the same number of steps.
@@ -63,11 +70,12 @@ Problems: linear (closed form), Robertson, Akzo Nobel, transistor amplifier, pen
    more), and equal or faster for large band problems (heat n = 80: 0.63 s vs 0.67 s).
 
 3. **Krylov (SPIGMR vs SPGMR)**: equivalent at matched settings, with one caveat. With a
-   weak preconditioner (the diagonal one of heat) and the default linear tolerance
-   `eplin = 0.05`, both codes are sensitive to the inexact linear solves; heat n = 80 is
-   an outlier for daskr (351 steps vs 180 for IDA, 2.7× the time), while food web n = 20
-   favors daskr (814 steps vs 1838). With `eplin` ≤ 0.01 the two codes agree within 1–2%
-   (heat n = 80: 129 vs 132 steps). The linear tolerance tests are equivalent (the
+   weak preconditioner (the diagonal one of heat), the numbers of steps of both codes change
+   strongly with small changes of the tolerance, or even of the rounding: a single run says
+   little. Geometric means over 17 tolerances between 3e-5 and 3e-6, now, with matched settings:
+   heat n = 80, 206 steps for daskr and 205 for IDA; food web n = 20, 868 and 1170. With the
+   default settings, which differ (IDA does no restarts), the food web takes 868 and 1877 steps.
+   The linear tolerance tests are equivalent (the
    `sqrt(N)` norm factor of SUNDIALS is accounted for).
 
    The Krylov solvers themselves are identical. The remaining difference lies in how a
@@ -116,7 +124,8 @@ Problems: linear (closed form), Robertson, Akzo Nobel, transistor amplifier, pen
    t = 0 in all three codes: excluding the index-2/3 variables from the error test does
    not exclude them from the Newton convergence test, and their increments (rounding
    noise / h²) prevent convergence. Per-component `atol` (1 for positions, 1e3, 1e5, 30
-   for velocities, accelerations, multipliers) fixes it; the index-2 form needs no
+   for velocities, accelerations, multipliers) fixes it, except at relative tolerances below about
+   3e-9, where all three codes still fail; the index-2 form needs no
    scaling. Pendulum and car axis at index 3 work, with errors well above the tolerance
    in the excluded variables.
 
@@ -137,13 +146,16 @@ Problems: linear (closed form), Robertson, Akzo Nobel, transistor amplifier, pen
    (all) and 1e-6 (daskr, ddaskr).
 
 4. **`DASKR_IC_Y` (y from ydot)** needs a nonsingular dG/dy: it fails on Robertson, Akzo
-   and pendulum_i1 in all codes. Expected, but the documentation could say so.
+   and pendulum_i1 in all codes, as expected. The documentation says so now.
 
 5. **Constraints act only on all components during the integration.** In daskr (as in
    the original) the per-component `constraints` array applies to the initial-condition
    calculation and the check of y0; during the integration only `nonnegative` (all
    components) exists. IDA applies per-component constraints during the integration.
-   The C header documents `constraints` as "sign constraints" without saying that they
-   do not act during the integration.
+   The documentation says so now.
 
 6. IDA-only: pendulum_i1 at rtol 1e-2 fails with IDA (convergence), not with DASKR.
+
+7. **The convergence failures of IDA in the tables are too high.** They include the retries with a
+   new Jacobian, which daskr does not count. The code of the benchmark is corrected now; the tables
+   are not.

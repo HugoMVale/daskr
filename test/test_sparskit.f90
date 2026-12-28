@@ -138,6 +138,7 @@ program test_sparskit
    use daskr_sparskit
    use iso_c_binding, only: c_loc
    use daskr_ilupre, only: ilu_options, ilu_preconditioner
+   use preconditioner_calls, only: init, setup, solve
    use sparskit_test_m
    use test_utils, only: check, finish
    use sparskit_ilupre_m, only: linear_t, res
@@ -338,20 +339,31 @@ contains
       real(dp), allocatable :: a(:)
       integer, allocatable :: ja(:), ia(:)
       real(dp) :: alu(40*n), w(n), x(n), b(n), xt(n), dd(n, n)
-      integer :: jlu(40*n), ju(n), jw(2*n), iperm(2*n), ierr, i, lfil
+      integer :: jlu(40*n), ju(n), jw(2*n), iperm(2*n), ierr, i, lfil, method
+      integer, allocatable :: jap(:)
 
       call test_matrix(n, 3, a, ja, ia, 5.0_dp)
       call dense_from_csr(n, a, ja, ia, dd)
       xt = one
       call matvec(n, a, ja, ia, xt, b)
 
-      ! At most `lfil` elements per row in L and in U, excluding the diagonal.
-      do lfil = 0, 3
-         call ilut(n, a, ja, ia, lfil, 0.0_dp, alu, jlu, ju, size(alu), w, jw, ierr)
-         call check(ierr == 0, 'ilut lfil: ierr')
-         call check(all([(ju(i) - jlu(i) <= lfil, i=1, n)]), 'ilut: L row length <= lfil')
-         call check(all([(jlu(i + 1) - ju(i) <= lfil, i=1, n)]), &
-                    'ilut: U row length <= lfil')
+      ! At most `lfil` elements per row in L, and `lfil - 1` in U, excluding the diagonal.
+      ! The matrix has 3 on each side of it, which count, too.
+      do method = 1, 2
+         do lfil = 0, 5
+            if (method == 1) then
+               call ilut(n, a, ja, ia, lfil, 0.0_dp, alu, jlu, ju, size(alu), w, jw, ierr)
+            else
+               jap = ja
+               call ilutp(n, a, jap, ia, lfil, 0.0_dp, 0.0_dp, n, alu, jlu, ju, &
+                          size(alu), w, jw, iperm, ierr)
+            end if
+            call check(ierr == 0, 'ilut(p) lfil: ierr')
+            call check(maxval([(ju(i) - jlu(i), i=1, n)]) == min(lfil, 3), &
+                       'ilut(p): longest row of L')
+            call check(maxval([(jlu(i + 1) - ju(i), i=1, n)]) &
+                       == min(max(lfil - 1, 0), 3), 'ilut(p): longest row of U')
+         end do
       end do
       ! With lfil = 0 the factorization is diagonal: x = b/diag.
       call ilut(n, a, ja, ia, 0, 0.0_dp, alu, jlu, ju, size(alu), w, jw, ierr)
@@ -625,18 +637,19 @@ contains
                                   lfil=n, reorder=ireorder == 1, row_norm=isrnorm == 1, &
                                   norm_type=2, scale_columns=jscalcol == 1, &
                                   tolilut=0.0_dp, permtol=0.01_dp)
-                  call pre%init(n, o, ierr)
+                  call init(pre, n, o, ierr)
                   call check(ierr == 0, 'ilupre: init')
 
                   y = [(0.3_dp*i, i=1, n)]
                   ydot = [(1.0_dp/i, i=1, n)]
                   ierr_res = 0
                   call res(n, t, y, ydot, cj, r0, ierr_res, c_loc(lin))
-                  call pre%setup(res, c_loc(lin), n, t, y, ydot, r0, rewt, h, cj, ierr)
+                  call setup(pre, res, c_loc(lin), n, t, y, ydot, r0, rewt, h, cj, &
+                             ierr)
                   call check(ierr == 0 .and. ierr_res == 0, 'ilupre: setup')
 
                   b = matmul(jmat, xt)
-                  call pre%solve(b, wght, ierr)
+                  call solve(pre, b, ierr, wght)
                   err = maxval(abs(b - xt))/maxval(abs(xt))
                   call check(ierr == 0 .and. err < 1e-5_dp, 'ilupre: exact solve')
                   if (err >= 1e-5_dp) then

@@ -61,30 +61,25 @@ static int dk_jac(int neq, double t, const double *y, const double *ydot, double
    return 0;
 }
 
-static int dk_psetup(int neq, double t, const double *y, const double *ydot,
-                     const double *savr, const double *rwt, double h, double cj,
-                     void *data)
+static int dk_psetup(daskr_newton_system *s, void *memory)
 {
-   dk_data *d = (dk_data *)data;
-   (void)neq; (void)rwt; (void)h;
-   return d->p->psetup(d->ctx, t, y, ydot, savr, cj);
+   dk_data *d = (dk_data *)memory;
+   return d->p->psetup(d->ctx, s->t, s->y, s->ydot, s->residual, s->cj);
 }
 
-static int dk_psolve(int neq, double t, const double *y, const double *ydot,
-                     const double *savr, const double *rwt, double cj, double epslin,
-                     double *b, void *data)
+static int dk_psolve(daskr_newton_system *s, double *b, void *memory)
 {
-   dk_data *d = (dk_data *)data;
-   (void)neq; (void)rwt; (void)epslin;
-   return d->p->psolve(d->ctx, t, y, ydot, savr, cj, b);
+   dk_data *d = (dk_data *)memory;
+   return d->p->psolve(d->ctx, s->t, s->y, s->ydot, s->residual, s->cj, b);
 }
 
-static void dk_roots(int neq, double t, const double *y, const double *ydot, int nroots,
-                     double *rval, void *data)
+static int dk_roots(int neq, double t, const double *y, const double *ydot, int nroots,
+                    double *rval, void *data)
 {
    dk_data *d = (dk_data *)data;
    (void)neq; (void)nroots;
    d->p->roots(d->ctx, t, y, ydot, rval);
+   return 0;
 }
 
 static int dk_fail(bench_result *r, int code, const char *what, daskr_solver *s)
@@ -109,7 +104,10 @@ static int daskr_run(const bench_problem *p, void *ctx, int neq, const bench_opt
 {
    daskr_solver *s = NULL;
    daskr_config cfg;
-   daskr_callbacks cb;
+   daskr_linear_solver *ls = NULL;
+   daskr_preconditioner *pre = NULL;
+   daskr_krylov_options krylov;
+   daskr_jac_fn jac = NULL;
    daskr_statistics st;
    dk_data d;
    double *rtolv = NULL, *atolv = NULL, *scale = NULL, *y = NULL, *yp = NULL;
@@ -136,7 +134,7 @@ static int daskr_run(const bench_problem *p, void *ctx, int neq, const bench_opt
       rc = dk_error(r, "IC algebraic needs problem->algebraic"); goto done;
    }
 
-   daskr_config_defaults(&cfg);
+   daskr_config_defaults(&cfg, sizeof cfg);
    if (p->atol_scale) {
       scale = malloc(sizeof(double) * (size_t)neq);
       atolv = malloc(sizeof(double) * (size_t)neq);
@@ -172,44 +170,46 @@ static int daskr_run(const bench_problem *p, void *ctx, int neq, const bench_opt
       }
    }
 
-   cb.res = dk_res; cb.jac = NULL; cb.psetup = NULL; cb.psolve = NULL;
-   cb.roots = nroots > 0 ? dk_roots : NULL;
-   switch (o->linsol) {
-   case BENCH_DENSE:
-      cfg.linear_solver = DASKR_DENSE;
-      break;
-   case BENCH_BAND:
-      if (d.ml < 0) { rc = dk_error(r, "band solver needs a band problem"); goto done; }
-      cfg.linear_solver = DASKR_BANDED; cfg.ml = d.ml; cfg.mu = d.mu;
-      break;
-   default:
-      cfg.linear_solver = DASKR_KRYLOV;
-      if (o->precond && p->psolve) {
-         cb.psolve = dk_psolve;
-         if (p->psetup) cb.psetup = dk_psetup;
-      }
-      break;
-   }
    if (o->linsol != BENCH_KRYLOV && o->analytic_jac) {
       if (!p->jac) { rc = dk_error(r, "no analytic Jacobian"); goto done; }
-      cb.jac = dk_jac;
+      jac = dk_jac;
       if (d.ml >= 0) {
          d.scratch = malloc(sizeof(double) * (size_t)(d.ml + d.mu + 1) * neq);
          if (!d.scratch) { rc = dk_error(r, "out of memory"); goto done; }
       }
    }
-   if (o->matched) {
-      cfg.max_order = 5;
-      if (o->linsol == BENCH_KRYLOV) {
-         cfg.krylov_max_dimension = neq < 5 ? neq : 5;
-         cfg.krylov_max_restarts = 5;
-         cfg.krylov_tolerance = 0.05;
+   if (o->matched) cfg.max_order = 5;
+   switch (o->linsol) {
+   case BENCH_DENSE:
+      ls = daskr_dense_solver(jac);
+      break;
+   case BENCH_BAND:
+      if (d.ml < 0) { rc = dk_error(r, "band solver needs a band problem"); goto done; }
+      ls = daskr_banded_solver(d.ml, d.mu, jac);
+      break;
+   default:
+      daskr_krylov_options_defaults(&krylov, sizeof krylov);
+      if (o->matched) {
+         krylov.max_dimension = neq < 5 ? neq : 5;
+         krylov.max_restarts = 5;
+         krylov.tolerance = 0.05;
       }
+      if (o->precond && p->psolve) {
+         daskr_user_preconditioner_functions f = {0};
+         f.size = sizeof f;
+         f.setup = p->psetup ? dk_psetup : NULL;
+         f.solve = dk_psolve;
+         pre = daskr_user_preconditioner(&f, &d);
+         if (!pre) { rc = dk_error(r, "out of memory"); goto done; }
+      }
+      ls = daskr_krylov_solver(pre, &krylov);
+      break;
    }
+   if (!ls) { rc = dk_error(r, "out of memory"); goto done; }
 
    s = daskr_create();
    if (!s) { rc = dk_error(r, "daskr_create failed"); goto done; }
-   code = daskr_initialize(s, neq, nroots, &cb, &d, &cfg);
+   code = daskr_initialize(s, dk_res, neq, &cfg, nroots > 0 ? dk_roots : NULL, nroots, ls, &d);
    if (code < 0) { rc = dk_fail(r, code, "daskr_initialize", s); goto done; }
 
    p->initial(ctx, y, yp);
@@ -249,8 +249,10 @@ static int daskr_run(const bench_problem *p, void *ctx, int neq, const bench_opt
    memcpy(r->y_end, y, sizeof(double) * (size_t)neq);
 
 done:
+   daskr_linear_solver_destroy(ls);
+   daskr_preconditioner_destroy(pre);
    if (s) {
-      if (daskr_get_statistics(s, &st) >= 0) {
+      if (daskr_get_statistics(s, &st, sizeof st) >= 0) {
          r->nst = st.nst; r->nre = st.nre;
          r->nre_ls = -1;       /* FD Jacobian / Jv calls are included in nre, not split */
          r->nje = st.nje; r->nsetups = -1; r->netf = st.netf; r->ncfn = st.ncfn;
