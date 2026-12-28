@@ -240,10 +240,11 @@ the calls are refused with the reason `DASKR_ILLEGAL_AFTER_FAILURE`.
 - **Versions.** `DASKR_ABI_VERSION` changes when a program or a binding made for the old version
   would not work any more. Bindings that mirror the declarations should compare it with
   `daskr_abi_version()`. The shared library has the number in its name (`libdaskr.so.3`), so that
-  a program never loads one that does not fit. New options and results are added at the end of
-  `daskr_config`, `daskr_krylov_options`, `daskr_ilu_options` and `daskr_statistics`. The sizes that
-  the program gives to the functions for the default values and to `daskr_get_statistics` tell the
-  library which members it knows.
+  a program never loads one that does not fit. New options, functions and results are added at the
+  end of `daskr_config`, `daskr_krylov_options`, `daskr_ilu_options`, the tables of functions
+  (`daskr_user_*_functions`) and `daskr_statistics`. The sizes that the program gives (to the
+  functions for the default values, in the tables, and to `daskr_get_statistics`) tell the library
+  which members it knows.
 - **Counters** have the type `int64_t`. To print one: `printf("%ld", (long)stats.nst)`, or `PRId64` of
   `<inttypes.h>`.
 
@@ -322,8 +323,8 @@ daskr_linear_solver *ls = daskr_lapack_dense_solver(jac);   /* or NULL: finite d
 ```
 
 For another library, `daskr_user_dense_solver` and `daskr_user_banded_solver` receive a
-table of functions, `daskr_user_matrix_functions`, with `factorize` and `solve`, and optionally
-`initialize` and `destroy`. daskr evaluates the matrix, and the functions receive it as a
+table of functions, `daskr_user_matrix_functions`, with its `size`, `factorize` and `solve`, and
+optionally `initialize` and `destroy`. daskr evaluates the matrix, and the functions receive it as a
 `daskr_matrix`, in the storage of LAPACK. `factorize` can write the factors over the matrix.
 
 ## Sparse solvers
@@ -353,7 +354,7 @@ daskr_linear_solver *ls = daskr_klu_solver(3, colptr, rowind, NULL);
   an illegal one is `DASKR_ILLEGAL_LINEAR_SOLVER`. It cannot see that an element is missing.
 - **`jac`** is a `daskr_sparse_jac_fn`: it sets `values[k]` for each element `k` of the pattern.
 - **Another library:** `daskr_user_sparse_solver` receives a table of functions,
-  `daskr_user_sparse_functions`, with `initialize`, `factorize`, `solve` and `destroy`. They
+  `daskr_user_sparse_functions`, with its `size`, `initialize`, `factorize`, `solve` and `destroy`. They
   receive the matrix as a `daskr_sparse_matrix`. The end of
   [`daskr_klu.c`](https://github.com/HugoMVale/daskr/blob/main/extras/klu/daskr_klu.c) is an example.
 - **SuperLU:** `daskr_superlu_solver`, in the library `daskr_superlu` (`-Dsuperlu=enabled`), has the
@@ -369,10 +370,11 @@ daskr_linear_solver *ls = daskr_klu_solver(3, colptr, rowind, NULL);
 
 A preconditioner is a matrix `P`, an approximation of the iteration matrix
 `dG/dy + cj*dG/dydot`, with which linear systems are cheap to solve. In C it is a table of
-functions, `daskr_user_preconditioner_functions`, of which only `solve` is required:
+functions, `daskr_user_preconditioner_functions`, of which only `size` and `solve` are required:
 
 | Member | What it does |
 |--------|--------------|
+| `size` | `sizeof` of the table, so that a later version of daskr can add members |
 | `initialize(neq, data, &memory)` | allocates the memory |
 | `setup(system, memory)` | updates `P` for the current point; not needed if `P` is constant |
 | `solve(system, b, memory)` | replaces `b` by the solution of `P x = b` |
@@ -398,6 +400,7 @@ static int solve(daskr_newton_system *system, double *b, void *memory)
 }
 
 daskr_user_preconditioner_functions f = {0};
+f.size = sizeof f;
 f.setup = setup;
 f.solve = solve;
 daskr_preconditioner *p = daskr_user_preconditioner(&f, &my_diagonal);
@@ -418,7 +421,7 @@ daskr_preconditioner *p = daskr_user_preconditioner(&f, &my_diagonal);
 ## Writing a linear solver
 
 A solver that uses the structure of the matrix, or another library, can be written in C too.
-Its table, `daskr_user_solver_functions`, has the same functions, with the iteration matrix
+Its table, `daskr_user_solver_functions`, has the same members, with the iteration matrix
 `J` instead of `P`, and `daskr_user_solver(&f, data)` creates the object. There are three
 more members:
 

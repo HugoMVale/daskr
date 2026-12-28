@@ -23,6 +23,9 @@ change.
 - **Breaking, C API**: `DASKR_ABI_VERSION` is 3. `daskr_krylov_options` and `daskr_ilu_options` have a
   member `size`, and `daskr_krylov_options_defaults` and `daskr_ilu_options_defaults` receive it. So
   new options will not break programs that are already compiled.
+- **Breaking, C API**: the tables of functions `daskr_user_*_functions` begin with a member `size`. Set it
+  to the `sizeof` of the table: `f.size = sizeof f`. Without it, `daskr_initialize` returns the reason
+  `DASKR_ILLEGAL_SIZE`.
 - **Breaking, C API**: `DASKR_ILLEGAL_PRECONDITIONER` is 47, as in Fortran, instead of 53.
 - **Breaking, C API**: the solvers with your own factorization have names with `user`, as
   `daskr_user_solver`: `daskr_user_dense_solver`, `daskr_user_banded_solver`, `daskr_user_sparse_solver`,

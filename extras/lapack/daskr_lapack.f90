@@ -10,7 +10,7 @@ module daskr_lapack
    use daskr, only: banded_solver, dense_solver, jac_t
    use daskr_capi, only: matrix_c, matrix_functions_c
    use iso_c_binding, only: c_double, c_f_pointer, c_funloc, c_funptr, c_int, c_loc, &
-      c_null_ptr, c_ptr
+      c_null_ptr, c_ptr, c_sizeof
    use iso_fortran_env, only: real64
    implicit none
    private
@@ -171,6 +171,7 @@ contains
 
       type(matrix_functions_c), target :: functions
 
+      functions%size = c_sizeof(functions)
       functions%factorize = c_funloc(daskr_lapack_dense_factorize)
       functions%solve = c_funloc(daskr_lapack_dense_solve)
       solver = daskr_user_dense_solver(jac, c_loc(functions), c_null_ptr)
@@ -185,6 +186,7 @@ contains
 
       type(matrix_functions_c), target :: functions
 
+      functions%size = c_sizeof(functions)
       functions%factorize = c_funloc(daskr_lapack_banded_factorize)
       functions%solve = c_funloc(daskr_lapack_banded_solve)
       solver = daskr_user_banded_solver(ml, mu, jac, c_loc(functions), c_null_ptr)

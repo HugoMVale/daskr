@@ -127,6 +127,7 @@ int main(void)
     double u[NEQ], udot[NEQ], t, lambda, error, max_error = 0.0;
     int code, i, k, ok;
 
+    functions.size = sizeof functions;
     functions.initialize = tridiagonal_initialize;
     functions.setup = tridiagonal_setup;
     functions.solve = tridiagonal_solve;

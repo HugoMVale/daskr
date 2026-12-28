@@ -199,6 +199,7 @@ static daskr_user_solver_functions dense_functions(void)
 {
     daskr_user_solver_functions f = {0};
 
+    f.size = sizeof f;
     f.initialize = dense_initialize;
     f.setup = dense_setup;
     f.solve = dense_solve;
@@ -385,6 +386,7 @@ static void test_custom(void)
     daskr_user_matrix_functions f = {0}, g = {0};
     int fd, k;
 
+    f.size = g.size = sizeof f;
     f.factorize = custom_factorize;
     f.solve = custom_solve;
     g.initialize = band_initialize;
@@ -547,6 +549,7 @@ static void test_iterative(void)
     int i;
 
     CHECK(chain(NULL, reference, &st) == DASKR_TOUT_REACHED);
+    f.size = sizeof f;
     f.iterative = -1; /* a boolean: any value but 0 */
     f.setup = sweeps_setup;
     f.solve = sweeps_solve;
@@ -666,6 +669,7 @@ static void test_preconditioner(void)
     int fd, i;
 
     daskr_linear_solver_destroy(ls);
+    f.size = sizeof f;
     f.initialize = dense_initialize;
     f.setup = dense_setup;
     f.solve = precond_solve;

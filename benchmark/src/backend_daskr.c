@@ -196,6 +196,7 @@ static int daskr_run(const bench_problem *p, void *ctx, int neq, const bench_opt
       }
       if (o->precond && p->psolve) {
          daskr_user_preconditioner_functions f = {0};
+         f.size = sizeof f;
          f.setup = p->psetup ? dk_psetup : NULL;
          f.solve = dk_psolve;
          pre = daskr_user_preconditioner(&f, &d);

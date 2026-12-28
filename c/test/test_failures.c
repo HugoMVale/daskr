@@ -173,6 +173,7 @@ static daskr_linear_solver *make(diagonal *d, int iterative)
 {
     daskr_user_solver_functions f = {0};
 
+    f.size = sizeof f;
     f.iterative = iterative;
     f.tolerance = d->tolerance;
     f.initialize = diagonal_initialize;
@@ -322,6 +323,7 @@ static void test_limits(void)
     /* A preconditioner that fails in daskr_start(): the reason of the C interface */
     {
         daskr_user_preconditioner_functions f = {0};
+        f.size = sizeof f;
         f.initialize = precond_initialize;
         f.solve = precond_solve;
         p = daskr_user_preconditioner(&f, &n);
@@ -391,6 +393,7 @@ static void test_limits(void)
     /* Column pointers that would read outside of `rowind` */
     for (k = 0; k < 3; k++) {
         daskr_user_sparse_functions f = {0};
+        f.size = sizeof f;
         f.factorize = (int (*)(const daskr_sparse_matrix *, void *))NULL;
         ls = daskr_user_sparse_solver(4, k == 0 ? big : k == 1 ? falling : large, rowind, NULL, &f,
                                  NULL);
@@ -510,7 +513,7 @@ static void refused_size(daskr_solver *s, int code)
 {
     CHECK(code == DASKR_ILLEGAL_INPUT);
     CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_SIZE);
-    CHECK(strstr(daskr_message(s), "options->size") != NULL);
+    CHECK(strstr(daskr_message(s), "size of the options") != NULL);
 }
 
 static void test_option_sizes(daskr_solver *s)
@@ -555,6 +558,122 @@ static void test_option_sizes(daskr_solver *s)
     memset(&ilu, 0, sizeof ilu);
     refused_size(s, initialize_krylov(s, &krylov.options, NULL));
     refused_size(s, initialize_krylov(s, NULL, &ilu.options));
+}
+
+/* Tables of functions with another size; `size` is their first member */
+enum { SOLVER, PRECONDITIONER, DENSE, BANDED, SPARSE };
+
+static int initialize_table(daskr_solver *s, int which, const void *table)
+{
+    static const int colptr[] = {0, 1}, rowind[] = {0};
+    daskr_preconditioner *p = NULL;
+    daskr_linear_solver *ls;
+    daskr_config config;
+    int code;
+
+    switch (which) {
+    case SOLVER: ls = daskr_user_solver(table, NULL); break;
+    case DENSE: ls = daskr_user_dense_solver(NULL, table, NULL); break;
+    case BANDED: ls = daskr_user_banded_solver(0, 0, NULL, table, NULL); break;
+    case SPARSE:
+        ls = daskr_user_sparse_solver(1, colptr, rowind, NULL, table, NULL);
+        break;
+    default:
+        p = daskr_user_preconditioner(table, NULL);
+        ls = daskr_krylov_solver(p, NULL);
+    }
+    CHECK(ls != NULL);
+    set_config(&config);
+    code = daskr_initialize(s, decay, 1, &config, NULL, 0, ls, NULL);
+    daskr_linear_solver_destroy(ls);
+    daskr_preconditioner_destroy(p);
+    return code;
+}
+
+static int no_solve(daskr_newton_system *system, double *b, void *memory)
+{
+    (void)system, (void)b, (void)memory;
+    return 0;
+}
+
+static int no_factorize(const daskr_matrix *matrix, void *memory)
+{
+    (void)matrix, (void)memory;
+    return 0;
+}
+
+static int no_backsolve(const daskr_matrix *matrix, double *b, void *memory)
+{
+    (void)matrix, (void)b, (void)memory;
+    return 0;
+}
+
+static int no_sparse_factorize(const daskr_sparse_matrix *matrix, void *memory)
+{
+    (void)matrix, (void)memory;
+    return 0;
+}
+
+static int no_sparse_solve(const daskr_sparse_matrix *matrix, double *b, void *memory)
+{
+    (void)matrix, (void)b, (void)memory;
+    return 0;
+}
+
+static void no_destroy(void *memory) { (void)memory; }
+
+#define TEST_TABLE(which, table, older)                                                  \
+    do {                                                                                 \
+        /* `size` was not set */                                                         \
+        table.functions.size = 0;                                                        \
+        refused_size(s, initialize_table(s, which, &table));                             \
+        /* Newer program: accepted if what this version does not know is not used */     \
+        table.functions.size = sizeof table;                                             \
+        table.new_function = NULL;                                                       \
+        CHECK(initialize_table(s, which, &table) == 0);                                  \
+        table.new_function = no_destroy;                                                 \
+        refused_size(s, initialize_table(s, which, &table));                             \
+        /* Older program: `destroy` is not read (without `initialize`, it is illegal) */ \
+        table.functions.destroy = no_destroy;                                            \
+        table.functions.size = sizeof table.functions;                                   \
+        CHECK(initialize_table(s, which, &table) == DASKR_ILLEGAL_INPUT);                \
+        CHECK(daskr_status_detail(s) == DASKR_ILLEGAL_CALLBACK);                         \
+        table.functions.size = older;                                                    \
+        CHECK(initialize_table(s, which, &table) == 0);                                  \
+    } while (0)
+
+static void test_table_sizes(daskr_solver *s)
+{
+    struct {
+        daskr_user_solver_functions functions;
+        void (*new_function)(void *);
+    } solver = {{0}, NULL};
+    struct {
+        daskr_user_preconditioner_functions functions;
+        void (*new_function)(void *);
+    } preconditioner = {{0}, NULL};
+    struct {
+        daskr_user_matrix_functions functions;
+        void (*new_function)(void *);
+    } matrix = {{0}, NULL};
+    struct {
+        daskr_user_sparse_functions functions;
+        void (*new_function)(void *);
+    } sparse = {{0}, NULL};
+
+    solver.functions.solve = no_solve;
+    TEST_TABLE(SOLVER, solver, offsetof(daskr_user_solver_functions, destroy));
+    preconditioner.functions.solve = no_solve;
+    TEST_TABLE(PRECONDITIONER, preconditioner,
+               offsetof(daskr_user_preconditioner_functions, destroy));
+    matrix.functions.factorize = no_factorize;
+    matrix.functions.solve = no_backsolve;
+    TEST_TABLE(DENSE, matrix, offsetof(daskr_user_matrix_functions, destroy));
+    matrix.functions.destroy = NULL;
+    TEST_TABLE(BANDED, matrix, offsetof(daskr_user_matrix_functions, destroy));
+    sparse.functions.factorize = no_sparse_factorize;
+    sparse.functions.solve = no_sparse_solve;
+    TEST_TABLE(SPARSE, sparse, offsetof(daskr_user_sparse_functions, destroy));
 }
 
 /* Programs compiled with another version of the header, with fewer or more members */
@@ -603,6 +722,7 @@ static void test_sizes(void)
 
     /* The options of the linear solver and of the preconditioner have a size, too */
     test_option_sizes(s);
+    test_table_sizes(s);
 
     /* Statistics */
     set_config(&config);

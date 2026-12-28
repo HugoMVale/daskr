@@ -223,6 +223,7 @@ static void run(const job *j, outcome *out)
     } else {
         if (j->preconditioner == USER) {
             daskr_user_preconditioner_functions f = {0};
+            f.size = sizeof f;
             f.setup = heat_psetup;
             f.solve = heat_psolve;
             p = daskr_user_preconditioner(&f, &d);

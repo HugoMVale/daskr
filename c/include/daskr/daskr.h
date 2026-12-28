@@ -194,9 +194,10 @@ enum daskr_illegal_reason {
      *  table has `destroy` without `initialize`. */
     DASKR_ILLEGAL_CALLBACK = 42,
     /** An array has a wrong size (`ntol` is not 1 or `neq`), or `size` of the configuration, or
-     *  of the options of the linear solver or preconditioner, is wrong: the function that sets
-     *  the default values was not called, or the program uses an option that this version of
-     *  the library does not have. */
+     *  of the options or the table of functions of the linear solver or preconditioner, is
+     *  wrong: the function that sets the default values was not called, `size` of the table is
+     *  not its `sizeof`, or the program uses a member that this version of the library does
+     *  not have. */
     DASKR_ILLEGAL_SIZE = 43,
     /** A member of the configuration has an illegal value. */
     DASKR_ILLEGAL_OPTION = 44,
@@ -472,8 +473,14 @@ typedef struct {
 } daskr_newton_system;
 
 /**
- * @brief The functions of a linear solver of the user, for daskr_user_solver(). Set the
- *        unused members to 0 or NULL. Only `solve` is required.
+ * @brief The functions of a linear solver of the user, for daskr_user_solver(). Set `size`,
+ *        and the unused members to 0 or NULL. Only `solve` is required.
+ *
+ * @code
+ * daskr_user_solver_functions f = {0};
+ * f.size = sizeof f;
+ * f.solve = my_solve;
+ * @endcode
  *
  * `setup` and `solve` return 0 on success, a positive value if they failed and a smaller step
  * may help (for example, the matrix is singular), and a negative value to stop the
@@ -486,6 +493,8 @@ typedef struct {
  * all the copies share.
  */
 typedef struct {
+    /** `sizeof` of this structure: tells the library which members the program knows. */
+    size_t size;
     /** Boolean: `solve` is an iterative method, which stops at `system->tolerance`. The
      *  Newton iteration then uses the convergence test and the defaults of the Krylov
      *  method. */
@@ -535,12 +544,14 @@ typedef struct {
 
 /**
  * @brief The factorization of daskr_user_dense_solver() and daskr_user_banded_solver().
- *        `factorize` and `solve` are required.
+ *        `size`, `factorize` and `solve` are required.
  *
- * The return values of `factorize` and `solve`, and the `memory`, are as in
+ * The `size`, the return values of `factorize` and `solve`, and the `memory`, are as in
  * daskr_user_solver_functions. A solver that works in `values` and `pivots` needs no memory.
  */
 typedef struct {
+    /** `sizeof` of this structure: tells the library which members the program knows. */
+    size_t size;
     /** Allocates the memory of a copy. `data` is that of the constructor. Returns as
      *  `initialize` of daskr_user_solver_functions. */
     int (*initialize)(const daskr_matrix *matrix, void *data, void **memory);
@@ -572,12 +583,15 @@ typedef struct {
 } daskr_sparse_matrix;
 
 /**
- * @brief The factorization of daskr_user_sparse_solver(). `factorize` and `solve` are required.
+ * @brief The factorization of daskr_user_sparse_solver(). `size`, `factorize` and `solve` are
+ *        required.
  *
- * The return values of `factorize` and `solve`, and the `memory`, are as in
+ * The `size`, the return values of `factorize` and `solve`, and the `memory`, are as in
  * daskr_user_solver_functions.
  */
 typedef struct {
+    /** `sizeof` of this structure: tells the library which members the program knows. */
+    size_t size;
     /** Allocates the memory of a copy, and prepares the library for the pattern of `matrix`
      *  (symbolic analysis). `data` is that of daskr_user_sparse_solver(). Returns as
      *  `initialize` of daskr_user_solver_functions. */
@@ -593,15 +607,17 @@ typedef struct {
 
 /**
  * @brief The functions of a preconditioner of the user, for daskr_user_preconditioner(). Set
- *        the unused members to NULL. Only `solve` is required.
+ *        `size`, and the unused members to NULL. Only `solve` is required.
  *
  * A preconditioner is a matrix `P`, an approximation of the iteration matrix, with which
- * linear systems are cheap to solve. The return values of `setup` and `solve`, and the
- * `memory`, are as in daskr_user_solver_functions. A negative value from `solve` ends in the
+ * linear systems are cheap to solve. The `size`, the return values of `setup` and `solve`, and
+ * the `memory`, are as in daskr_user_solver_functions. A negative value from `solve` ends in the
  * status DASKR_PSOLVE_FAILED. After a positive one, the solver tries again with a new `setup`
  * or a smaller step.
  */
 typedef struct {
+    /** `sizeof` of this structure: tells the library which members the program knows. */
+    size_t size;
     /** Allocates the memory of a copy, as in daskr_user_solver_functions. After a negative
      *  value, the reason is DASKR_ILLEGAL_PRECONDITIONER. */
     int (*initialize)(int neq, void *data, void **memory);
