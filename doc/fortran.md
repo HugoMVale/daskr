@@ -85,6 +85,16 @@ web problem with the reaction-based preconditioners ([[example_web]]) or the inc
 
 There is nothing to release: the memory goes with the variable.
 
+A solver cannot be copied. After `b = a`, the calls of `b` return `DASKR_ILLEGAL_INPUT` with the
+reason `DASKR_ILLEGAL_COPY`, until `initialize`; `a` can go on. So:
+
+- To create a solver in a procedure of your own, use a subroutine with an `intent(inout)` argument,
+  not a function that returns the solver.
+- To go back to an earlier point, save `t`, `y` and `ydot`, and call `start` with them. The method
+  begins again with order 1.
+- Do not use `allocate (b, source=a)`. It is not an assignment: there is no error, but both solvers
+  share the memory of a C library such as KLU.
+
 **Large `t0`.** Prefer a time that begins near zero. Numbers near `t = 1.7e9` (seconds since 1970) are
 2.4e-7 apart: the solver cannot take smaller steps, and the solution cannot be more accurate than its
 change in that time. If the tolerances ask for more, the integration ends with
@@ -405,3 +415,5 @@ with the same arguments; both are required.
   lack of memory is reported.
 - Resources that must not be copied, such as pointers to the memory of a C library, are
   created in `initialize` or later, not in a constructor, and released in a final procedure.
+  With such a solver, never write a function that returns an initialized `daskr_solver`: gfortran
+  copies the result, and releases the resources twice, before the error of the copy.

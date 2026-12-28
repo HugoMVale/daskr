@@ -186,7 +186,8 @@ program test_solver_types
       DASKR_ILLEGAL_LINEAR_SOLVER, DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION, DASKR_ILLEGAL_MU, &
       DASKR_ILLEGAL_PRECONDITIONER
    use my_solvers, only: failing_solver, gauss_seidel, inexact_gauss_seidel, sparse_lu
-   use solver_problem, only: dp, integrate, jac, m, neq, sparse_jac, sparse_pattern, tol
+   use solver_problem, only: copies_refused, dp, integrate, jac, m, neq, &
+      sparse_jac, sparse_pattern, tol
    use test_utils, only: check, finish, same_array
    implicit none
 
@@ -194,6 +195,9 @@ program test_solver_types
    call user_written()
    call sparse()
    call failures()
+   call check(copies_refused(dense_solver()), 'copies refused: dense')
+   call check(copies_refused(krylov_solver(max_dimension=20)), 'copies refused: krylov')
+   call check(copies_refused(gauss_seidel()), 'copies refused: user-written')
    call finish('test_solver_types')
 
 contains
