@@ -295,6 +295,7 @@ contains
             preconditioner = api_ilu_preconditioner(c_loc(config%ilu))
          case default
             if (c_associated(cb%psetup) .or. c_associated(cb%psolve)) then
+               functions%size = c_sizeof(functions)
                functions%setup = cb%psetup
                functions%solve = cb%psolve
                preconditioner = api_user_preconditioner(c_loc(functions), data)

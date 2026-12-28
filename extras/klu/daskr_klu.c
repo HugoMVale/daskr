@@ -71,6 +71,7 @@ static int solve(const daskr_sparse_matrix *matrix, double *b, void *memory)
 /* For the Fortran module */
 void daskr_klu_functions(daskr_user_sparse_functions *functions)
 {
+   functions->size = sizeof *functions;
    functions->initialize = initialize;
    functions->factorize = factorize;
    functions->solve = solve;

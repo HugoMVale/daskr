@@ -108,6 +108,7 @@ static daskr_user_sparse_functions lu_functions(void)
 {
     daskr_user_sparse_functions f = {0};
 
+    f.size = sizeof f;
     f.initialize = lu_initialize;
     f.factorize = lu_factorize;
     f.solve = lu_solve;

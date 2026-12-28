@@ -232,16 +232,17 @@ contains
       type(solver_functions_c), target :: x(2)
 
       n = 0
-      if (cap < 8) return
-      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%iterative))
-      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%tolerance))
-      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%initialize))
-      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%setup))
-      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%solve))
-      offsets(6) = distance(c_loc(x(1)), c_loc(x(1)%precondition))
-      offsets(7) = distance(c_loc(x(1)), c_loc(x(1)%destroy))
-      offsets(8) = distance(c_loc(x(1)), c_loc(x(2)))
-      n = 8
+      if (cap < 9) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%size))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%iterative))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%tolerance))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%initialize))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%setup))
+      offsets(6) = distance(c_loc(x(1)), c_loc(x(1)%solve))
+      offsets(7) = distance(c_loc(x(1)), c_loc(x(1)%precondition))
+      offsets(8) = distance(c_loc(x(1)), c_loc(x(1)%destroy))
+      offsets(9) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 9
    end function layout_solver_functions
 
    impure function layout_preconditioner_functions(offsets, cap) &
@@ -254,13 +255,14 @@ contains
       type(preconditioner_functions_c), target :: x(2)
 
       n = 0
-      if (cap < 5) return
-      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%initialize))
-      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%setup))
-      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%solve))
-      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%destroy))
-      offsets(5) = distance(c_loc(x(1)), c_loc(x(2)))
-      n = 5
+      if (cap < 6) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%size))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%initialize))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%setup))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%solve))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%destroy))
+      offsets(6) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 6
    end function layout_preconditioner_functions
 
    impure function layout_sparse_matrix(offsets, cap) &
@@ -293,13 +295,14 @@ contains
       type(sparse_functions_c), target :: x(2)
 
       n = 0
-      if (cap < 5) return
-      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%initialize))
-      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%factorize))
-      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%solve))
-      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%destroy))
-      offsets(5) = distance(c_loc(x(1)), c_loc(x(2)))
-      n = 5
+      if (cap < 6) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%size))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%initialize))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%factorize))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%solve))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%destroy))
+      offsets(6) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 6
    end function layout_sparse_functions
 
    impure function layout_matrix(offsets, cap) &
@@ -333,13 +336,14 @@ contains
       type(matrix_functions_c), target :: x(2)
 
       n = 0
-      if (cap < 5) return
-      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%initialize))
-      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%factorize))
-      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%solve))
-      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%destroy))
-      offsets(5) = distance(c_loc(x(1)), c_loc(x(2)))
-      n = 5
+      if (cap < 6) return
+      offsets(1) = distance(c_loc(x(1)), c_loc(x(1)%size))
+      offsets(2) = distance(c_loc(x(1)), c_loc(x(1)%initialize))
+      offsets(3) = distance(c_loc(x(1)), c_loc(x(1)%factorize))
+      offsets(4) = distance(c_loc(x(1)), c_loc(x(1)%solve))
+      offsets(5) = distance(c_loc(x(1)), c_loc(x(1)%destroy))
+      offsets(6) = distance(c_loc(x(1)), c_loc(x(2)))
+      n = 6
    end function layout_matrix_functions
 
 end module capi_layout

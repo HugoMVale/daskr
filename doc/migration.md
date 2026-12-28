@@ -27,10 +27,11 @@ How to change a program that uses an older version, or the original DASKR (Fortr
 | `daskr_sparse_solver` | `daskr_user_sparse_solver` |
 | `daskr_matrix_functions` | `daskr_user_matrix_functions` |
 | `daskr_sparse_solver_functions` | `daskr_user_sparse_functions` |
+| `daskr_user_solver_functions f = {0};`, and the other tables of functions | the same, and `f.size = sizeof f;` |
 
 `daskr_krylov_options` and `daskr_ilu_options` have the new first member `size`, as `daskr_config`. A
 program that sets their members without calling the function for the default values is refused, with
-the reason `DASKR_ILLEGAL_SIZE`.
+the reason `DASKR_ILLEGAL_SIZE`. So is a table of functions without its `size`.
 
 ## Behavior that has changed since 0.2.0
 
@@ -142,7 +143,7 @@ daskr_linear_solver_destroy(ls);
 | `int` counters in `daskr_statistics` | `int64_t` |
 | `void roots(...)` | `int roots(...)`: return 0 for success |
 | `cb.jac` | `daskr_dense_solver(jac)` or `daskr_banded_solver(ml, mu, jac)` |
-| `cb.psetup`, `cb.psolve` | `daskr_user_preconditioner(&functions, data)`, with a `daskr_user_preconditioner_functions` |
+| `cb.psetup`, `cb.psolve` | `daskr_user_preconditioner(&functions, data)`, with a `daskr_user_preconditioner_functions` (set its `size`) |
 | `config.linear_solver = DASKR_DENSE` | `daskr_dense_solver(NULL)`, or `NULL` |
 | `config.linear_solver = DASKR_BANDED`, `config.ml`, `config.mu` | `daskr_banded_solver(ml, mu, NULL)` |
 | `config.linear_solver = DASKR_KRYLOV` | `daskr_krylov_solver(preconditioner, &options)`, after `daskr_krylov_options_defaults(&options, sizeof options)` |

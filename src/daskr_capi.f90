@@ -145,6 +145,8 @@ module daskr_capi
 
    type, bind(C) :: solver_functions_c
    !! `daskr_user_solver_functions` of the header.
+      integer(c_size_t) :: size = 0
+         !! `sizeof` of the structure of the program.
       integer(c_int) :: iterative = 0
       real(c_double) :: tolerance = 0
       type(c_funptr) :: initialize = c_null_funptr
@@ -161,6 +163,8 @@ module daskr_capi
 
    type, bind(C) :: preconditioner_functions_c
    !! `daskr_user_preconditioner_functions` of the header.
+      integer(c_size_t) :: size = 0
+         !! `sizeof` of the structure of the program.
       type(c_funptr) :: initialize = c_null_funptr
          !! `solver_initialize_c`.
       type(c_funptr) :: setup = c_null_funptr
@@ -183,6 +187,8 @@ module daskr_capi
 
    type, bind(C) :: matrix_functions_c
    !! `daskr_user_matrix_functions` of the header.
+      integer(c_size_t) :: size = 0
+         !! `sizeof` of the structure of the program.
       type(c_funptr) :: initialize = c_null_funptr
          !! `matrix_initialize_c`.
       type(c_funptr) :: factorize = c_null_funptr
@@ -204,6 +210,8 @@ module daskr_capi
 
    type, bind(C) :: sparse_functions_c
    !! `daskr_user_sparse_functions` of the header.
+      integer(c_size_t) :: size = 0
+         !! `sizeof` of the structure of the program.
       type(c_funptr) :: initialize = c_null_funptr
          !! `matrix_initialize_c`.
       type(c_funptr) :: factorize = c_null_funptr
@@ -1251,7 +1259,6 @@ contains
 
       type(krylov_solver) :: solver
       type(preconditioner_handle), pointer :: p
-      type(linear_solver_handle), pointer :: ls
       type(krylov_options_c), target :: o
       logical :: legal
       integer :: ierr
@@ -1271,11 +1278,7 @@ contains
          call p%preconditioner%clone(solver%preconditioner, ierr)
          if (ierr /= 0) return
       end if
-      h = new_linear_solver(solver, c_null_funptr)
-      if (c_associated(h)) then
-         call c_f_pointer(h, ls)
-         ls%legal_size = legal
-      end if
+      h = new_linear_solver(solver, c_null_funptr, legal)
       ! (See `release_linear_solver`)
       if (allocated(solver%preconditioner)) deallocate (solver%preconditioner)
    end function daskr_krylov_solver
@@ -1289,16 +1292,14 @@ contains
       type(c_ptr), value :: data
       type(c_ptr) :: h
 
-      type(c_dense_solver) :: solver
-      type(matrix_functions_c), pointer :: f
+      type(c_dense_solver), target :: solver
+      logical :: legal
 
-      if (c_associated(functions)) then
-         call c_f_pointer(functions, f)
-         solver%functions = f
-      end if
+      call read_functions(functions, c_loc(solver%functions), c_sizeof(solver%functions), &
+                          legal)
       solver%memory%data = data
       if (c_associated(jac)) solver%jac => ctx_jac
-      h = new_linear_solver(solver, jac)
+      h = new_linear_solver(solver, jac, legal)
    end function daskr_user_dense_solver
 
    impure function daskr_user_banded_solver(ml, mu, jac, functions, data) result(h) &
@@ -1311,18 +1312,16 @@ contains
       type(c_ptr), value :: data
       type(c_ptr) :: h
 
-      type(c_banded_solver) :: solver
-      type(matrix_functions_c), pointer :: f
+      type(c_banded_solver), target :: solver
+      logical :: legal
 
-      if (c_associated(functions)) then
-         call c_f_pointer(functions, f)
-         solver%functions = f
-      end if
+      call read_functions(functions, c_loc(solver%functions), c_sizeof(solver%functions), &
+                          legal)
       solver%memory%data = data
       solver%ml = ml
       solver%mu = mu
       if (c_associated(jac)) solver%jac => ctx_jac
-      h = new_linear_solver(solver, jac)
+      h = new_linear_solver(solver, jac, legal)
    end function daskr_user_banded_solver
 
    impure function daskr_user_sparse_solver(neq, colptr, rowind, jac, functions, data) &
@@ -1337,17 +1336,14 @@ contains
       type(c_ptr), value :: data
       type(c_ptr) :: h
 
-      type(c_sparse_solver) :: solver
-      type(sparse_functions_c), pointer :: f
+      type(c_sparse_solver), target :: solver
       integer(c_int), pointer :: cp(:), ri(:)
       integer :: ierr, j, nnz
-      logical :: legal
+      logical :: legal, legal_size
 
       h = c_null_ptr
-      if (c_associated(functions)) then
-         call c_f_pointer(functions, f)
-         solver%functions = f
-      end if
+      call read_functions(functions, c_loc(solver%functions), c_sizeof(solver%functions), &
+                          legal_size)
       solver%memory%data = data
       if (c_associated(jac)) solver%jac => ctx_sparse_jac
       if (neq > 0 .and. neq < huge(0) .and. c_associated(colptr) .and. c_associated(rowind)) then
@@ -1373,7 +1369,7 @@ contains
             end do
          end if
       end if
-      h = new_linear_solver(solver, jac)
+      h = new_linear_solver(solver, jac, legal_size)
    end function daskr_user_sparse_solver
 
    impure function daskr_user_solver(functions, data) result(h) &
@@ -1384,15 +1380,13 @@ contains
       type(c_ptr), value :: data
       type(c_ptr) :: h
 
-      type(c_linear_solver) :: solver
-      type(solver_functions_c), pointer :: f
+      type(c_linear_solver), target :: solver
+      logical :: legal
 
-      if (c_associated(functions)) then
-         call c_f_pointer(functions, f)
-         solver%functions = f
-      end if
+      call read_functions(functions, c_loc(solver%functions), c_sizeof(solver%functions), &
+                          legal)
       solver%memory%data = data
-      h = new_linear_solver(solver, c_null_funptr)
+      h = new_linear_solver(solver, c_null_funptr, legal)
    end function daskr_user_solver
 
    impure function daskr_eval_residual(system, y, ydot, r) result(code) &
@@ -1412,10 +1406,13 @@ contains
       code = ierr
    end function daskr_eval_residual
 
-   impure function new_linear_solver(solver, jac) result(h)
+   impure function new_linear_solver(solver, jac, legal_size) result(h)
    !! A handle with a copy of `solver`; `c_null_ptr` if memory runs out.
       class(base_linear_solver), intent(in) :: solver
       type(c_funptr), intent(in) :: jac
+      logical, intent(in), optional :: legal_size
+         !! `.false.`: `daskr_initialize` rejects the object, because the `size` of a
+         !! structure is wrong.
       type(c_ptr) :: h
 
       type(linear_solver_handle), pointer :: p
@@ -1430,6 +1427,7 @@ contains
          return
       end if
       p%jac = jac
+      if (present(legal_size)) p%legal_size = legal_size
       h = c_loc(p)
    end function new_linear_solver
 
@@ -1467,15 +1465,13 @@ contains
       type(c_ptr), value :: data
       type(c_ptr) :: h
 
-      type(c_preconditioner) :: preconditioner
-      type(preconditioner_functions_c), pointer :: f
+      type(c_preconditioner), target :: preconditioner
+      logical :: legal
 
-      if (c_associated(functions)) then
-         call c_f_pointer(functions, f)
-         preconditioner%functions = f
-      end if
+      call read_functions(functions, c_loc(preconditioner%functions), &
+                          c_sizeof(preconditioner%functions), legal)
       preconditioner%memory%data = data
-      h = new_preconditioner(preconditioner)
+      h = new_preconditioner(preconditioner, legal)
    end function daskr_user_preconditioner
 
    impure function daskr_banded_preconditioner(ml, mu) result(h) &
@@ -1527,9 +1523,11 @@ contains
       end if
    end function daskr_ilu_preconditioner
 
-   impure function new_preconditioner(preconditioner) result(h)
+   impure function new_preconditioner(preconditioner, legal_size) result(h)
    !! A handle with a copy of `preconditioner`; `c_null_ptr` if memory runs out.
       class(base_preconditioner), intent(in) :: preconditioner
+      logical, intent(in), optional :: legal_size
+         !! As in `new_linear_solver`.
       type(c_ptr) :: h
 
       type(preconditioner_handle), pointer :: p
@@ -1543,6 +1541,7 @@ contains
          deallocate (p)
          return
       end if
+      if (present(legal_size)) p%legal_size = legal_size
       h = c_loc(p)
    end function new_preconditioner
 
@@ -1620,18 +1619,19 @@ contains
       end if
       ls => null()
       if (c_associated(linear_solver)) call c_f_pointer(linear_solver, ls)
+      if (associated(ls)) then
+         ! (Before the functions: a table with a wrong size was not read)
+         if (.not. ls%legal_size) then
+            call reject(ctx, DASKR_ILLEGAL_SIZE, 'size of the options (use '// &
+                        'daskr_*_options_defaults()) or of the functions (use sizeof) '// &
+                        'of the linear solver', code)
+            return
+         end if
+      end if
       if (.not. c_associated(res) .or. (nroots > 0 .and. .not. c_associated(roots)) &
           .or. lacks_function(ls)) then
          call store(ctx, daskr_status(DASKR_ILLEGAL_INPUT, DASKR_ILLEGAL_CALLBACK), code)
          return
-      end if
-      if (associated(ls)) then
-         if (.not. ls%legal_size) then
-            call reject(ctx, DASKR_ILLEGAL_SIZE, 'options->size: use '// &
-                        'daskr_krylov_options_defaults() or '// &
-                        'daskr_ilu_options_defaults()', code)
-            return
-         end if
       end if
 
       ! What the Fortran API cannot see
@@ -1761,9 +1761,9 @@ contains
    end subroutine copy_out
 
    impure subroutine read_options(src, dst, own, legal)
-   !! Copies a structure of options of the program, whose first member is its size. The
-   !! members that an older program does not have keep their default values. Those that
-   !! this version of the library does not know must be zero.
+   !! Copies a structure of options or functions of the program, whose first member is its
+   !! size. The members that an older program does not have keep their default values.
+   !! Those that this version of the library does not know must be zero.
       type(c_ptr), intent(in) :: src
       type(c_ptr), intent(in) :: dst
          !! Structure of the library, with the default values.
@@ -1788,6 +1788,18 @@ contains
          if (from(i) /= c_null_char) legal = .false.
       end do
    end subroutine read_options
+
+   impure subroutine read_functions(functions, dst, own, legal)
+   !! `read_options` for a table of functions. NULL is legal here: the table stays empty,
+   !! and `lacks_function` finds this.
+      type(c_ptr), intent(in) :: functions
+      type(c_ptr), intent(in) :: dst
+      integer(c_size_t), intent(in) :: own
+      logical, intent(out) :: legal
+
+      legal = .true.
+      if (c_associated(functions)) call read_options(functions, dst, own, legal)
+   end subroutine read_functions
 
    impure subroutine to_fortran_config(cfg, neq, fc, ierr)
    !! The configuration of the Fortran API for `cfg`, whose pointers are checked.

@@ -86,6 +86,7 @@
     X(internal)
 
 #define FUNCTIONS_MEMBERS(X) \
+    X(size) \
     X(iterative) \
     X(tolerance) \
     X(initialize) \
@@ -95,6 +96,7 @@
     X(destroy)
 
 #define PRECOND_MEMBERS(X) \
+    X(size) \
     X(initialize) \
     X(setup) \
     X(solve) \
@@ -108,6 +110,7 @@
     X(values)
 
 #define SPARSE_MEMBERS(X) \
+    X(size) \
     X(initialize) \
     X(factorize) \
     X(solve) \

@@ -366,6 +366,7 @@ static void check_limited_sparse(void)
 
     CHECK(colptr != NULL && rowind != NULL && y != NULL && yd != NULL);
     if (colptr == NULL || rowind == NULL || y == NULL || yd == NULL) return;
+    f.size = sizeof f;
     for (j = 0; j < BIG; j++) {
         colptr[j] = nnz;
         rowind[nnz++] = j;
