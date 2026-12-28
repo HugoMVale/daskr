@@ -269,7 +269,8 @@ contains
    end subroutine begin
 
    impure subroutine test_norm()
-      real(dp) :: one(3)
+      real(dp) :: expected, one(3), x
+      integer :: i, n
 
       one = 1
       call check(.not. (weighted_rms_norm(3, [nan, nan, nan], one) <= huge(nan)), 'norm 1')
@@ -281,6 +282,19 @@ contains
                  'norm 4')
       call check(abs(weighted_rms_norm(3, one, one) - 1) < 1.0e-15_dp, 'norm 5')
       call check(abs(weighted_rms_norm(3, 0*one, one)) <= 0, 'norm 6')
+      do n = 1, 40
+         ! All the lengths around the number of partial sums: 1 + 2**2 + ... + n**2
+         associate (v => [(real(i, dp), i=1, n)], w => [(2.0_dp, i=1, n)])
+            expected = sqrt((n + 1)*(2*n + 1)/1.5_dp)
+            call check(abs(weighted_rms_norm(n, v, w)/expected - 1) < 1.0e-14_dp, &
+                       'norm: length')
+            ! The squares overflow, or vanish
+            x = weighted_rms_norm(n, 1.0e200_dp*v, w)
+            call check(abs(x/expected/1.0e200_dp - 1) < 1.0e-14_dp, 'norm: large')
+            x = weighted_rms_norm(n, 1.0e-200_dp*v, w)
+            call check(abs(x/expected*1.0e200_dp - 1) < 1.0e-14_dp, 'norm: small')
+         end associate
+      end do
    end subroutine test_norm
 
    impure subroutine test_solution()

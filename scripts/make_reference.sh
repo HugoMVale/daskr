@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Generates the data of the tests with the ORIGINAL solver (original/), built with gfortran, no
-# optimization, and its own BLAS routines (dlinpk.f), except `ddot` and `dnrm2`: these use the
-# sums of the library (see reference_sums.f90). The banded and ILU preconditioners have the
+# optimization, and its own BLAS routines (dlinpk.f), except `ddot`, `dnrm2` and the norm
+# `ddwnrm`: these use the sums of the library (see reference_sums.f90). The banded and ILU preconditioners have the
 # finite-difference increment of the library (see preconditioners_with_increment.py).
 #   test/reference/*.txt    the cases of test/reference_cases.f90
 #   test/*_expected.txt     the calls of test_api, test_preconditioners and test_krylov_solver
@@ -21,11 +21,12 @@ touch "$log"
 legacy=(-g -O0 -std=legacy -w -fallow-argument-mismatch)
 (
    cd "$tmp"
-   gfortran -g -O0 -c "$root"/src/{daskr_kinds,daskr_vector}.f90 \
+   gfortran -g -O0 -c "$root"/src/{daskr_kinds,daskr_vector,daskr_norms}.f90 \
       "$root"/scripts/reference_sums.f90
-   python3 -I "$root/scripts/dlinpk_without_sums.py" "$root/original/solver/dlinpk.f" \
-      dlinpk_without_sums.f
-   gfortran "${legacy[@]}" -c "$root"/original/solver/{ddaskr,daux}.f dlinpk_without_sums.f
+   for f in dlinpk ddaskr; do
+      python3 -I "$root/scripts/without_sums.py" "$root/original/solver/$f.f" $f.f
+   done
+   gfortran "${legacy[@]}" -c "$root"/original/solver/daux.f {dlinpk,ddaskr}.f
    python3 -I "$root/scripts/preconditioners_with_increment.py" "$root/original/preconds" .
    gfortran "${legacy[@]}" -c {dbanpre,dilupre}.f \
       "$root"/original/preconds/{drbdpre,drbgpre,dsparsk}.f
@@ -67,7 +68,7 @@ if (( $# > 0 )); then exit; fi
       for m in $modules; do sources+=("$root/test/$m.f90"); done
       sources+=("$root/scripts/$original.f90" "$root/test/test_$name.f90")
       gfortran -g -O0 -Ilibrary/libdaskr.a.p -J"expected/$name" -o "expected/test_$name" \
-         "${sources[@]}" expected/*.o reference_sums.o dlinpk_without_sums.o ddaskr.o \
+         "${sources[@]}" expected/*.o reference_sums.o dlinpk.o ddaskr.o \
          d{banpre,ilupre,rbdpre,rbgpre,sparsk}.o library/libdaskr.a
    done
 ) > "$log" 2>&1

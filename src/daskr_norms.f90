@@ -84,7 +84,8 @@ contains
    !! `norm <= limit` is true. (In DASKR, the norm of a vector of NaN is zero, and such a
    !! step passes all the tests.)
    !!
-   !! In DASKR: `DDWNRM`.
+   !! In DASKR: `DDWNRM`, which always divides by the largest element. Here, only if the
+   !! sum of the squares overflows, or is so small that it can have lost elements.
 
       integer, intent(in) :: neq
          !! Vector length.
@@ -93,9 +94,17 @@ contains
       real(dp), intent(in) :: rwt(neq)
          !! Reciprocal weights.
 
+      real(dp), parameter :: smin = 1.0e-280_dp, smax = 1.0e300_dp
       integer :: i
       real(dp) :: accum, vmax
 
+      accum = weighted_sum_of_squares(neq, v, rwt)
+      if (accum > smin .and. accum < smax) then
+         weighted_rms_norm = sqrt(accum/neq)
+         return
+      end if
+
+      ! Zero, not finite, or out of the safe range.
       vmax = zero
       do i = 1, neq
          if (abs(v(i)*rwt(i)) > vmax) then
@@ -120,6 +129,31 @@ contains
       weighted_rms_norm = vmax*sqrt(accum/neq)
 
    end function weighted_rms_norm
+
+   pure function weighted_sum_of_squares(neq, v, rwt) result(s)
+   !! Sum of `(v(i)*rwt(i))**2`. Adds the squares in the order of `dot` of
+   !! [[daskr_vector]], which compilers can vectorize.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: v(neq)
+      real(dp), intent(in) :: rwt(neq)
+      real(dp) :: s
+
+      integer, parameter :: nsum = 8
+      integer :: i, k, m
+      real(dp) :: p(nsum)
+
+      p = zero
+      m = neq - mod(neq, nsum)
+      do i = 0, m - 1, nsum
+         do k = 1, nsum
+            p(k) = p(k) + (v(i + k)*rwt(i + k))**2
+         end do
+      end do
+      s = ((p(1) + p(5)) + (p(3) + p(7))) + ((p(2) + p(6)) + (p(4) + p(8)))
+      do i = m + 1, neq
+         s = s + (v(i)*rwt(i))**2
+      end do
+   end function weighted_sum_of_squares
 
    pure subroutine check_constraints(neq, y, ynew, icnstr, tau, rlx, violated)
    !! This subroutine checks for constraint violations in the proposed new approximate
