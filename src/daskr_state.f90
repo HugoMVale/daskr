@@ -20,7 +20,8 @@ module daskr_state
    use daskr_nonlinear, only: epcon, newton_init, newton_state
    use daskr_linear_solver, only: linear_solver
    use daskr_initial, only: ic_solve
-   use daskr_roots, only: root_check, root_init, root_state
+   use daskr_roots, only: root_check_continuation, root_check_start, root_check_step, &
+      root_init, root_state
    implicit none
    private
 
@@ -275,7 +276,7 @@ contains
       ! Prepare the integration. If this is enough to return, `finished` is set.
       if (self%first_step) then
          call start_first_call(self, solver, problem, t, tout, y, ydot, rtol, atol, &
-                               idid, jroot, tn, h, ierr, finished)
+                               idid, tn, h, ierr, finished)
       else
          call start_continuation(self, problem, t, tout, y, ydot, idid, jroot, tn, h, &
                                  ierr, finished)
@@ -293,7 +294,7 @@ contains
    !--------------------------------------------------------------------------------------
 
    impure subroutine start_first_call(state, solver, problem, t, tout, y, ydot, rtol, &
-                                      atol, idid, jroot, tn, h, ierr, finished)
+                                      atol, idid, tn, h, ierr, finished)
    !! First call: sets the initial step size, the error weights and `phi`, and computes
    !! the unknown initial components of `y` and `ydot`, if requested. If it is enough
    !! to return (initial condition calculation failed, or `stop_after_ic`), it does so
@@ -306,7 +307,6 @@ contains
       real(dp), intent(inout) :: y(:), ydot(:)
       real(dp), intent(inout) :: rtol(:), atol(:)
       integer, intent(inout) :: idid
-      integer, intent(inout) :: jroot(:)
       real(dp), intent(out) :: tn, h
       integer, intent(out) :: ierr
       logical, intent(out) :: finished
@@ -393,16 +393,16 @@ contains
       state%bdf%kold = 1
       if (state%nrt /= 0) then
          state%newton%delta = ydot(1:state%neq) ! only as a work array
-         call root_check(1, problem, state%stats, state%nrt, state%neq, t, tout, y, &
-                         ydot, state%bdf, state%roots, jroot, irt)
+         call root_check_start(problem, state%stats, t, y, ydot, state%bdf, state%roots, &
+                               irt)
          if (irt <= -3) then
             call roots_failed(state, irt, tn, y, ydot, h, t, idid)
             finished = .true.
          else if (irt < 0) then
             ierr = DASKR_ILLEGAL_ROOTS_TOO_CLOSE
          end if
-         ! `root_check` changes `y` and `ydot`, but they must still be those of `t`: this call
-         ! can return before a step, and after illegal input it is repeated.
+         ! `root_check_start` changes `y` and `ydot`, but they must still be those of `t`:
+         ! this call can return before a step, and after illegal input it is repeated.
          y(1:state%neq) = state%bdf%phi(:, 1)
          ydot(1:state%neq) = state%newton%delta
       end if
@@ -624,8 +624,8 @@ contains
 
       if (state%nrt /= 0) then
          ! Check for a zero of `r` near `tn`.
-         call root_check(2, problem, state%stats, state%nrt, state%neq, tn, tout, y, &
-                         ydot, state%bdf, state%roots, jroot, irt)
+         call root_check_continuation(problem, state%stats, tn, tout, y, ydot, &
+                                      state%bdf, state%roots, jroot, irt)
          if (irt <= -3) then
             call roots_failed(state, irt, tn, y, ydot, h, t, idid)
             finished = .true.
@@ -722,8 +722,8 @@ contains
          ! Successful step (`idid = 1`). Test for roots and for stop conditions.
          if (state%nrt /= 0) then
             ! Check for a zero of `r` near `tn`.
-            call root_check(3, problem, state%stats, state%nrt, state%neq, tn, tout, y, &
-                            ydot, state%bdf, state%roots, jroot, irt)
+            call root_check_step(problem, state%stats, tn, tout, y, ydot, state%bdf, &
+                                 state%roots, jroot, irt)
             if (irt <= -3) then
                call roots_failed(state, irt, tn, y, ydot, h, t, idid)
                return
@@ -956,7 +956,7 @@ contains
 
    pure subroutine roots_failed(state, irt, tn, y, ydot, h, t, idid)
    !! A root function failed: unsuccessful return, with the solution at `tn`. `irt` is that of
-   !! [[root_check]].
+   !! `root_check_step`.
       type(solver_state), intent(inout) :: state
       integer, intent(in) :: irt
       real(dp), intent(in) :: tn, h
