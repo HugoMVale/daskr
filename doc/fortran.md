@@ -331,8 +331,6 @@ options%ml = mx                ! half-bandwidths: here, a 2D grid with mx points
 options%mu = mx
 options%lenpfac = 6            ! space for the matrix, elements per row
 options%lenplufac = 12         ! space for the factors
-options%lfil = 5
-options%tolilut = 1.0e-3_dp
 status = solver%initialize(res, neq, config, &
                            linear_solver=krylov_solver(ilu_preconditioner(options)))
 ```

@@ -118,10 +118,10 @@ module daskr_capi
       integer(c_int) :: method = 1
       integer(c_int) :: lfil = 0
       integer(c_int) :: reorder = 0
-      integer(c_int) :: row_norm = 0
+      integer(c_int) :: row_norm = 1
       integer(c_int) :: norm_type = 0
       integer(c_int) :: scale_columns = 0
-      real(c_double) :: tolilut = 0
+      real(c_double) :: tolilut = 1.0e-3_c_double
       real(c_double) :: permtol = 0
    end type ilu_options_c
 
