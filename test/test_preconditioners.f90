@@ -29,6 +29,7 @@ program test_preconditioners
    call test_ilu_boundaries()
    call test_ilu_flags()
    call test_ilu_storage()
+   call test_ilu_column_scaling()
    call test_banded_sizes()
    call test_rb_sizes()
    call test_rb_setup()
@@ -809,6 +810,37 @@ contains
          end do
       end do
    end subroutine test_ilu_storage
+
+   impure subroutine test_ilu_column_scaling()
+   !! With a complete factorization, the scaling of the columns cancels out: the solution
+   !! is that without scaling. `setup` scales with `rewt/sqrt(neq)`, and `solve` with the
+   !! weights that it receives. `neq` is not a square: DASKR has the root in single
+   !! precision, which is exact for squares, and otherwise wrong in the 8th digit.
+      integer, parameter :: mx = 5, neq = 20
+      type(ilu_preconditioner) :: pre
+      type(problem_t), target :: prob
+      real(dp) :: y(neq), ydot(neq), rewt(neq), savr(neq), x(neq, 2)
+      integer :: i, ierr
+
+      call make_state(neq, y, ydot, rewt)
+      call residual_core(neq, mx, 0.7_dp, 0.3_dp, y, ydot, savr)
+      do i = 1, 2
+         call init(pre, neq, ilu_options(ml=mx, mu=mx, lenpfac=5, lenplufac=20, &
+                                         lfil=neq, tolilut=0.0_dp, &
+                                         scale_columns=(i == 2)), ierr)
+         call check(ierr == 0, 'ilu column scaling: init')
+         prob = problem_t(neq, mx, 0.7_dp, 0, 0, 0)
+         call setup(pre, res_new, c_loc(prob), neq, 0.3_dp, y, ydot, savr, rewt, &
+                    0.01_dp, 5.0_dp, ierr)
+         call check(ierr == 0, 'ilu column scaling: setup')
+         call rhs_vector(neq, 1, x(:, i))
+         call solve(pre, x(:, i), ierr, rewt/sqrt(real(neq, dp)))
+         call check(ierr == 0, 'ilu column scaling: solve')
+      end do
+      call check(maxval(abs(x(:, 1))) > 0, 'ilu column scaling: trivial solution')
+      call check(maxval(abs(x(:, 2) - x(:, 1))) <= 1e-12_dp*maxval(abs(x(:, 1))), &
+                 'ilu column scaling: solutions differ')
+   end subroutine test_ilu_column_scaling
 
    impure subroutine test_banded_sizes()
    !! `-99` for wrong sizes, `nre`.

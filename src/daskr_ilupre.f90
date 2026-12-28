@@ -353,7 +353,7 @@ contains
          ! In PSOLILU, the WGHT array equals REWT/SQRT(NEQ), so we must be consistent
          ! here.
          if (o%scale_columns) then
-            sqrtn = sqrt(real(neq))
+            sqrtn = sqrt(real(neq, dp))
             do i = 1, neq
                self%wk(i) = sqrtn/rewt(i)
             end do
