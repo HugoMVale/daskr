@@ -8,7 +8,8 @@ module daskr_roots
    implicit none
    private
 
-   public :: root_state, root_init, root_check, root_locate
+   public :: root_state, root_init, root_locate
+   public :: root_check_start, root_check_continuation, root_check_step
 
    type :: root_state
    !! State of the root search.
@@ -21,7 +22,7 @@ module daskr_roots
       logical, allocatable :: active(:)
          !! `.false.` for a root function that is zero since the start of the integration,
          !! or since its last root: no root is reported for it until it is nonzero (see
-         !! [[root_check]]).
+         !! `root_check_continuation`).
       integer, allocatable :: direction(:)
          !! `jroot` of the last root: the sign that the root functions have after it.
       real(dp), allocatable :: twake(:)
@@ -83,64 +84,116 @@ contains
       root%twake = zero
    end subroutine root_init
 
-   impure subroutine root_check(job, problem, stats, nrt, neq, tn, tout, y, yp, bdf, &
-                                root, jroot, irt)
-   !! This routine checks for the presence of a root of \(R(t,y,\dot{y})\) in the vicinity
-   !! of the current \(t\), in a manner depending on the input flag `job`. It calls
-   !! [[root_locate]] to locate the root as precisely as possible.
-   !!
-   !! The root search state (the time `t0` of the last evaluation of \(R\), the time
-   !! `tlast` of the last return of the solver, the flag `found` and the values of \(R\))
-   !! is in `root`. The number of calls to the root functions is `stats%nrte`.
+   impure subroutine root_check_start(problem, stats, tn, y, yp, bdf, root, irt)
+   !! Prepares the root search of a new integration, which begins at `root%t0`, and looks
+   !! for root functions that are zero at or very near this point.
    !!
    !! If a root function is zero at the start, the search begins a tenth of the first step
-   !! later. DASKR decides this with the step size of the first attempt, and keeps the point
-   !! if the step is then reduced. If the point is after the end of the step, it searches
+   !! later. DASKR decides this with the step size of the first attempt, and keeps the
+   !! point if the step is then reduced. If the point is after the end of the step, it searches
    !! backwards, on an extrapolated solution: it can report a root that does not exist, or
-   !! never end. Here, the point is chosen again with the size of the step taken.
+   !! never end. Here, `root_check_step` chooses the point again with the size of the step
+   !! taken.
    !!
-   !! After a root at `t0`, the search goes on from `t0` plus a small increment. A
-   !! function can still be zero there, because its change is lost by rounding; DASKR then
-   !! ends with an error. Here, the function is not active until it is nonzero: the sign
-   !! that it has after the root is taken from points farther from `t0` (see `wake`), so
-   !! that its next root is found. A function that stays zero is not active, and has no
-   !! more roots.
-   !!
-   !! In DASKR: `DRCHEK`.
+   !! In DASKR: `DRCHEK` with `job = 1`.
 
-
-      integer, intent(in) :: job
-         !! Type of call:
-         !!
-         !! * `1`: the problem is being initialized, and a root is sought at or very near
-         !!   the initial \(t\).
-         !! * `2`: a continuation call to the solver was just made, and a root is sought
-         !!   in the relevant part of the step last taken.
-         !! * `3`: a successful step was just taken, and a root is sought in the interval
-         !!   of the step.
       class(dae_problem), intent(inout) :: problem
          !! The problem; its root functions are called.
       type(daskr_statistics), intent(inout) :: stats
          !! Counters; `nrte` is updated.
-      integer, intent(in) :: nrt
-         !! Number of root functions.
-      integer, intent(in) :: neq
-         !! Problem size.
+      real(dp), intent(in) :: tn
+         !! Current value of the independent variable.
+      real(dp), intent(inout) :: y(problem%neq)
+         !! Work array: the solution vector at the points where \(R\) is evaluated.
+      real(dp), intent(inout) :: yp(problem%neq)
+         !! Work array: the derivative at these points.
+      type(bdf_state), intent(in) :: bdf
+         !! State of the BDF method: `phi`, `psi` and `kold` are used to interpolate.
+      type(root_state), intent(inout) :: root
+         !! State of the root search. On entry, `t0` is the initial \(t\).
+      integer, intent(out) :: irt
+         !! Completion flag:
+         !!
+         !! * `0`: the integration can start.
+         !! * `-1`: a root function is zero both at `t0` and very close to `t0`.
+         !! * `-3`: a root function is a NaN, or returned `ierr > 0`.
+         !! * `-4`: a root function returned `ierr < 0`.
+
+      integer :: i
+      real(dp) :: h, temp1, temp2
+
+      irt = 0
+      h = bdf%psi(1)
+
+      ! Evaluate R at the initial T; check for zero values.
+      call bdf_interpolate(tn, root%t0, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+      root%tstart = root%t0
+      root%active = .true.
+      root%direction = 0
+      root%at_root = .false.
+      root%asleep_new = .false.
+      root%look_ahead = .false.
+      root%failed_ahead = .false.
+      stats%nrte = 0
+      call root_evaluate(problem, stats, root%t0, y, yp, root%r0, irt)
+      if (irt /= 0) return
+      if (.not. any(abs(root%r0) == zero)) return
+      ! R has a zero at T. Look at R at T + (small increment).
+      root%look_ahead = .true.
+      root%rstart = root%r0
+      temp2 = max(root_resolution(tn, h)/abs(h), 0.1_dp)
+      temp1 = temp2*h
+      root%t0 = root%t0 + temp1
+      do i = 1, problem%neq
+         y(i) = y(i) + temp2*bdf%phi(i, 2)
+      end do
+      call root_evaluate(problem, stats, root%t0, y, yp, root%r0, irt)
+      if (irt == -3) then
+         ! The point is only a guess: it can be outside of the domain of R, where the
+         ! solution never goes. Choose it again after the first step.
+         root%failed_ahead = .true.
+         irt = 0
+         return
+      end if
+      if (irt /= 0) return
+      if (.not. any(abs(root%rstart) == zero .and. abs(root%r0) == zero)) return
+      ! R has a zero at T and also close to T. Take error return.
+      irt = -1
+
+   end subroutine root_check_start
+
+   impure subroutine root_check_continuation(problem, stats, tn, tout, y, yp, bdf, root, &
+                                             jroot, irt)
+   !! Looks for a root when the solver is called again, in the part of the last step after
+   !! the last return.
+   !!
+   !! After a root at `t0`, the search goes on from `t0` plus a small increment. A
+   !! function can still be zero there, because its change is lost by rounding; DASKR then
+   !! ends with an error. Here, the function is not active until it is nonzero: the sign
+   !! that it has after the root is taken from points farther from `t0` (see `wake`, in
+   !! `root_search`), so that its next root is found. A function that stays zero is not
+   !! active, and has no more roots.
+   !!
+   !! In DASKR: `DRCHEK` with `job = 2`.
+
+      class(dae_problem), intent(inout) :: problem
+         !! The problem; its root functions are called.
+      type(daskr_statistics), intent(inout) :: stats
+         !! Counters; `nrte` is updated.
       real(dp), intent(in) :: tn
          !! Current value of the independent variable.
       real(dp), intent(in) :: tout
          !! Final output time for the solver.
-      real(dp), intent(inout) :: y(*)
-         !! Solution vector. On return with `irt = 1`, it is the solution at the root.
-      real(dp), intent(inout) :: yp(*)
-         !! Derivative of the solution vector.
+      real(dp), intent(inout) :: y(problem%neq)
+         !! Solution vector. On return with `irt = 1`, it is the solution at the root;
+         !! otherwise, that of another point of the search.
+      real(dp), intent(inout) :: yp(problem%neq)
+         !! Derivative of the solution vector, as `y`.
       type(bdf_state), intent(in) :: bdf
          !! State of the BDF method: `phi`, `psi` and `kold` are used to interpolate.
       type(root_state), intent(inout) :: root
-         !! State of the root search: `r0` (input for `job >= 2`, output in all cases),
-         !! `t0`, `tlast`, `found`, the work arrays `r1` and `rx`, and the state of
-         !! [[root_locate]]. On return with `irt = 1`, `t0` is the root location.
-      integer, intent(inout) :: jroot(*)
+         !! State of the root search. On return with `irt = 1`, `t0` is the root.
+      integer, intent(out) :: jroot(problem%nrt)
          !! Root information: `jroot(i) = 1` if \(R_i\) has a root at the returned \(t\)
          !! and changes from negative to positive, `-1` if it changes from positive to
          !! negative, and `0` otherwise.
@@ -148,151 +201,172 @@ contains
          !! Completion flag:
          !!
          !! * `0`: no root was found.
-         !! * `-1`: `job = 1` and a zero was found both at `t0` and very close to `t0`.
-         !! * `1`: a legitimate root was found (`job = 2` or `3`). On return, `t0` is the
-         !!   root location, and `y` is the corresponding solution vector.
+         !! * `1`: a root was found. On return, `root%t0` is its location, and `y` is the
+         !!   corresponding solution vector.
          !! * `-3`: a root function is a NaN, or returned `ierr > 0`.
          !! * `-4`: a root function returned `ierr < 0`.
 
-      integer :: i, jflag
-      real(dp) :: h, hminr, t1, temp1, temp2, tnext, tsearch, x
-      logical :: ok, rewind, zroot
+      integer :: i
+      real(dp) :: h, temp1, temp2, tnext
 
-      ! The state of `root_locate` is only needed during one search.
-      root%alpha = zero
-      root%x2 = zero
-      root%imax = 0
-      root%x1_moved = .false.
-
-      h = bdf%psi(1)
       irt = 0
-      jroot(1:nrt) = 0
-      hminr = (abs(tn) + abs(h))*uround*100.0_dp
+      jroot = 0
+      h = bdf%psi(1)
 
-      select case (job)
-
-      case (1)
-         ! Evaluate R at initial T (= RWORK(LT0)); check for zero values.
-         call bdf_interpolate(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
-         root%tstart = root%t0
-         root%active = .true.
-         root%direction = 0
-         root%at_root = .false.
-         root%asleep_new = .false.
-         root%look_ahead = .false.
-         root%failed_ahead = .false.
-         stats%nrte = 0
-         call evaluate(root%t0, root%r0, ok)
-         if (.not. ok) return
-         zroot = any(abs(root%r0(1:nrt)) == zero)
-         if (.not. zroot) return
-         ! R has a zero at T. Look at R at T + (small increment).
-         root%look_ahead = .true.
-         root%rstart = root%r0
-         temp2 = max(hminr/abs(h), 0.1_dp)
-         temp1 = temp2*h
-         root%t0 = root%t0 + temp1
-         do i = 1, neq
-            y(i) = y(i) + temp2*bdf%phi(i, 2)
-         end do
-         call evaluate(root%t0, root%r0, ok)
-         if (irt == -3) then
-            ! The point is only a guess: it can be outside of the domain of R, where the
-            ! solution never goes. Choose it again after the first step.
-            root%failed_ahead = .true.
-            irt = 0
-            return
-         end if
-         if (.not. ok) return
-         zroot = .false.
-         do i = 1, nrt
-            if (abs(root%rstart(i)) == zero .and. abs(root%r0(i)) == zero) zroot = .true.
-         end do
-         if (.not. zroot) return
-         ! R has a zero at T and also close to T. Take error return.
-         irt = -1
-         return
-
-      case (2)
-         if (root%found) then
-            ! If a root was found on the previous step, evaluate R(T0). (Also after later
-            ! returns, as DASKR does; then R0 is already known)
-            call bdf_interpolate(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
-            call evaluate(root%t0, root%rx, ok)
-            if (.not. ok) return
-         end if
-         if (root%at_root) then
-            root%r0(1:nrt) = root%rx(1:nrt)
-            if (any(root%active .and. abs(root%r0(1:nrt)) == zero)) then
-               ! R has a zero at T0. Look at R at T0+ = T0 + (small increment).
-               temp1 = sign(hminr, h)
-               tnext = root%t0 + temp1
-               ! (If `tout` is before this point: do it in the next call)
-               if ((tout - tn)*h < zero .and. (tnext - tout)*h > zero) return
-               root%t0 = tnext
-               if ((root%t0 - tn)*h < zero) then
-                  call bdf_interpolate(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, &
-                                       bdf%psi)
-               else
-                  temp2 = temp1/h
-                  do i = 1, neq
-                     y(i) = y(i) + temp2*bdf%phi(i, 2)
-                  end do
-               end if
-               call evaluate(root%t0, root%r0, ok)
-               if (.not. ok) return
-               do i = 1, nrt
-                  if (.not. root%active(i)) cycle
-                  if (abs(root%rx(i)) == zero .or. root%direction(i) /= 0) then
-                     ! The root at T0 is a root of Ri. If Ri does not have the sign of its
-                     ! direction yet, look farther before the next search.
-                     if (root%r0(i)*root%direction(i) > zero) cycle
-                     root%active(i) = .false.
-                     root%asleep_new = .true.
-                  else if (root%r0(i)*sign(one, root%rx(i)) <= zero) then
-                     ! Another root between T0 and T0+: the next search finds it.
-                     root%r0(i) = root%rx(i)
-                  end if
+      if (root%found) then
+         ! If a root was found on the previous step, evaluate R(T0). (Also after later
+         ! returns, as DASKR does; then R0 is already known)
+         call bdf_interpolate(tn, root%t0, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+         call root_evaluate(problem, stats, root%t0, y, yp, root%rx, irt)
+         if (irt /= 0) return
+      end if
+      if (root%at_root) then
+         root%r0 = root%rx
+         if (any(root%active .and. abs(root%r0) == zero)) then
+            ! R has a zero at T0. Look at R at T0+ = T0 + (small increment).
+            temp1 = sign(root_resolution(tn, h), h)
+            tnext = root%t0 + temp1
+            ! (If `tout` is before this point: do it in the next call)
+            if ((tout - tn)*h < zero .and. (tnext - tout)*h > zero) return
+            root%t0 = tnext
+            if ((root%t0 - tn)*h < zero) then
+               call bdf_interpolate(tn, root%t0, y, yp, problem%neq, bdf%kold, bdf%phi, &
+                                    bdf%psi)
+            else
+               temp2 = temp1/h
+               do i = 1, problem%neq
+                  y(i) = y(i) + temp2*bdf%phi(i, 2)
                end do
             end if
-            root%at_root = .false.
-         end if
-         if (tn == root%tlast) return
-
-      case (3)
-         if (root%look_ahead .and. &
-             (root%failed_ahead .or. (tn - root%t0)*h <= zero)) then
-            ! The first step ended before the point where the search should begin (see
-            ! above): choose the point again. A function that is still zero there (the step
-            ! can be so small that its change is lost by rounding) is not searched until it
-            ! is nonzero.
-            root%t0 = root%tstart + 0.1_dp*(tn - root%tstart)
-            call bdf_interpolate(tn, root%t0, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
-            call evaluate(root%t0, root%r0, ok)
-            if (.not. ok) return
-            root%active = abs(root%r0(1:nrt)) > zero
-         end if
-         if (root%look_ahead) then
-            ! The other functions can have a root before that point. Then, search them from
-            ! the start.
-            rewind = .false.
-            do i = 1, nrt
-               if (abs(root%rstart(i)) == zero) cycle
-               if (abs(root%r0(i)) == zero) then
-                  rewind = .true.
-               else if (sign(one, root%rstart(i)) /= sign(one, root%r0(i))) then
-                  rewind = .true.
+            call root_evaluate(problem, stats, root%t0, y, yp, root%r0, irt)
+            if (irt /= 0) return
+            do i = 1, problem%nrt
+               if (.not. root%active(i)) cycle
+               if (abs(root%rx(i)) == zero .or. root%direction(i) /= 0) then
+                  ! The root at T0 is a root of Ri. If Ri does not have the sign of its
+                  ! direction yet, look farther before the next search.
+                  if (root%r0(i)*root%direction(i) > zero) cycle
+                  root%active(i) = .false.
+                  root%asleep_new = .true.
+               else if (root%r0(i)*sign(one, root%rx(i)) <= zero) then
+                  ! Another root between T0 and T0+: the next search finds it.
+                  root%r0(i) = root%rx(i)
                end if
             end do
-            if (rewind) then
-               root%t0 = root%tstart
-               root%r0(1:nrt) = root%rstart(1:nrt)
-               root%active = abs(root%r0(1:nrt)) > zero
-            end if
          end if
-         root%look_ahead = .false.
+         root%at_root = .false.
+      end if
+      if (tn == root%tlast) return
 
-      end select
+      call root_search(problem, stats, tn, tout, y, yp, bdf, root, jroot, irt)
+
+   end subroutine root_check_continuation
+
+   impure subroutine root_check_step(problem, stats, tn, tout, y, yp, bdf, root, jroot, &
+                                     irt)
+   !! Looks for a root in the interval of the step that was just taken. After the first
+   !! step, it can choose again the point where the search begins (see
+   !! `root_check_start`).
+   !!
+   !! In DASKR: `DRCHEK` with `job = 3`.
+
+      class(dae_problem), intent(inout) :: problem
+         !! The problem; its root functions are called.
+      type(daskr_statistics), intent(inout) :: stats
+         !! Counters; `nrte` is updated.
+      real(dp), intent(in) :: tn
+         !! Current value of the independent variable.
+      real(dp), intent(in) :: tout
+         !! Final output time for the solver.
+      real(dp), intent(inout) :: y(problem%neq)
+         !! Solution vector. On return with `irt = 1`, it is the solution at the root;
+         !! otherwise, that of another point of the search.
+      real(dp), intent(inout) :: yp(problem%neq)
+         !! Derivative of the solution vector, as `y`.
+      type(bdf_state), intent(in) :: bdf
+         !! State of the BDF method: `phi`, `psi` and `kold` are used to interpolate.
+      type(root_state), intent(inout) :: root
+         !! State of the root search. On return with `irt = 1`, `t0` is the root.
+      integer, intent(out) :: jroot(problem%nrt)
+         !! Root information: `jroot(i) = 1` if \(R_i\) has a root at the returned \(t\)
+         !! and changes from negative to positive, `-1` if it changes from positive to
+         !! negative, and `0` otherwise.
+      integer, intent(out) :: irt
+         !! Completion flag:
+         !!
+         !! * `0`: no root was found.
+         !! * `1`: a root was found. On return, `root%t0` is its location, and `y` is the
+         !!   corresponding solution vector.
+         !! * `-3`: a root function is a NaN, or returned `ierr > 0`.
+         !! * `-4`: a root function returned `ierr < 0`.
+
+      integer :: i
+      real(dp) :: h
+      logical :: rewind
+
+      irt = 0
+      jroot = 0
+      h = bdf%psi(1)
+
+      if (root%look_ahead .and. &
+          (root%failed_ahead .or. (tn - root%t0)*h <= zero)) then
+         ! The first step ended before the point where the search should begin (see
+         ! `root_check_start`): choose the point again. A function that is still zero there (the step
+         ! can be so small that its change is lost by rounding) is not searched until it
+         ! is nonzero.
+         root%t0 = root%tstart + 0.1_dp*(tn - root%tstart)
+         call bdf_interpolate(tn, root%t0, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+         call root_evaluate(problem, stats, root%t0, y, yp, root%r0, irt)
+         if (irt /= 0) return
+         root%active = abs(root%r0) > zero
+      end if
+      if (root%look_ahead) then
+         ! The other functions can have a root before that point. Then, search them from
+         ! the start.
+         rewind = .false.
+         do i = 1, problem%nrt
+            if (abs(root%rstart(i)) == zero) cycle
+            if (abs(root%r0(i)) == zero) then
+               rewind = .true.
+            else if (sign(one, root%rstart(i)) /= sign(one, root%r0(i))) then
+               rewind = .true.
+            end if
+         end do
+         if (rewind) then
+            root%t0 = root%tstart
+            root%r0 = root%rstart
+            root%active = abs(root%r0) > zero
+         end if
+      end if
+      root%look_ahead = .false.
+
+      call root_search(problem, stats, tn, tout, y, yp, bdf, root, jroot, irt)
+
+   end subroutine root_check_step
+
+   impure subroutine root_search(problem, stats, tn, tout, y, yp, bdf, root, jroot, irt)
+   !! Searches the first root between `root%t0` and `tn` or `tout`, whichever comes first,
+   !! with [[root_locate]]. The common part of `root_check_continuation` and
+   !! `root_check_step`, which describe the arguments.
+
+      class(dae_problem), intent(inout) :: problem
+      type(daskr_statistics), intent(inout) :: stats
+      real(dp), intent(in) :: tn
+      real(dp), intent(in) :: tout
+      real(dp), intent(inout) :: y(problem%neq)
+      real(dp), intent(inout) :: yp(problem%neq)
+      type(bdf_state), intent(in) :: bdf
+      type(root_state), intent(inout) :: root
+      integer, intent(inout) :: jroot(problem%nrt)
+         !! On entry, `0`.
+      integer, intent(inout) :: irt
+         !! On entry, `0`.
+
+      integer :: i, jflag
+      real(dp) :: h, hminr, t1, tsearch, x
+
+      h = bdf%psi(1)
+      hminr = root_resolution(tn, h)
 
       ! Set T1 to TN or TOUT, whichever comes first, and get R at T1.
       if ((tout - tn)*h >= zero) then
@@ -303,34 +377,38 @@ contains
          t1 = tout
          if ((t1 - root%t0)*h <= zero) return
       end if
-      call bdf_interpolate(tn, t1, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
-      call evaluate(t1, root%r1, ok)
-      if (.not. ok) return
+      call bdf_interpolate(tn, t1, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+      call root_evaluate(problem, stats, t1, y, yp, root%r1, irt)
+      if (irt /= 0) return
 
       ! Functions that are not active: do they become nonzero in the interval?
       root%twake = root%t0
       if (any(.not. root%active .and. (root%asleep_new .or. abs(root%r1) > zero))) then
-         call wake(ok)
-         if (.not. ok) return
+         call wake
+         if (irt /= 0) return
       end if
       root%asleep_new = .false.
 
       ! Call root_locate to search for root in interval from T0 to T1.
+      root%alpha = zero
+      root%x2 = zero
+      root%imax = 0
+      root%x1_moved = .false.
       tsearch = root%t0
       jflag = 0
       do
-         call root_locate(nrt, hminr, jflag, t1, x, jroot, root)
+         call root_locate(problem%nrt, hminr, jflag, t1, x, jroot, root)
          if (jflag > 1) exit
-         call bdf_interpolate(tn, x, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
-         call evaluate(x, root%rx, ok)
-         if (.not. ok) return
-         do i = 1, nrt
+         call bdf_interpolate(tn, x, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+         call root_evaluate(problem, stats, x, y, yp, root%rx, irt)
+         if (irt /= 0) return
+         do i = 1, problem%nrt
             if ((x - root%twake(i))*h < zero) root%rx(i) = root%r0(i)
          end do
       end do
       root%t0 = x
-      root%r0(1:nrt) = root%rx(1:nrt)
-      do i = 1, nrt
+      root%r0 = root%rx
+      do i = 1, problem%nrt
          if (root%active(i) .or. abs(root%r0(i)) == zero) cycle
          ! Now it is nonzero. Very near its last root, the sign can be a rounding error.
          if (root%r0(i)*root%direction(i) > zero .or. &
@@ -341,44 +419,41 @@ contains
          end if
       end do
       if (jflag == 4) then
-         do i = 1, nrt
+         do i = 1, problem%nrt
             if (root%active(i)) root%direction(i) = 0
          end do
          return
       end if
 
       ! Found a root. Interpolate to X and return.
-      call bdf_interpolate(tn, x, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
+      call bdf_interpolate(tn, x, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
       irt = 1
       root%at_root = .true.
-      do i = 1, nrt
+      do i = 1, problem%nrt
          if (root%active(i)) root%direction(i) = jroot(i)
       end do
 
    contains
 
-      impure subroutine wake(valid)
+      impure subroutine wake
       !! Evaluates the root functions at points farther and farther from `t0`, until all
       !! the functions that are not active are nonzero, or `t1` is reached. The value
       !! found is that of `r0`, and the function becomes active. It counts if the sign is
       !! that after the last root. Any other sign can be a rounding error; it counts if
       !! the value grows with the distance.
-         logical, intent(out) :: valid
-
          real(dp) :: distance, x
          logical :: done
 
-         valid = .true.
          distance = hminr
          do
             distance = 10*distance
             if (.not. distance < abs(t1 - root%t0)) exit
             x = root%t0 + sign(distance, h)
-            call bdf_interpolate(tn, x, y, yp, neq, bdf%kold, bdf%phi, bdf%psi)
-            call evaluate(x, root%rx, valid)
-            if (.not. valid) return
+            call bdf_interpolate(tn, x, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+            call root_evaluate(problem, stats, x, y, yp, root%rx, irt)
+            if (irt /= 0) return
             done = .true.
-            do i = 1, nrt
+            do i = 1, problem%nrt
                if (root%active(i)) cycle
                if (root%rx(i)*root%direction(i) > zero .or. &
                    (root%rx(i)*sign(one, root%r0(i)) > zero .and. &
@@ -395,26 +470,40 @@ contains
          end do
       end subroutine wake
 
-      impure subroutine evaluate(at, r, valid)
-      !! Evaluates the root functions at `at`, with `y` and `yp`. After a failure, `valid` is
-      !! false, and `irt` is `-3` or `-4`.
-         real(dp), intent(in) :: at
-         real(dp), intent(inout) :: r(:)
-         logical, intent(out) :: valid
+   end subroutine root_search
 
-         integer :: ierr
+   impure subroutine root_evaluate(problem, stats, t, y, yp, r, irt)
+   !! Evaluates the root functions at `t`.
+      class(dae_problem), intent(inout) :: problem
+      type(daskr_statistics), intent(inout) :: stats
+         !! Counters; `nrte` is updated.
+      real(dp), intent(in) :: t
+      real(dp), intent(in) :: y(problem%neq)
+      real(dp), intent(in) :: yp(problem%neq)
+      real(dp), intent(inout) :: r(problem%nrt)
+         !! Values of the root functions.
+      integer, intent(out) :: irt
+         !! `0`: success; `-3`: a value is a NaN, or a function returned `ierr > 0`;
+         !! `-4`: a function returned `ierr < 0`.
 
-         ierr = 0
-         call problem%roots(at, y(1:neq), yp(1:neq), r, ierr)
-         stats%nrte = stats%nrte + 1
-         valid = ierr == 0 .and. all(abs(r(1:nrt)) >= zero) ! (not true for a NaN)
-         if (valid) return
-         jroot(1:nrt) = 0
-         irt = -3
-         if (ierr < 0) irt = -4
-      end subroutine evaluate
+      integer :: ierr
 
-   end subroutine root_check
+      irt = 0
+      ierr = 0
+      call problem%roots(t, y, yp, r, ierr)
+      stats%nrte = stats%nrte + 1
+      if (ierr == 0 .and. all(abs(r) >= zero)) return ! (not true for a NaN)
+      irt = -3
+      if (ierr < 0) irt = -4
+   end subroutine root_evaluate
+
+   pure real(dp) function root_resolution(tn, h)
+   !! Resolution in `t` of the root search near `tn`, with the step size `h`.
+      real(dp), intent(in) :: tn
+      real(dp), intent(in) :: h
+
+      root_resolution = (abs(tn) + abs(h))*uround*100.0_dp
+   end function root_resolution
 
    pure subroutine root_locate(nrt, hmin, jflag, x1, x, jroot, root)
    !! This subroutine finds the leftmost root of a set of arbitrary functions \(R_i(x)\)
