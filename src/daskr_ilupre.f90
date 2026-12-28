@@ -160,65 +160,6 @@ module daskr_ilupre
 
 contains
 
-   pure subroutine ilu_factorize(neq, nnzmx, jac, ja, ia, ju, plu, jlu, rwk1, iwk1, &
-                                 lenplumx, tolilut, lfililut, permtol, method, iperm, &
-                                 ierr)
-   !! This subroutine computes the incomplete LU decomposition of the Jacobian matrix and
-   !! returns it in any given storage format.
-   !!
-   !! In DASKR: `JILU`.
-
-      use daskr_sparskit, only: ilut, ilutp
-
-      integer, intent(in) :: neq
-         !! Problem size.
-      integer, intent(in) :: nnzmx
-         !! Maximum number of nonzeros in Jacobian.
-      real(dp), intent(in) :: jac(nnzmx)
-         !! Nonzero Jacobian elements.
-      integer, intent(inout) :: ja(nnzmx)
-         !! Column indices of nonzero Jacobian elements.
-      integer, intent(in) :: ia(neq + 1)
-         !! Pointers to beginning of each row in `jac` and `ja`.
-      integer, intent(out) :: ju(neq)
-         !! Pointer to beginning of each row of U in matrix `plu` and `jlu`.
-      real(dp), intent(inout) :: rwk1(neq)
-         !! Real work space.
-      integer, intent(inout) :: iwk1(2*neq)
-         !! Integer work space.
-      integer, intent(in) :: lenplumx
-         !! Length of `plu` and `jlu` arrays.
-      integer, intent(out) :: jlu(lenplumx)
-         !! Sizes and array indices for elements of ILU.
-      real(dp), intent(out) :: plu(lenplumx)
-         !! Matrix elements of ILU.
-      real(dp), intent(in) :: tolilut
-         !! Tolerance for ILU decomposition.
-      integer, intent(in) :: lfililut
-         !! Fill-in parameter: the largest `lfililut` elements per row of the L and U
-         !! factors are kept, in addition to the original nonzeros.
-      real(dp), intent(in) :: permtol
-         !! Tolerance for permutation.
-      integer, intent(in) :: method
-         !! `ILU_METHOD_ILUT` or `ILU_METHOD_ILUTP`.
-      integer, intent(inout) :: iperm(*)
-         !! Integer work space, `(2*neq)`; used only by `ILU_METHOD_ILUTP`.
-      integer, intent(out) :: ierr
-         !! Error flag of [[ilut]] or [[ilutp]] (0 means success, else failure); see
-         !! those procedures for the meaning of the values.
-
-      ierr = 0
-
-      if (method == ILU_METHOD_ILUT) then
-         call ilut(neq, jac, ja, ia, lfililut, tolilut, plu, jlu, ju, lenplumx, &
-                   rwk1, iwk1, ierr)
-      else
-         call ilutp(neq, jac, ja, ia, lfililut, tolilut, permtol, neq, plu, jlu, ju, &
-                    lenplumx, rwk1, iwk1, iperm, ierr)
-      end if
-
-   end subroutine ilu_factorize
-
    pure subroutine ilu_reorder(neq, nnzmx, jac, ja, ia, awk, jwk, iwk, perm, qperm, &
                                levels, mask)
    !! This subroutine reorders the Jacobian matrix.
@@ -333,7 +274,7 @@ contains
    !! scaling of the columns and rows, reordering, and incomplete LU factorization.
    !! `ierr` is the flag of the last step; `stop_res` is `.true.` if more storage is
    !! needed (`ierr = -2, -3`).
-      use daskr_sparskit, only: amudia, roscal
+      use daskr_sparskit, only: amudia, ilut, ilutp, roscal
 
       class(ilu_preconditioner), intent(inout) :: self
       real(dp), intent(in) :: rewt(*)
@@ -376,10 +317,15 @@ contains
          end if
 
          ! Compute ILU decomposition.
-         call ilu_factorize(neq, nnzmx, self%jac, self%jac_ja, self%jac_ia, self%ju, &
-                            self%plu, self%jlu, self%rwk1, self%iwk1, self%lenplumx, &
-                            o%tolilut, o%lfil, o%permtol, o%method, self%iperm, &
-                            ierr)
+         if (o%method == ILU_METHOD_ILUT) then
+            call ilut(neq, self%jac, self%jac_ja, self%jac_ia, o%lfil, o%tolilut, &
+                      self%plu, self%jlu, self%ju, self%lenplumx, self%rwk1, &
+                      self%iwk1, ierr)
+         else
+            call ilutp(neq, self%jac, self%jac_ja, self%jac_ia, o%lfil, o%tolilut, &
+                       o%permtol, neq, self%plu, self%jlu, self%ju, self%lenplumx, &
+                       self%rwk1, self%iwk1, self%iperm, ierr)
+         end if
          stop_res = (ierr == -2) .or. (ierr == -3)
 
       end associate

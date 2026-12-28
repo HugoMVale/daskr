@@ -187,82 +187,6 @@ contains
 
    end subroutine set_grouping
 
-   impure subroutine rbg_factor(t, mx, mp, mpd, ngx, ngy, jxr, jyr, u, r0, rblock, &
-                                r1, rewt, cj, bd, ipbd, data, ierr)
-   !! Kernel of `rbg_preconditioner%factorize`: generates and factorizes the diagonal blocks
-   !! of the groups, for a mesh with `mx` points in the direction x and `mp` variables per
-   !! point, the first `mpd` of them differential, and `ngx` by `ngy` groups with the
-   !! representative points `jxr`, `jyr`. `u` is perturbed and restored.
-      use daskr_linpack, only: dgefa
-
-      real(dp), intent(in) :: t
-      integer, intent(in) :: mx
-      integer, intent(in) :: mp
-      integer, intent(in) :: mpd
-      integer, intent(in) :: ngx
-      integer, intent(in) :: ngy
-      integer, intent(in) :: jxr(:)
-      integer, intent(in) :: jyr(:)
-      real(dp), intent(inout) :: u(*)
-      real(dp), intent(in) :: r0(*)
-      procedure(rblock_t) :: rblock
-      type(c_ptr), intent(in) :: data
-      real(dp), intent(inout) :: r1(*)
-      real(dp), intent(in) :: rewt(*)
-      real(dp), intent(in) :: cj
-      real(dp), intent(out) :: bd(*)
-      integer, intent(out) :: ipbd(*)
-      integer, intent(inout) :: ierr
-
-      integer :: i, ibd, idiag, ig, igx, igy, iip, j, j0, j00, js, jx, jy, mpsq, mxmp
-      real(dp) :: del, dfac, fac, uj, srur
-
-      srur = sqrt(epsilon(one))
-      mpsq = mp*mp
-      mxmp = mx*mp
-
-      ! Make MP calls to RBLOCK to approximate each diagonal block of dR/du.
-      dfac = 1e-2_dp
-      ibd = 0
-      do igy = 1, ngy
-         jy = jyr(igy)
-         j00 = (jy - 1)*mxmp
-         do igx = 1, ngx
-            jx = jxr(igx)
-            j0 = j00 + (jx - 1)*mp
-            do js = 1, mp
-               j = j0 + js
-               uj = u(j)
-               del = max(srur*abs(uj), dfac/rewt(j))
-               u(j) = u(j) + del
-               fac = -one/del
-               call rblock(t, jx, jy, u(j0 + 1), r1, data)
-               do i = 1, mp
-                  bd(ibd + i) = (r1(i) - r0(j0 + i))*fac
-               end do
-               u(j) = uj
-               ibd = ibd + mp
-            end do
-         end do
-      end do
-
-      ! Add matrix CJ*Id, and do LU decomposition on blocks.
-      ibd = 1
-      iip = 1
-      do ig = 1, ngx*ngy
-         idiag = ibd
-         do i = 1, mp
-            if (i <= mpd) bd(idiag) = bd(idiag) + cj
-            idiag = idiag + (mp + 1)
-         end do
-         call dgefa(bd(ibd), mp, mp, ipbd(iip), ierr)
-         if (ierr /= 0) exit
-         ibd = ibd + mpsq
-         iip = iip + mp
-      end do
-
-   end subroutine rbg_factor
-
    pure subroutine rbg_solve(mx, my, mp, ngx, jigx, jigy, b, bd, ipbd)
    !! Kernel of `rbg_preconditioner%solve`.
       use daskr_linpack, only: dgesl
@@ -429,7 +353,8 @@ contains
    impure subroutine rbg_preconditioner_factorize(self, system, r0, ierr)
    !! Generates the block-diagonal matrix \(c_J I_d - \partial R/ \partial u\) by
    !! difference quotients, one block per group, and factorizes each block ([[dgefa]]).
-   !!
+      use daskr_linpack, only: dgefa
+
       class(rbg_preconditioner), intent(inout) :: self
       type(newton_system), intent(inout) :: system
          !! Current point.
@@ -437,6 +362,9 @@ contains
          !! Current value of the vector \(R(t,u)\), of size `ns*mx*my`.
       integer, intent(out) :: ierr
          !! `0` success; `k > 0` zero pivot; `-99` not initialized or wrong size.
+
+      integer :: i, ibd, idiag, ig, igx, igy, iip, j, j0, js, jx, jy, ns
+      real(dp) :: del, dfac, fac, srur, uj
 
       ierr = 0
       self%factored = .false.
@@ -449,9 +377,49 @@ contains
          return
       end if
       self%uw = system%y
-      call rbg_factor(system%t, self%mx, self%ns, self%nsd, self%nxg, self%nyg, &
-                      self%jxr, self%jyr, self%uw, r0, self%rblock, self%r1, &
-                      system%weights, system%cj, self%bd, self%ipbd, system%data, ierr)
+      ns = self%ns
+      srur = sqrt(epsilon(one))
+      dfac = 1e-2_dp
+
+      ! Make NS calls to RBLOCK to approximate each diagonal block of dR/du, at the
+      ! representative point of the group. (`uw` is perturbed and restored)
+      ibd = 0
+      do igy = 1, self%nyg
+         jy = self%jyr(igy)
+         do igx = 1, self%nxg
+            jx = self%jxr(igx)
+            j0 = ((jy - 1)*self%mx + jx - 1)*ns
+            do js = 1, ns
+               j = j0 + js
+               uj = self%uw(j)
+               del = max(srur*abs(uj), dfac/system%weights(j))
+               self%uw(j) = self%uw(j) + del
+               fac = -one/del
+               call self%rblock(system%t, jx, jy, self%uw(j0 + 1), self%r1, system%data)
+               do i = 1, ns
+                  self%bd(ibd + i) = (self%r1(i) - r0(j0 + i))*fac
+               end do
+               self%uw(j) = uj
+               ibd = ibd + ns
+            end do
+         end do
+      end do
+
+      ! Add matrix CJ*Id, and do LU decomposition on blocks.
+      ibd = 1
+      iip = 1
+      do ig = 1, self%nxg*self%nyg
+         idiag = ibd
+         do i = 1, ns
+            if (i <= self%nsd) self%bd(idiag) = self%bd(idiag) + system%cj
+            idiag = idiag + (ns + 1)
+         end do
+         call dgefa(self%bd(ibd), ns, ns, self%ipbd(iip), ierr)
+         if (ierr /= 0) exit
+         ibd = ibd + ns**2
+         iip = iip + ns
+      end do
+
       self%factored = ierr == 0
 
    end subroutine rbg_preconditioner_factorize
