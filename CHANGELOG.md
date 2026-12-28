@@ -35,6 +35,9 @@ change.
 
 ### Fixed
 
+- `solve` and `step` (Fortran) set `t` to 0 on illegal input. A loop on `t` could then begin again from 0.
+  Now `t` is unchanged, as `y` and `ydot`, and as in C. `correct_initial` does not change `y` and
+  `ydot` either; they were undefined.
 - `klu_solver`: a copy of a solver already in use, such as that of `get_linear_solver`, shared its
   memory of KLU, which was released twice.
 - `set_max_order`: after it raised the maximum order, the solver could choose the order of the next
