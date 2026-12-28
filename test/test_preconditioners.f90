@@ -34,6 +34,7 @@ program test_preconditioners
    call test_banded_sizes()
    call test_rb_sizes()
    call test_rb_setup()
+   call test_rb_failures()
    call test_zero_component()
 
    call finish('test_preconditioners')
@@ -1096,6 +1097,48 @@ contains
          call check(all(b1 == b2) .eqv. i == 1, 'rbg setup: rblock receives the data')
       end do
    end subroutine test_rb_setup
+
+   impure subroutine test_rb_failures()
+   !! `setup` returns the `ierr` of `rblock`, from the calls for the reaction vector (6)
+   !! and from those for the blocks (3 for each group), and `solve` is then refused.
+      integer, parameter :: n = 18
+      type(rbd_preconditioner) :: d
+      type(rbg_preconditioner) :: g
+      real(dp) :: u(n), ydot(n), rewt(n), r0(n), b(n)
+      integer, target :: fail(2)
+      integer :: i, ierr, k
+      integer, parameter :: calls(4) = [1, 6, 7, 15], flags(2) = [2, -3]
+      call make_state(n, u, ydot, rewt)
+      call reaction_vector(2, 3, 3, 0.3_dp, u, r0)
+      call init(d, 2, 3, 3, 2, failing_rates, ierr)
+      call init(g, 2, 3, 3, 2, 1, 3, failing_rates, ierr)
+      do i = 1, size(flags)
+         do k = 1, size(calls)
+            fail = 0
+            call setup(d, res_new, c_loc(fail), n, 0.3_dp, u, ydot, r0, rewt, 0.1_dp, &
+                       5.0_dp, ierr)
+            call check(ierr == 0 .and. fail(2) == -24, 'rbd: 6 + 18 calls of rblock')
+            fail = [flags(i), calls(k)]
+            call setup(d, res_new, c_loc(fail), n, 0.3_dp, u, ydot, r0, rewt, 0.1_dp, &
+                       5.0_dp, ierr)
+            call check(ierr == flags(i) .and. fail(2) == 0, 'rbd: rblock fails')
+            b = 1
+            call solve(d, b, ierr)
+            call check(ierr == -99 .and. all(b == 1), 'rbd: solve after rblock failed')
+            fail = 0
+            call setup(g, res_new, c_loc(fail), n, 0.3_dp, u, ydot, r0, rewt, 0.1_dp, &
+                       5.0_dp, ierr)
+            call check(ierr == 0 .and. fail(2) == -15, 'rbg: 6 + 9 calls of rblock')
+            fail = [flags(i), calls(k)]
+            call setup(g, res_new, c_loc(fail), n, 0.3_dp, u, ydot, r0, rewt, 0.1_dp, &
+                       5.0_dp, ierr)
+            call check(ierr == flags(i) .and. fail(2) == 0, 'rbg: rblock fails')
+            b = 1
+            call solve(g, b, ierr)
+            call check(ierr == -99 .and. all(b == 1), 'rbg: solve after rblock failed')
+         end do
+      end do
+   end subroutine test_rb_failures
 
    impure subroutine test_zero_component()
    !! An algebraic variable that is zero, with a zero derivative: the increment of the

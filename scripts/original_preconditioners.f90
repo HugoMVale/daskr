@@ -169,7 +169,9 @@ contains
       integer, intent(in) :: jx, jy
       real(dp), intent(in) :: uxy(*)
       real(dp), intent(out) :: rxy(*)
-      call rates(t, jx, jy, uxy, rxy, c_null_ptr)
+      integer :: ierr
+      ierr = 0
+      call rates(3, t, jx, jy, uxy, rxy, ierr, c_null_ptr)
    end subroutine rblock
 
 end module preconditioner_expected

@@ -1956,14 +1956,16 @@ contains
 
    end subroutine test_out_of_memory
 
-   impure subroutine rblock(t, jx, jy, uxy, rxy, data)
+   impure subroutine rblock(ns, t, jx, jy, uxy, rxy, ierr, data)
    !! Never called.
+      integer, intent(in) :: ns
       real(dp), intent(in) :: t
       integer, intent(in) :: jx, jy
-      real(dp), intent(in) :: uxy(*)
-      real(dp), intent(out) :: rxy(*)
+      real(dp), intent(in) :: uxy(ns)
+      real(dp), intent(out) :: rxy(ns)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
-      rxy(1) = uxy(1)
+      rxy = uxy
    end subroutine rblock
 
    impure subroutine oom_then_normal(s, cb, cfg, name, t2, y2, yd2)

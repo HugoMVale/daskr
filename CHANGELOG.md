@@ -31,6 +31,9 @@ change.
   `daskr_user_solver`: `daskr_user_dense_solver`, `daskr_user_banded_solver`, `daskr_user_sparse_solver`,
   `daskr_user_matrix_functions` and `daskr_user_sparse_functions`.
   [Migration](https://hugomvale.github.io/daskr/page/migration.html) has the old names.
+- **Breaking, Fortran**: the routine `rblock` of `rbd_preconditioner` and `rbg_preconditioner` has the
+  arguments `rblock(ns, t, jx, jy, uxy, rxy, ierr, data)`. With `ierr`, it can report a failure, as the
+  other procedures of the problem: a positive value to try a smaller step, a negative one to stop.
 - The oldest version of gfortran that is tested is 13, instead of 12.
 - `set_max_order` (in C, `daskr_set_max_order`) never accepts an order above the `max_order` of
   `initialize`. With a direct solver, it accepted 3 even if `max_order` was 1 or 2.

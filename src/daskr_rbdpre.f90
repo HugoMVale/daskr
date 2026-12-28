@@ -90,7 +90,8 @@ module daskr_rbdpre
    !!
    !! Error flags `ierr` of `setup` and `solve`: `0` success; `k > 0` a zero pivot was
    !! found at the `k`-th stage in one of the LU factorizations (recoverable); `-99` the
-   !! object is not initialized or the size of an argument is wrong.
+   !! object is not initialized or the size of an argument is wrong. If `rblock` fails,
+   !! `setup` returns its `ierr`.
       private
       integer, public :: mx = 0
          !! Number of mesh points in x-direction, `>= 1`.
@@ -202,7 +203,8 @@ contains
       real(dp), intent(in) :: r0(:)
          !! Current value of the vector \(R(t,u)\), of size `ns*mx*my`.
       integer, intent(out) :: ierr
-         !! `0` success; `k > 0` zero pivot; `-99` not initialized or wrong size.
+         !! `0` success; `k > 0` zero pivot; `-99` not initialized or wrong size; or that
+         !! of `rblock`, if it failed.
 
       call self%points%factorize(system, r0, ierr)
 

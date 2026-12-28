@@ -98,7 +98,7 @@ not needed any more.
 | `ilu_preconditioner`: `init(neq, options, ierr)` | `krylov_solver(ilu_preconditioner(options))` |
 | `rbd_preconditioner`: `init(mx, my, ns, nsd, ierr)` | `krylov_solver(rbd_preconditioner(mx, my, ns, nsd, rblock))` |
 | `rbg_preconditioner`: `init(mx, my, ns, nsd, nxg, nyg, ierr)` | `krylov_solver(rbg_preconditioner(mx, my, ns, nsd, nxg, nyg, rblock))` |
-| `rblock(t, jx, jy, uxy, rxy)` | `rblock(t, jx, jy, uxy, rxy, data)`, with the user data |
+| `rblock(t, jx, jy, uxy, rxy)` | `rblock(ns, t, jx, jy, uxy, rxy, ierr, data)`, with the error flag and the user data |
 | component `nre` | `nre_precond` of `solver%statistics()` |
 
 ### Your own preconditioner

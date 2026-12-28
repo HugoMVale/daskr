@@ -63,19 +63,24 @@ module daskr_rbgpre
    public :: rblock_t, rbg_preconditioner
 
    abstract interface
-      impure subroutine rblock_t(t, jx, jy, uxy, rxy, data)
+      impure subroutine rblock_t(ns, t, jx, jy, uxy, rxy, ierr, data)
       !! User routine that computes a single block of \(R\).
          import :: c_ptr, dp
+         integer, intent(in) :: ns
+            !! Number of PDE variables, the size of the block.
          real(dp), intent(in) :: t
             !! Current independent variable.
          integer, intent(in) :: jx
             !! Spatial index in x-direction.
          integer, intent(in) :: jy
             !! Spatial index in y-direction.
-         real(dp), intent(in) :: uxy(*)
-            !! Block of `ns` dependent variables at spatial point `(jx,jy)`.
-         real(dp), intent(out) :: rxy(*)
+         real(dp), intent(in) :: uxy(ns)
+            !! Block of dependent variables at spatial point `(jx,jy)`.
+         real(dp), intent(out) :: rxy(ns)
             !! Block `(jx,jy)` of \(R\).
+         integer, intent(inout) :: ierr
+            !! `0` on entry. Set it to a positive value if `uxy` is illegal: the solver
+            !! tries a smaller step; to a negative value to stop the integration.
          type(c_ptr), value :: data
             !! User data.
       end subroutine rblock_t
@@ -88,7 +93,8 @@ module daskr_rbgpre
    !!
    !! Error flags `ierr` of `setup` and `solve`: `0` success; `k > 0` a zero pivot was
    !! found at the `k`-th stage in one of the LU factorizations (recoverable); `-99` the
-   !! object is not initialized or the size of an argument is wrong.
+   !! object is not initialized or the size of an argument is wrong. If `rblock` fails,
+   !! `setup` returns its `ierr`.
       private
       integer, public :: mx = 0
          !! Number of mesh points in x-direction, `>= 1`.
@@ -335,14 +341,17 @@ contains
 
       integer :: j, jx, jy
 
+      self%factored = .false.
       ierr = -99
       if (.not. self%ready .or. system%neq /= self%ns*self%mx*self%my) return
+      ierr = 0
       self%uw = system%y
       j = 1
       do jy = 1, self%my
          do jx = 1, self%mx
-            call self%rblock(system%t, jx, jy, self%uw(j), self%r0(j), &
+            call self%rblock(self%ns, system%t, jx, jy, self%uw(j), self%r0(j), ierr, &
                              system%data)
+            if (ierr /= 0) return
             j = j + self%ns
          end do
       end do
@@ -361,7 +370,8 @@ contains
       real(dp), intent(in) :: r0(:)
          !! Current value of the vector \(R(t,u)\), of size `ns*mx*my`.
       integer, intent(out) :: ierr
-         !! `0` success; `k > 0` zero pivot; `-99` not initialized or wrong size.
+         !! `0` success; `k > 0` zero pivot; `-99` not initialized or wrong size; or that
+         !! of `rblock`, if it failed.
 
       integer :: i, ibd, idiag, ig, igx, igy, iip, j, j0, js, jx, jy, ns
       real(dp) :: del, dfac, fac, srur, uj
@@ -395,7 +405,9 @@ contains
                del = max(srur*abs(uj), dfac/system%weights(j))
                self%uw(j) = self%uw(j) + del
                fac = -one/del
-               call self%rblock(system%t, jx, jy, self%uw(j0 + 1), self%r1, system%data)
+               call self%rblock(ns, system%t, jx, jy, self%uw(j0 + 1), self%r1, ierr, &
+                                system%data)
+               if (ierr /= 0) return
                do i = 1, ns
                   self%bd(ibd + i) = (self%r1(i) - r0(j0 + i))*fac
                end do
