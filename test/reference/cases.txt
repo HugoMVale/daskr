@@ -134,3 +134,6 @@ fd_del_band
 nl_ires2_old
 nl_psol_old
 expo_tstop_dist_inter
+expo_tstop_dist_far
+expo_tstop_step_near
+expo_tstop_step_far

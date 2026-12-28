@@ -56,7 +56,9 @@ With fpm, `fpm test` runs the Fortran tests (not the C ones);
 - **`original/solver/ddaskr.f` decides what is correct**, not the current code: parts of `src/`
   were translated without sufficient tests, and errors have been found. If you find a difference,
   report it; do not adapt a test to it.
-- Do not change reference data to make a test pass.
+- Do not change reference data to make a test pass. `scripts/make_reference.sh` generates
+  `test/reference/` and `test/*_expected.txt` with the original DASKR; run it after a change of
+  their cases or tests.
 - Stay within the files that your task names. Report other problems instead of fixing them.
 - Do not edit `original/` or generated directories (`_site/`, `build*/`).
 - Unless you are the orchestrator, do not commit, push, or switch branches.

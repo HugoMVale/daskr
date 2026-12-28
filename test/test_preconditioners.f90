@@ -1,159 +1,22 @@
-module preconditioners_m
-!! Procedures for [[test_preconditioners]]: the preconditioner types against the legacy
-!! procedures, bit by bit.
-
-   use iso_c_binding, only: c_ptr, c_loc, c_f_pointer, c_null_ptr
-   use iso_fortran_env, only: real64
-   use daskr, only: banded_preconditioner, ilu_options, ilu_preconditioner, &
-                    rbd_preconditioner, rbg_preconditioner, ILU_METHOD_ILUT, &
-                    ILU_METHOD_ILUTP
-   implicit none
-   integer, parameter :: dp = real64
-   private
-
-   public :: residual_core, res_new, make_state, rates, scaled_rates, &
-             reaction_vector, rhs_vector, problem_t
-
-   type :: problem_t
-      !! Grid `mx` by `neq/mx` and the diffusion coefficient.
-      integer :: neq = 0
-      integer :: mx = 0
-      real(dp) :: kappa = 1.0_dp
-      integer :: fail = 0
-         !! `ierr` returned by `res_new`.
-      integer :: ncalls = 0
-      integer :: zero_row = 0
-         !! If not `0`: `res_new` makes this row of the residual constant.
-   end type problem_t
-
-contains
-
-   pure subroutine residual_core(neq, mx, kappa, t, y, ydot, delta)
-   !! Diffusion on a grid `mx` by `neq/mx`, with a nonlinear reaction.
-      integer, intent(in) :: neq, mx
-      real(dp), intent(in) :: kappa, t, y(neq), ydot(neq)
-      real(dp), intent(out) :: delta(neq)
-      integer :: i, ix, iy, my
-      real(dp) :: lap
-      my = neq/mx
-      do i = 1, neq
-         ix = mod(i - 1, mx) + 1
-         iy = (i - 1)/mx + 1
-         lap = 0
-         if (ix > 1) lap = lap + (y(i - 1) - y(i))
-         if (ix < mx) lap = lap + (y(i + 1) - y(i))
-         if (iy > 1) lap = lap + (y(i - mx) - y(i))
-         if (iy < my) lap = lap + (y(i + mx) - y(i))
-         delta(i) = ydot(i) - kappa*lap + 0.1_dp*y(i)**2 + t*y(i)
-      end do
-   end subroutine residual_core
-
-   impure subroutine res_new(neq, t, y, ydot, cj, delta, ierr, data)
-      integer, intent(in) :: neq
-      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
-      real(dp), intent(out) :: delta(neq)
-      integer, intent(inout) :: ierr
-      type(c_ptr), value :: data
-      type(problem_t), pointer :: p
-      call c_f_pointer(data, p)
-      p%ncalls = p%ncalls + 1
-      call residual_core(neq, p%mx, p%kappa, t, y, ydot, delta)
-      if (p%zero_row /= 0) delta(p%zero_row) = 1.0_dp
-      if (p%fail /= 0) ierr = p%fail
-   end subroutine res_new
-
-   pure subroutine make_state(neq, y, ydot, rewt)
-      integer, intent(in) :: neq
-      real(dp), intent(out) :: y(neq), ydot(neq), rewt(neq)
-      integer :: i
-      do i = 1, neq
-         y(i) = 1.0_dp + 0.1_dp*i + 0.3_dp*sin(1.7_dp*i)
-         ydot(i) = 0.2_dp*cos(0.9_dp*i)
-         rewt(i) = 1.0_dp/(1e-3_dp*abs(y(i)) + 1e-5_dp)
-      end do
-   end subroutine make_state
-
-   pure subroutine rhs_vector(neq, k, b)
-   !! `k = 1..neq`: unit vector; `k > neq`: a deterministic vector.
-      integer, intent(in) :: neq, k
-      real(dp), intent(out) :: b(neq)
-      integer :: i
-      if (k <= neq) then
-         b = 0
-         b(k) = 1
-      else
-         do i = 1, neq
-            b(i) = sin(0.37_dp*i*(k - neq)) + 0.5_dp
-         end do
-      end if
-   end subroutine rhs_vector
-
-   pure subroutine rates(t, jx, jy, uxy, rxy, data)
-   !! Reaction of a food-web-like system with 3 variables per point, the last algebraic.
-      real(dp), intent(in) :: t
-      integer, intent(in) :: jx, jy
-      real(dp), intent(in) :: uxy(*)
-      real(dp), intent(out) :: rxy(*)
-      type(c_ptr), value :: data
-      rxy(1) = uxy(1)*(1.0_dp - 0.5_dp*uxy(2) - 0.1_dp*uxy(3)) + 0.01_dp*jx
-      rxy(2) = uxy(2)*(0.3_dp*uxy(1) - 0.7_dp) + 0.01_dp*jy + 0.001_dp*t
-      rxy(3) = uxy(1) + uxy(2)*uxy(2) - (1.0_dp + 0.1_dp*jx)*uxy(3)
-   end subroutine rates
-
-   impure subroutine scaled_rates(t, jx, jy, uxy, rxy, data)
-   !! `rates` times the number that `data` points to.
-      real(dp), intent(in) :: t
-      integer, intent(in) :: jx, jy
-      real(dp), intent(in) :: uxy(*)
-      real(dp), intent(out) :: rxy(*)
-      type(c_ptr), value :: data
-      real(dp), pointer :: factor
-      call c_f_pointer(data, factor)
-      call rates(t, jx, jy, uxy, rxy, data)
-      rxy(1:3) = factor*rxy(1:3)
-   end subroutine scaled_rates
-
-   pure subroutine reaction_vector(mx, my, ns, t, u, r)
-      integer, intent(in) :: mx, my, ns
-      real(dp), intent(in) :: t, u(*)
-      real(dp), intent(out) :: r(*)
-      integer :: jx, jy, j0
-      j0 = 0
-      do jy = 1, my
-         do jx = 1, mx
-            call rates(t, jx, jy, u(j0 + 1), r(j0 + 1), c_null_ptr)
-            j0 = j0 + ns
-         end do
-      end do
-   end subroutine reaction_vector
-
-end module preconditioners_m
-
 program test_preconditioners
 !! The types banded_preconditioner, ilu_preconditioner, rbd_preconditioner and
-!! rbg_preconditioner against the legacy procedures (same inputs; setup and solve results
-!! equal bit by bit), the error flags, and two objects of the same type used alternately.
-!!
-!! The results of the legacy procedures (`pjac_banpre`, `psol_banpre`, ...) are in
-!! `test/preconditioners_expected.txt`, in the order of the calls: the procedures wrote
-!! them before they were removed: `DASKR_PRE_RECORD=file` with the test of commit
-!! 31546c9. The current code cannot write it, so these cases must not change. The test
-!! runs from the root of the repository. The solutions are compared bit by bit with
-!! `DASKR_STRICT=1` (debug, like the recording), otherwise to a relative
+!! rbg_preconditioner against the procedures of the original DASKR (same inputs; see
+!! [[preconditioner_expected]]), the error flags, and two objects of the same type used
+!! alternately. The test runs from the root of the repository. The solutions are compared
+!! bit by bit with `DASKR_STRICT=1` (debug, like the original code), otherwise to a relative
 !! 1e-8.
 
    use iso_c_binding, only: c_loc
-   use iso_fortran_env, only: int64, real64
+   use iso_fortran_env, only: real64
    use preconditioner_calls, only: factorize, init, nre_counted => nre, setup, solve
-   use preconditioners_m
+   use preconditioner_expected, only: banded_expected, ilu_expected, rb_expected
+   use preconditioner_problems
    use test_utils, only: check, finish
    use daskr, only: banded_preconditioner, ilu_options, ilu_preconditioner, &
                     rbd_preconditioner, rbg_preconditioner, ILU_METHOD_ILUT, &
                     ILU_METHOD_ILUTP
    implicit none
    integer, parameter :: dp = real64
-
-   character(len=*), parameter :: expected_file = 'test/preconditioners_expected.txt'
 
    call test_banded()
    call test_ilu()
@@ -324,34 +187,6 @@ contains
       call check(ie1 /= 0 .and. ie2 == -1, 'ilu: storage of J exceeded')
    end subroutine test_ilu
 
-   impure subroutine banded_expected(neq, ml, mu, x, ierr, sol)
-      integer, intent(in) :: neq, ml, mu
-      real(dp), intent(in) :: x(:, :)
-      integer, intent(out) :: ierr
-      real(dp), intent(out) :: sol(:, :)
-      integer :: nre
-      call expected_result('banded', ierr, nre, sol)
-   end subroutine banded_expected
-
-   impure subroutine ilu_expected(neq, mx, o, x, ierr, sol, nre)
-      integer, intent(in) :: neq, mx
-      type(ilu_options), intent(in) :: o
-      real(dp), intent(in) :: x(:, :)
-      integer, intent(out) :: ierr, nre
-      real(dp), intent(out) :: sol(:, :)
-      call expected_result('ilu', ierr, nre, sol)
-   end subroutine ilu_expected
-
-   impure subroutine rb_expected(grouped, mx, my, ns, nsd, nxg, nyg, x, ierr, sol)
-      logical, intent(in) :: grouped
-      integer, intent(in) :: mx, my, ns, nsd, nxg, nyg
-      real(dp), intent(in) :: x(:, :)
-      integer, intent(out) :: ierr
-      real(dp), intent(out) :: sol(:, :)
-      integer :: nre
-      call expected_result(merge('rbg', 'rbd', grouped), ierr, nre, sol)
-   end subroutine rb_expected
-
    impure logical function same(a, b)
    !! `a` equals `b` bit by bit, with `DASKR_STRICT=1`; otherwise to a relative 1e-8.
       real(dp), intent(in) :: a(:, :), b(:, :)
@@ -363,38 +198,6 @@ contains
          same = maxval(abs(a - b)) <= 1e-8_dp*maxval(abs(b))
       end if
    end function same
-
-   impure subroutine expected_result(tag, ierr, nre, sol)
-   !! The next result of the legacy procedures in `expected_file`; its tag and size must
-   !! match.
-      character(len=*), intent(in) :: tag
-      integer, intent(out) :: ierr, nre
-      real(dp), intent(out) :: sol(:, :)
-      character(len=8) :: tag_read
-      integer :: n1, n2, ios
-      integer(int64) :: r(size(sol))
-      integer, save :: unit = 0
-      logical, save :: opened = .false.
-      if (.not. opened) then
-         open (newunit=unit, file=expected_file, status='old', action='read', iostat=ios)
-         if (ios /= 0) then
-            print '(a)', 'test_preconditioners: cannot open '//expected_file// &
-               ' (run from the root of the repository)'
-            error stop 1
-         end if
-         opened = .true.
-      end if
-      read (unit, *, iostat=ios) tag_read, ierr, nre, n1, n2
-      if (ios /= 0 .or. tag_read /= tag .or. n1 /= size(sol, 1) &
-          .or. n2 /= size(sol, 2)) then
-         print '(a)', 'test_preconditioners: the record of '//expected_file// &
-            ' is not "'//tag//'": the cases changed'
-         error stop 1
-      end if
-      read (unit, '(*(z16,1x))') r
-      sol = reshape(transfer(r, 0.0_dp, size(sol)), shape(sol))
-   end subroutine expected_result
-
 
    impure subroutine rbd_new(mx, my, ns, nsd, x, ierr, sol, pre)
       integer, intent(in) :: mx, my, ns, nsd

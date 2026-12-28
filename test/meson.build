@@ -17,14 +17,24 @@ tests = [
   'solver_types',
 ]
 
+# The modules `*_expected` read `test/*_expected.txt`, data generated with the original solver
+# (`scripts/make_reference.sh`)
 foreach t : tests
   test_sources = files('test_@0@.f90'.format(t.underscorify()), 'test_utils.f90')
   if t == 'solver_types'
     test_sources += files('solver_problem.f90')
-  elif t == 'api' or t == 'capi'
+  elif t == 'api'
+    test_sources += files('api_options.f90', 'api_problems.f90', 'api_expected.f90')
+  elif t == 'capi'
     test_sources += files('api_options.f90')
-  elif t == 'preconditioners' or t == 'sparskit'
+  elif t == 'preconditioners'
+    test_sources += files(
+      'preconditioner_calls.f90', 'preconditioner_problems.f90', 'preconditioner_expected.f90',
+    )
+  elif t == 'sparskit'
     test_sources += files('preconditioner_calls.f90')
+  elif t == 'krylov_solver'
+    test_sources += files('krylov_problem.f90', 'krylov_expected.f90')
   endif
   exe = executable(
     'test-@0@'.format(t),
