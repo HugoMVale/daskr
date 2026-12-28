@@ -358,13 +358,16 @@ module daskr_capi
 
    type :: c_memory
    !! Memory of a linear solver or preconditioner of the user: the last argument of its
-   !! functions. An object that is copied never owns memory. The types with this component
-   !! have a final procedure that calls `release`.
+   !! functions. The types with this component have a final procedure that calls
+   !! `release`. Only the object for which `initialize` created the memory releases it,
+   !! not a copy of this object: the compiler can make one, and finalize both (gfortran
+   !! does, for the result of a function).
       type(c_ptr) :: data = c_null_ptr
          !! Data of the constructor.
       type(c_ptr) :: pointer = c_null_ptr
-      logical :: owned = .false.
-         !! `initialize` of the user created it.
+      type(c_ptr) :: owner = c_null_ptr
+         !! Address of the object for which `initialize` of the user created `pointer`;
+         !! else `c_null_ptr`.
       type(c_funptr) :: destroy = c_null_funptr
          !! `solver_destroy_c` for the memory that is owned.
    contains
@@ -602,7 +605,7 @@ contains
 
    impure subroutine c_memory_create(self, initialize, destroy, neq, ierr, matrix)
    !! Calls the `initialize` of the user. Without it, the memory is `data`.
-      class(c_memory), intent(inout) :: self
+      class(c_memory), intent(inout), target :: self
       type(c_funptr), intent(in) :: initialize
          !! `solver_initialize_c`, or `matrix_initialize_c` if `matrix` is present; or
          !! `c_null_funptr`.
@@ -631,22 +634,24 @@ contains
       end if
       if (ierr > 0) ierr = 1
       if (ierr < 0) ierr = -1
-      self%owned = ierr == 0
+      if (ierr == 0) self%owner = c_loc(self%data)
       self%destroy = destroy
    end subroutine c_memory_create
 
    impure subroutine c_memory_release(self)
-   !! Calls the `destroy` of the user for the memory that `initialize` created.
-      class(c_memory), intent(inout) :: self
+   !! Calls the `destroy` of the user for the memory that `initialize` created, unless
+   !! `self` is a copy of the object that owns it.
+      class(c_memory), intent(inout), target :: self
 
       procedure(solver_destroy_c), pointer :: f
 
-      if (self%owned .and. c_associated(self%destroy)) then
+      if (c_associated(self%owner, c_loc(self%data)) &
+          .and. c_associated(self%destroy)) then
          call c_f_procpointer(self%destroy, f)
          call f(self%pointer)
       end if
       self%pointer = c_null_ptr
-      self%owned = .false.
+      self%owner = c_null_ptr
    end subroutine c_memory_release
 
    impure subroutine c_preconditioner_initialize(self, neq, ierr)

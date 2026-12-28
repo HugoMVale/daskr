@@ -5,7 +5,8 @@ module solver_problem
    use iso_c_binding, only: c_null_ptr, c_ptr
    use iso_fortran_env, only: real64
    use daskr, only: base_linear_solver, daskr_config, daskr_solver, &
-      daskr_statistics, daskr_status, DASKR_IC_ALGEBRAIC
+      daskr_statistics, daskr_status, DASKR_IC_ALGEBRAIC, DASKR_ILLEGAL_COPY, &
+      DASKR_ILLEGAL_INPUT, DASKR_ILLEGAL_NOT_INITIALIZED
    implicit none
    private
 
@@ -15,7 +16,7 @@ module solver_problem
    real(dp), parameter, public :: coeff = 0.1_dp*(m - 1)**2
    real(dp), parameter, public :: tol = 1.0e-6_dp
 
-   public :: interior, integrate, jac, sparse_pattern, sparse_jac
+   public :: copies_refused, interior, integrate, jac, sparse_pattern, sparse_jac
 
 contains
 
@@ -183,5 +184,100 @@ contains
          if (associated(current)) allocate (used, source=current)
       end if
    end subroutine integrate
+
+   impure function copies_refused(linear_solver) result(ok)
+   !! A solver that was assigned returns an error until `initialize`, and the original
+   !! goes on. Under Valgrind, this also tests that no memory is released twice. (No copy
+   !! of a type with a solver as a component: the solver refuses, but gfortran loses the
+   !! memory of a temporary object.)
+      class(base_linear_solver), intent(in) :: linear_solver
+      logical :: ok
+
+      type(daskr_solver) :: a, b
+      type(daskr_status) :: status
+      real(dp) :: t, y(neq), ydot(neq)
+
+      ok = .true.
+      call new_solver(linear_solver, a)
+      call new_solver(linear_solver, b)
+      call expect(a, 0.1_dp, .true.)
+
+      ! Over a solver in use: every call that returns a status refuses
+      b = a
+      call expect(b, 0.1_dp, .false.)
+      y = 0
+      ydot = 0
+      ok = ok .and. refused(b%start(0.0_dp, y, ydot))
+      ok = ok .and. refused(b%step(0.1_dp, t, y, ydot))
+      ok = ok .and. refused(b%correct_initial(0.1_dp))
+      ok = ok .and. refused(b%set_max_step(0.1_dp))
+      ok = ok .and. refused(b%set_max_order(5))
+      call expect(a, 0.2_dp, .true.)
+      call new_solver(linear_solver, b)
+      call expect(b, 0.1_dp, .true.)
+
+      ! The result of a function
+      b = returned_solver(linear_solver)
+      call expect(b, 0.1_dp, .false.)
+
+      ! Itself
+      a = a
+      call expect(a, 0.3_dp, .false.)
+
+      ! A failed `initialize` replaces the reason
+      status = a%initialize(res, 0, daskr_config())
+      status = a%start(0.0_dp, y, ydot)
+      ok = ok .and. status%detail == DASKR_ILLEGAL_NOT_INITIALIZED
+
+   contains
+
+      pure function refused(status)
+         type(daskr_status), intent(in) :: status
+         logical :: refused
+         refused = status%code == DASKR_ILLEGAL_INPUT &
+                   .and. status%detail == DASKR_ILLEGAL_COPY
+      end function refused
+
+      impure subroutine expect(solver, tout, success)
+         type(daskr_solver), intent(inout) :: solver
+         real(dp), intent(in) :: tout
+         logical, intent(in) :: success
+         status = solver%solve(tout, t, y, ydot)
+         if (success) then
+            ok = ok .and. status%ok()
+         else
+            ok = ok .and. refused(status)
+         end if
+      end subroutine expect
+
+   end function copies_refused
+
+   impure subroutine new_solver(linear_solver, solver)
+   !! A started solver of the problem. (If it fails, so does the next `solve`.)
+      class(base_linear_solver), intent(in) :: linear_solver
+      type(daskr_solver), intent(inout) :: solver
+
+      type(daskr_config) :: config
+      type(daskr_status) :: status
+      real(dp) :: y0(neq), zeros(neq), delta(neq)
+      integer :: k, ierr
+
+      config%rtol = [tol]
+      config%atol = [tol]
+      y0 = [(merge(1.0_dp, 0.0_dp, interior(k)), k=1, neq)]
+      ierr = 0
+      zeros = 0
+      call res(neq, 0.0_dp, y0, zeros, 0.0_dp, delta, ierr, c_null_ptr)
+      status = solver%initialize(res, neq, config, linear_solver=linear_solver)
+      if (status%ok()) status = solver%start(0.0_dp, y0, -delta)
+   end subroutine new_solver
+
+   impure function returned_solver(linear_solver) result(solver)
+   !! What a user must not do. gfortran copies the result, and finalizes both objects.
+      class(base_linear_solver), intent(in) :: linear_solver
+      type(daskr_solver) :: solver
+
+      call new_solver(linear_solver, solver)
+   end function returned_solver
 
 end module solver_problem

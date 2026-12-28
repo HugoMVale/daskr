@@ -102,3 +102,4 @@ The names and values are the same in Fortran and C.
 | `DASKR_ILLEGAL_NULL_POINTER` | 51 | a required pointer argument, or a required pointer of the configuration, is NULL (C) |
 | `DASKR_ILLEGAL_REENTRANT_CALL` | 52 | a procedure of the problem called the solver that was calling it |
 | `DASKR_ILLEGAL_ORDER_CHANGE` | 54 | `set_max_order`: the order is below that of the next step, or above the value given to `initialize` |
+| `DASKR_ILLEGAL_COPY` | 55 | the solver was assigned (`b = a`), but a solver cannot be copied (Fortran) |

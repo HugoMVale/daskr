@@ -13,6 +13,10 @@ How to change a program that uses an older version, or the original DASKR (Fortr
 - `banded_preconditioner` and `ilu_preconditioner` calculate the matrix with other increments of the
   finite differences. The numbers of steps and iterations change, and the solution within the tolerances.
 
+- Fortran: a `daskr_solver` cannot be copied. After `b = a`, the calls of `b` return the reason
+  `DASKR_ILLEGAL_COPY`, until `initialize`. Replace a function that returns a solver,
+  `solver = new_solver()`, by a subroutine with an `intent(inout)` argument, `call new_solver(solver)`.
+
 ## From 0.3.0, in C
 
 `DASKR_ABI_VERSION` is 3: compile the program again.

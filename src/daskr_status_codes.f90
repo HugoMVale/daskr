@@ -98,6 +98,8 @@ module daskr_status_codes
    integer, parameter, public :: DASKR_ILLEGAL_ORDER_CHANGE = 54
       !! `set_max_order`: the order is below that of the next step, or above the value of
       !! `initialize`
+   integer, parameter, public :: DASKR_ILLEGAL_COPY = 55
+      !! the solver was assigned (`b = a`), but a solver cannot be copied
 
    ! Codes of the Fortran API
    integer, parameter, public :: DASKR_SUCCESS = 0
@@ -310,6 +312,8 @@ contains
          text = 'an initial value, tout or tstop is not a finite number'
       case (DASKR_ILLEGAL_ORDER_CHANGE)
          text = 'the maximum order is below the order in use, or above that of initialize'
+      case (DASKR_ILLEGAL_COPY)
+         text = 'a solver cannot be copied (b = a): call initialize'
       case (DASKR_ILLEGAL_REENTRANT_CALL)
          text = 'a callback called a method of the solver that is calling it'
       case (DASKR_ILLEGAL_PRECONDITIONER)

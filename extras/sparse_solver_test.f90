@@ -2,7 +2,7 @@ module sparse_solver_test
 !! The tests of a sparse solver of `extras`, against the dense solver of the library.
 
    use daskr, only: base_linear_solver, daskr_statistics, daskr_status, sparse_solver
-   use solver_problem, only: dp, integrate, neq, tol
+   use solver_problem, only: copies_refused, dp, integrate, neq, tol
    use test_utils, only: check
    implicit none
    private
@@ -44,6 +44,8 @@ contains
       call integrate(.false., y2, s, status, copy)
       call check(status%ok(), 'copy alone: status')
       call check(maxval(abs(y1 - y2)) < 10*tol, 'copy alone: solution')
+
+      call check(copies_refused(differences), 'copies of a daskr_solver refused')
    end subroutine run
 
 end module sparse_solver_test

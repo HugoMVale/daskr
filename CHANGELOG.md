@@ -17,6 +17,9 @@ change.
 
 ### Changed
 
+- **Breaking, Fortran API**: a `daskr_solver` cannot be copied. After `b = a`, also if `a` is the result
+  of a function, the calls of `b` return the new reason `DASKR_ILLEGAL_COPY`, until `initialize`.
+  [Migration](https://hugomvale.github.io/daskr/page/migration.html) says what to do instead.
 - **Breaking, C API**: `DASKR_ABI_VERSION` is 3. `daskr_krylov_options` and `daskr_ilu_options` have a
   member `size`, and `daskr_krylov_options_defaults` and `daskr_ilu_options_defaults` receive it. So
   new options will not break programs that are already compiled.
@@ -37,6 +40,8 @@ change.
 
 - `klu_solver`: a copy of a solver already in use, such as that of `get_linear_solver`, shared its
   memory of KLU, which was released twice.
+- `klu_solver` and `superlu_solver`: if a function returned an initialized `daskr_solver`, the memory of
+  the C library was released twice. So it was after `b = a`.
 - `set_max_order`: after it raised the maximum order, the solver could choose the order of the next
   step with an error estimate from values that no step had computed. The number of steps after such
   a call can change. Inherited from DASKR.

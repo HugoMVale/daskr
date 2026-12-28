@@ -330,7 +330,8 @@ program test_api
       banded_preconditioner, ilu_options, ilu_preconditioner, rbd_preconditioner, &
       rbg_preconditioner
    use daskr_status_codes, only: DASKR_ILLEGAL_AFTER_FAILURE, DASKR_ILLEGAL_ATOL, &
-      DASKR_ILLEGAL_CALLBACK, DASKR_ILLEGAL_KRYLOV_TOLERANCE, DASKR_ILLEGAL_H0, &
+      DASKR_ILLEGAL_CALLBACK, DASKR_ILLEGAL_COPY, DASKR_ILLEGAL_KRYLOV_TOLERANCE, &
+      DASKR_ILLEGAL_H0, &
       DASKR_ILLEGAL_HMAX, DASKR_ILLEGAL_IC_AFTER_STEP, DASKR_ILLEGAL_IC_CONTROLS, &
       DASKR_ILLEGAL_CONSTRAINTS, DASKR_ILLEGAL_ALGEBRAIC, &
       DASKR_ILLEGAL_KRYLOV_ORTHOGONALIZATION, DASKR_ILLEGAL_KRYLOV_MAX_DIMENSION, &
@@ -1777,6 +1778,7 @@ contains
       call same_value(DASKR_ILLEGAL_SIZE, 43, 'DASKR_ILLEGAL_SIZE')
       call same_value(DASKR_ILLEGAL_OPTION, 44, 'DASKR_ILLEGAL_OPTION')
       call same_value(DASKR_ILLEGAL_ORDER_CHANGE, 54, 'DASKR_ILLEGAL_ORDER_CHANGE')
+      call same_value(DASKR_ILLEGAL_COPY, 55, 'DASKR_ILLEGAL_COPY')
       call text_is(daskr_status(DASKR_ILLEGAL_INPUT, DASKR_ILLEGAL_ORDER_CHANGE), &
                    'illegal input: the maximum order is below the order in use, or '// &
                    'above that of initialize', &
@@ -1799,7 +1801,7 @@ contains
    !! The texts of the reasons of illegal input: not empty, and all different.
       integer, parameter :: reasons(*) = &
          [2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, &
-          26, 27, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 52, 54]
+          26, 27, 30, 31, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 52, 54, 55]
       character(len=DASKR_MESSAGE_LEN) :: texts(size(reasons) + 1)
       type(daskr_status) :: st
       integer :: i, j

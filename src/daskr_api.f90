@@ -18,7 +18,8 @@ module daskr_api
    use daskr_stats, only: daskr_statistics
    use daskr_status_codes, only: daskr_status, DASKR_ILLEGAL_INPUT, &
       DASKR_INITIAL_CONDITIONS, DASKR_OUT_OF_MEMORY, DASKR_ILLEGAL_ATOL, &
-      DASKR_ILLEGAL_CALLBACK, DASKR_ILLEGAL_HMAX, DASKR_ILLEGAL_IC_AFTER_STEP, &
+      DASKR_ILLEGAL_CALLBACK, DASKR_ILLEGAL_COPY, DASKR_ILLEGAL_HMAX, &
+      DASKR_ILLEGAL_IC_AFTER_STEP, &
       DASKR_ILLEGAL_IC_CONTROLS, DASKR_ILLEGAL_CONSTRAINTS, DASKR_ILLEGAL_ALGEBRAIC, &
       DASKR_ILLEGAL_LINEAR_SOLVER, DASKR_ILLEGAL_MAX_ORDER, DASKR_ILLEGAL_NEQ, &
       DASKR_ILLEGAL_NOT_INITIALIZED, DASKR_ILLEGAL_NOT_STARTED, DASKR_ILLEGAL_NROOTS, &
@@ -117,8 +118,15 @@ module daskr_api
    type :: daskr_solver
    !! Solver of systems \(G(t, y, \dot{y}) = 0\). It owns `y` and `ydot`, which `solve`
    !! and `step` copy to the arguments.
+   !!
+   !! A solver cannot be copied. After `b = a`, the calls of `b` return the reason
+   !! `DASKR_ILLEGAL_COPY`, until `initialize`; `a` does not change. This is also so if
+   !! `a` is the result of a function. Do not use `allocate (b, source=a)`: it is not an
+   !! assignment, and gives no error.
       private
       logical :: initialized = .false.
+      logical :: assigned = .false.
+         !! `self = other` was executed after the last `initialize`.
       logical :: started = .false.
       logical :: failed = .false.
          !! The last call failed, and the integration cannot go on.
@@ -157,6 +165,8 @@ module daskr_api
       procedure :: statistics => daskr_solver_statistics
       procedure :: tolerances => daskr_solver_tolerances
       procedure :: get_linear_solver => daskr_solver_get_linear_solver
+      procedure, private :: assign => daskr_solver_assign
+      generic :: assignment(=) => assign
       final :: daskr_solver_final
    end type daskr_solver
 
@@ -230,6 +240,7 @@ contains
          status = illegal(DASKR_ILLEGAL_REENTRANT_CALL)
          return
       end if
+      self%assigned = .false.
       self%initialized = .false.
       self%started = .false.
       self%failed = .false.
@@ -366,6 +377,19 @@ contains
       if (allocated(self%ydot)) deallocate (self%ydot)
       if (allocated(self%jroot)) deallocate (self%jroot)
    end subroutine free_vectors
+
+   pure subroutine daskr_solver_assign(self, other)
+   !! `self = other`. The linear solver can hold resources that two objects must not
+   !! share, such as pointers to the memory of a C library, so that this is an error,
+   !! which the next call of `self` returns. (Nothing is released here: in `a = a`,
+   !! gfortran can pass a temporary object with the same arrays.)
+      class(daskr_solver), intent(inout) :: self
+      class(daskr_solver), intent(in) :: other
+
+      self%assigned = .true.
+      associate (unused => other)
+      end associate
+   end subroutine daskr_solver_assign
 
    impure subroutine release_solver(self)
    !! Frees what a failed initialization allocated: the solver is neither initialized nor
@@ -590,6 +614,10 @@ contains
          status = illegal(DASKR_ILLEGAL_REENTRANT_CALL)
          return
       end if
+      if (self%assigned) then
+         status = illegal(DASKR_ILLEGAL_COPY)
+         return
+      end if
       if (.not. self%initialized) then
          status = illegal(DASKR_ILLEGAL_NOT_INITIALIZED)
          return
@@ -734,14 +762,16 @@ contains
    end function daskr_solver_step
 
    pure function check_ready(self) result(status)
-   !! Illegal input if the solver is running, not initialized or not started, or if the
-   !! last call failed; else `code = 0`.
+   !! Illegal input if the solver is running, assigned, not initialized or not started,
+   !! or if the last call failed; else `code = 0`.
       type(daskr_solver), intent(in) :: self
       type(daskr_status) :: status
 
       status = daskr_status()
       if (self%busy) then
          status = illegal(DASKR_ILLEGAL_REENTRANT_CALL)
+      else if (self%assigned) then
+         status = illegal(DASKR_ILLEGAL_COPY)
       else if (.not. self%initialized) then
          status = illegal(DASKR_ILLEGAL_NOT_INITIALIZED)
       else if (.not. self%started) then
