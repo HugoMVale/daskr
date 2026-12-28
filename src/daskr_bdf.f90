@@ -78,8 +78,7 @@ contains
    end subroutine bdf_init
 
    impure subroutine bdf_step(t, y, ydot, neq, problem, stats, solver, h, wt, vt, &
-                              first_step, idid, bdf, newton, hmin, uround, epli, &
-                              epscon, nonneg)
+                              first_step, idid, bdf, newton, hmin, epli, nonneg)
 
    !! This routine solves a system of differential/algebraic equations of the form:
    !!
@@ -126,13 +125,9 @@ contains
          !! is also a work array of the step; `e` is the error accumulation vector.
       real(dp), intent(in) :: hmin
          !! Minimum step size.
-      real(dp), intent(in) :: uround
-         !! Unit roundoff.
       real(dp), intent(in) :: epli ! @note: not the same as 'epslin'!
          !! Convergence test constant for the iterative solution of linear systems
          !! ([[daskr_config]]: `krylov_tolerance`).
-      real(dp), intent(in) :: epscon
-         !! Tolerance for convergence of the Newton iteration.
       logical, intent(in) :: nonneg
          !! Impose nonnegativity constraints on the solution.
 
@@ -224,7 +219,7 @@ contains
 
          call nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, &
                               first_step, idid, bdf%phi, bdf%gamma, newton, bdf%cj, &
-                              cjlast, uround, epli, epscon, kp1, nonneg, iernls)
+                              cjlast, epli, kp1, nonneg, iernls)
 
          if (iernls == 0) then
 

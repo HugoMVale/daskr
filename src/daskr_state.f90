@@ -5,7 +5,7 @@ module daskr_state
 !! [[solver_state]]. The comments name the arguments of DASKR (`info`, `iwork`,
 !! `rwork`) that correspond to the options and the state.
 
-   use daskr_kinds, only: dp, zero, one
+   use daskr_kinds, only: dp, zero, one, uround
    use iso_fortran_env, only: int64
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
@@ -17,7 +17,7 @@ module daskr_state
       DASKR_ILLEGAL_TSTOP_BEHIND_T, DASKR_ILLEGAL_TSTOP_BEHIND_TOUT, DASKR_ILLEGAL_WEIGHT
    use daskr_norms, only: error_weights, weighted_rms_norm, invert_weights
    use daskr_bdf, only: bdf_init, bdf_state, bdf_interpolate, bdf_step
-   use daskr_nonlinear, only: newton_init, newton_state
+   use daskr_nonlinear, only: epcon, newton_init, newton_state
    use daskr_linear_solver, only: linear_solver
    use daskr_initial, only: ic_solve
    use daskr_roots, only: root_check, root_init, root_state
@@ -125,10 +125,6 @@ module daskr_state
          !! Step size of the next step.
       real(dp) :: h_phi = zero
          !! Before the first step: the step size of `phi(:, 2) = h*ydot`.
-      real(dp) :: uround = zero
-         !! Unit roundoff.
-      real(dp) :: epcon = zero
-         !! Convergence test constant of the Newton iteration.
       integer(int64) :: nstl = 0
          !! Number of steps taken at the start of the current call.
       logical :: first_step = .true.
@@ -271,24 +267,23 @@ contains
          !! argument with polymorphic components.
 
       logical :: finished
-      real(dp) :: h, tn, tstop
+      real(dp) :: h, tn
 
-      tstop = zero
       h = zero
       tn = zero
 
       ! Prepare the integration. If this is enough to return, `finished` is set.
       if (self%first_step) then
          call start_first_call(self, solver, problem, t, tout, y, ydot, rtol, atol, &
-                               idid, jroot, tn, h, tstop, ierr, finished)
+                               idid, jroot, tn, h, ierr, finished)
       else
          call start_continuation(self, problem, t, tout, y, ydot, idid, jroot, tn, h, &
-                                 tstop, ierr, finished)
+                                 ierr, finished)
       end if
       if (ierr /= 0) return
       if (.not. finished) then
          call integrate(self, solver, problem, t, tout, y, ydot, rtol, atol, idid, &
-                        jroot, tn, h, tstop)
+                        jroot, tn, h)
       end if
       self%root_returned = idid == DASKR_ROOT_FOUND
    end subroutine solver_state_run
@@ -298,7 +293,7 @@ contains
    !--------------------------------------------------------------------------------------
 
    impure subroutine start_first_call(state, solver, problem, t, tout, y, ydot, rtol, &
-                                      atol, idid, jroot, tn, h, tstop, ierr, finished)
+                                      atol, idid, jroot, tn, h, ierr, finished)
    !! First call: sets the initial step size, the error weights and `phi`, and computes
    !! the unknown initial components of `y` and `ydot`, if requested. If it is enough
    !! to return (initial condition calculation failed, or `stop_after_ic`), it does so
@@ -312,16 +307,15 @@ contains
       real(dp), intent(inout) :: rtol(:), atol(:)
       integer, intent(inout) :: idid
       integer, intent(inout) :: jroot(:)
-      real(dp), intent(out) :: tn, h, tstop
+      real(dp), intent(out) :: tn, h
       integer, intent(out) :: ierr
       logical, intent(out) :: finished
 
       integer :: ier, irt
-      real(dp) :: h0, hmin, tdist, uround
+      real(dp) :: h0, hmin, tdist
 
       ierr = 0
       finished = .false.
-      tstop = zero
       h = zero
       h0 = zero
       tn = t
@@ -334,12 +328,8 @@ contains
          return
       end if
 
-      ! Compute unit roundoff and `hmin`.
-      uround = epsilon(one)
-      state%uround = uround
+      ! Compute `hmin`.
       hmin = 4.0_dp*uround*max(abs(t), abs(tout))
-
-      state%epcon = 0.33_dp
 
       ! Check initial interval to see that it is long enough.
       tdist = abs(tout - t)
@@ -348,7 +338,7 @@ contains
          return
       end if
 
-      call check_first_stepsize(state, t, tout, tdist, ydot, h0, tstop, ierr)
+      call check_first_stepsize(state, t, tout, tdist, ydot, h0, ierr)
       if (ierr /= 0) return
 
       if (state%config%ic_mode /= 0) then
@@ -382,7 +372,7 @@ contains
             return
          end if
 
-         call reset_first_stepsize(state, t, tout, tdist, ydot, h0, tstop)
+         call reset_first_stepsize(state, t, tout, tdist, ydot, h0)
 
       end if
 
@@ -404,7 +394,7 @@ contains
       if (state%nrt /= 0) then
          state%newton%delta = ydot(1:state%neq) ! only as a work array
          call root_check(1, problem, state%stats, state%nrt, state%neq, t, tout, y, &
-                         ydot, state%bdf, state%roots, jroot, irt, state%uround)
+                         ydot, state%bdf, state%roots, jroot, irt)
          if (irt <= -3) then
             call roots_failed(state, irt, tn, y, ydot, h, t, idid)
             finished = .true.
@@ -418,14 +408,15 @@ contains
       end if
    end subroutine start_first_call
 
-   pure subroutine check_first_stepsize(state, t, tout, tdist, ydot, h0, tstop, ierr)
+   pure subroutine check_first_stepsize(state, t, tout, tdist, ydot, h0, ierr)
    !! Sets the initial step size `h0`, to be used by `bdf_step` or `ic_solve`,
    !! depending on `ic_mode`, and checks it against `hmax` and `tstop`.
       type(solver_state), intent(in) :: state
       real(dp), intent(in) :: t, tout, tdist, ydot(:)
       real(dp), intent(out) :: h0
-      real(dp), intent(inout) :: tstop
       integer, intent(out) :: ierr
+
+      real(dp) :: tstop
 
       ierr = 0
       if (state%config%h0_given) then
@@ -458,7 +449,7 @@ contains
       end if
    end subroutine check_first_stepsize
 
-   pure subroutine reset_first_stepsize(state, t, tout, tdist, ydot, h0, tstop)
+   pure subroutine reset_first_stepsize(state, t, tout, tdist, ydot, h0)
    !! Resets the initial step size to be used by `bdf_step`, after the initial condition
    !! calculation. Uses `h0`, if this was input. Otherwise, recomputes it, with the new
    !! `ydot`. It is adjusted to meet the `hmax` and `tstop` bounds. Unlike
@@ -466,7 +457,8 @@ contains
       type(solver_state), intent(in) :: state
       real(dp), intent(in) :: t, tout, tdist, ydot(:)
       real(dp), intent(out) :: h0
-      real(dp), intent(inout) :: tstop
+
+      real(dp) :: tstop
 
       if (state%config%h0_given) then
          h0 = state%config%h0
@@ -566,7 +558,7 @@ contains
       real(dp) :: epconi, tscale
 
       nwt = 1
-      epconi = state%config%epin*state%epcon
+      epconi = state%config%epin*epcon
       ! For use in stopping tests, pass `tscale = tdist` if `index = 0`.
       tscale = zero
       if (state%config%all_differential) tscale = tdist
@@ -608,7 +600,7 @@ contains
    end subroutine call_ic_solve
 
    impure subroutine start_continuation(state, problem, t, tout, y, ydot, idid, jroot, &
-                                        tn, h, tstop, ierr, finished)
+                                        tn, h, ierr, finished)
    !! Continuation call: checks for a root near `tn`, and the stop conditions before
    !! taking a step. If one of them is enough to return, it does so and sets `finished`.
    !! Adjusts `h` if necessary to meet the `hmax` bound.
@@ -620,7 +612,6 @@ contains
       integer, intent(inout) :: idid
       integer, intent(inout) :: jroot(:)
       real(dp), intent(out) :: tn, h
-      real(dp), intent(inout) :: tstop
       integer, intent(out) :: ierr
       logical, intent(out) :: finished
 
@@ -634,7 +625,7 @@ contains
       if (state%nrt /= 0) then
          ! Check for a zero of `r` near `tn`.
          call root_check(2, problem, state%stats, state%nrt, state%neq, tn, tout, y, &
-                         ydot, state%bdf, state%roots, jroot, irt, state%uround)
+                         ydot, state%bdf, state%roots, jroot, irt)
          if (irt <= -3) then
             call roots_failed(state, irt, tn, y, ydot, h, t, idid)
             finished = .true.
@@ -658,8 +649,7 @@ contains
          return
       end if
 
-      call stop_tests_before_step(state, tout, tn, y, ydot, t, h, idid, tstop, finished, &
-                                  ierr)
+      call stop_tests_before_step(state, tout, tn, y, ydot, t, h, idid, finished, ierr)
       if (ierr /= 0) return
       if (finished) call success_return(state, tn, t, h)
    end subroutine start_continuation
@@ -669,7 +659,7 @@ contains
    !--------------------------------------------------------------------------------------
 
    impure subroutine integrate(state, solver, problem, t, tout, y, ydot, rtol, atol, &
-                               idid, jroot, tn, h, tstop)
+                               idid, jroot, tn, h)
    !! Loop of the integration steps: checks for too many steps, updates the error
    !! weights, checks for too much accuracy requested, computes the minimum step size,
    !! calls the one-step integrator, and tests for roots and for the stop conditions.
@@ -684,7 +674,6 @@ contains
       integer, intent(inout) :: idid
       integer, intent(inout) :: jroot(:)
       real(dp), intent(inout) :: tn, h
-      real(dp), intent(in) :: tstop
 
       integer :: ier, irt
       logical :: done, ok
@@ -719,7 +708,7 @@ contains
          end if
 
          ! Compute minimum stepsize.
-         hmin = 4.0_dp*state%uround*max(abs(tn), abs(tout))
+         hmin = 4.0_dp*uround*max(abs(tn), abs(tout))
 
          ! Test `h` vs. `hmax`.
          if (state%config%use_hmax) call apply_hmax(state%config%hmax, h)
@@ -734,7 +723,7 @@ contains
          if (state%nrt /= 0) then
             ! Check for a zero of `r` near `tn`.
             call root_check(3, problem, state%stats, state%nrt, state%neq, tn, tout, y, &
-                            ydot, state%bdf, state%roots, jroot, irt, state%uround)
+                            ydot, state%bdf, state%roots, jroot, irt)
             if (irt <= -3) then
                call roots_failed(state, irt, tn, y, ydot, h, t, idid)
                return
@@ -746,7 +735,7 @@ contains
             end if
          end if
 
-         call stop_tests_after_step(state, tout, tn, tstop, y, ydot, t, h, idid, done)
+         call stop_tests_after_step(state, tout, tn, y, ydot, t, h, idid, done)
          if (done) then
             call success_return(state, tn, t, h)
             return
@@ -766,10 +755,10 @@ contains
       real(dp) :: r
 
       r = weighted_rms_norm(state%neq, state%bdf%phi(:, 1), state%wt)*100.0_dp* &
-          state%uround
+          uround
       ok = r <= one
       if (ok) return
-      if (.not. (r <= huge(one))) r = 1/state%uround ! The norm overflowed
+      if (.not. (r <= huge(one))) r = 1/uround ! The norm overflowed
       if (state%config%vector_tolerances) then
          do i = 1, state%neq
             rtol(i) = r*rtol(i)
@@ -810,7 +799,7 @@ contains
 
       call bdf_step(tn, y, ydot, state%neq, problem, state%stats, solver, h, state%wt, &
                     state%vt, first_step, idid, state%bdf, state%newton, hmin, &
-                    state%uround, state%config%epli, state%epcon, state%config%nonneg)
+                    state%config%epli, state%config%nonneg)
       state%first_step = first_step
    end subroutine take_step
 
@@ -818,8 +807,8 @@ contains
    ! Stop tests
    !--------------------------------------------------------------------------------------
 
-   pure subroutine stop_tests_before_step(state, tout, tn, y, ydot, t, h, idid, tstop, &
-                                          done, ierr)
+   pure subroutine stop_tests_before_step(state, tout, tn, y, ydot, t, h, idid, done, &
+                                          ierr)
    !! Continuation call: checks the stop conditions before taking a step. If `tout`,
    !! the next step (intermediate-output mode) or `tstop` was reached, interpolates, sets
    !! `t` and `idid`, and `done`. Otherwise, it adjusts `h` not to step over `tstop`.
@@ -828,19 +817,18 @@ contains
       real(dp), intent(inout) :: y(:), ydot(:)
       real(dp), intent(inout) :: t, h
       integer, intent(inout) :: idid
-      real(dp), intent(inout) :: tstop
       logical, intent(out) :: done
       integer, intent(out) :: ierr
 
       integer :: code
-      real(dp) :: tnext
+      real(dp) :: tnext, tstop
 
       ierr = 0
       done = .false.
       code = DASKR_TOUT_REACHED
+      tstop = state%config%tstop
 
       if (state%config%use_tstop) then
-         tstop = state%config%tstop
          if ((tn - tstop)*h > zero) then
             ierr = DASKR_ILLEGAL_TSTOP_BEHIND_T
             return
@@ -871,7 +859,7 @@ contains
       if (done .or. .not. state%config%use_tstop) return
 
       ! Check whether we are within roundoff of `tstop`.
-      if (abs(tn - tstop) > 100.0_dp*state%uround*(abs(tn) + abs(h))) then
+      if (abs(tn - tstop) > 100.0_dp*uround*(abs(tn) + abs(h))) then
          tnext = tn + h
          if ((tnext - tstop)*h > zero) then
             h = tstop - tn
@@ -883,25 +871,25 @@ contains
       end if
    end subroutine stop_tests_before_step
 
-   pure subroutine stop_tests_after_step(state, tout, tn, tstop, y, ydot, t, h, idid, &
-                                         done)
+   pure subroutine stop_tests_after_step(state, tout, tn, y, ydot, t, h, idid, done)
    !! Checks the stop conditions after a successful step: `tstop` (if used), then `tout`,
    !! then the intermediate-output mode. (DASKR returns at `tstop` also if the step passed a
    !! `tout` before it; then the next call can go backwards.) If one is met, interpolates, sets `t` and `idid`,
    !! and `done`. Otherwise, it adjusts `h` not to step over `tstop`.
       type(solver_state), intent(in) :: state
-      real(dp), intent(in) :: tout, tn, tstop
+      real(dp), intent(in) :: tout, tn
       real(dp), intent(inout) :: y(:), ydot(:)
       real(dp), intent(inout) :: t, h
       integer, intent(inout) :: idid
       logical, intent(out) :: done
 
-      real(dp) :: tnext
+      real(dp) :: tnext, tstop
 
       done = .true.
+      tstop = state%config%tstop
       if (state%config%use_tstop .and. .not. ((tstop - tout)*h > zero &
                                               .and. (tn - tout)*h >= zero)) then
-         if (abs(tn - tstop) <= 100.0_dp*state%uround*(abs(tn) + abs(h))) then
+         if (abs(tn - tstop) <= 100.0_dp*uround*(abs(tn) + abs(h))) then
             call interpolate_output(state, tstop, DASKR_TSTOP_REACHED, tn, y, ydot, t, &
                                     idid)
             return
