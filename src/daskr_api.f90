@@ -372,7 +372,7 @@ contains
 
       call free_vectors(self)
       call release_state(self%state)
-      if (allocated(self%options%icnstr)) deallocate (self%options%icnstr)
+      if (allocated(self%options%ic%icnstr)) deallocate (self%options%ic%icnstr)
       if (allocated(self%options%id)) deallocate (self%options%id)
       call release_linear_solver(self%linear_solver)
       call release_linear_solver(self%current%solver)
@@ -502,14 +502,14 @@ contains
       logical :: uses_id
       real(dp) :: epin
 
-      allocate (opt%icnstr(neq), opt%id(neq), stat=ierr)
+      allocate (opt%ic%icnstr(neq), opt%id(neq), stat=ierr)
       if (ierr /= 0) then
          ierr = 1
-         if (allocated(opt%icnstr)) deallocate (opt%icnstr)
+         if (allocated(opt%ic%icnstr)) deallocate (opt%ic%icnstr)
          if (allocated(opt%id)) deallocate (opt%id)
          return
       end if
-      opt%icnstr = 0
+      opt%ic%icnstr = 0
       opt%id = 1
       opt%iterative = iterative
 
@@ -521,10 +521,10 @@ contains
       opt%max_order = config%max_order
       opt%max_steps = config%max_steps
       opt%nonneg = config%nonnegative
-      opt%constrained = allocated(config%constraints)
-      if (opt%constrained) opt%icnstr = config%constraints
+      opt%ic%constrained = allocated(config%constraints)
+      if (opt%ic%constrained) opt%ic%icnstr = config%constraints
       opt%exclude_algebraic = config%exclude_algebraic
-      opt%ic_mode = config%initial_conditions
+      opt%ic%mode = config%initial_conditions
       uses_id = config%initial_conditions == DASKR_IC_ALGEBRAIC &
                 .or. config%exclude_algebraic
       if (uses_id) then
@@ -540,14 +540,14 @@ contains
       if (config%initial_max_jacobians /= 0) mxnj = config%initial_max_jacobians
       if (config%initial_max_h /= 0) mxnh = config%initial_max_h
       if (config%initial_newton_factor /= zero) epin = config%initial_newton_factor
-      opt%mxnit = mxnit
-      opt%mxnj = mxnj
-      opt%mxnh = mxnh
-      opt%lsoff = .not. config%initial_line_search
-      opt%epin = epin
-      opt%stptol = default_stptol()
+      opt%ic%mxnit = mxnit
+      opt%ic%mxnj = mxnj
+      opt%ic%mxnh = mxnh
+      opt%ic%lsoff = .not. config%initial_line_search
+      opt%ic%epin = epin
+      opt%ic%stptol = default_stptol()
       if (config%initial_step_tolerance /= zero) then
-         opt%stptol = config%initial_step_tolerance
+         opt%ic%stptol = config%initial_step_tolerance
       end if
    end subroutine make_options
 
@@ -655,7 +655,7 @@ contains
          if (size(ydot) /= self%neq) status = illegal(DASKR_ILLEGAL_SIZE)
       end if
       if (status%code /= 0) return
-      if (self%options%ic_mode == DASKR_IC_NONE) then
+      if (self%options%ic%mode == DASKR_IC_NONE) then
          status = illegal(DASKR_ILLEGAL_OPTION)
          return
       end if
@@ -812,11 +812,11 @@ contains
          c%stop_after_ic = ic_only
 
          if (self%first_call) then
-            c%ic_mode = self%options%ic_mode
-            if (self%ic_done) c%ic_mode = DASKR_IC_NONE
+            c%ic%mode = self%options%ic%mode
+            if (self%ic_done) c%ic%mode = DASKR_IC_NONE
             ! Checks of the first call that need `t`, `tout` and `y`
-            if (c%constrained) then
-               call check_initial_constraints(self%neq, self%y, c%icnstr, iret)
+            if (c%ic%constrained) then
+               call check_initial_constraints(self%neq, self%y, c%ic%icnstr, iret)
                if (iret /= 0) then
                   status = illegal(DASKR_ILLEGAL_Y_CONSTRAINTS)
                   return
