@@ -266,7 +266,7 @@ creates and `daskr_initialize` receives:
 | `daskr_user_sparse_solver(neq, colptr, rowind, jac, &functions, data)` | direct, sparse matrix, with the factorization of another library: see [below](#sparse-solvers) |
 | `daskr_klu_solver(neq, colptr, rowind, jac)` | the same with KLU, in the separate library `daskr_klu` |
 | `daskr_superlu_solver(neq, colptr, rowind, jac)` | the same with SuperLU, in the separate library `daskr_superlu` |
-| `daskr_user_solver(&functions, data)` | your own, see [below](#writing-a-linear-solver-experimental) |
+| `daskr_user_solver(&functions, data)` | your own, see [below](#writing-a-linear-solver) |
 
 `jac` evaluates the matrix; if it is `NULL`, the matrix is approximated by finite differences.
 The options of the Krylov method are a `daskr_krylov_options` (`max_dimension`,
@@ -415,7 +415,7 @@ daskr_preconditioner *p = daskr_user_preconditioner(&f, &my_diagonal);
   help (a singular matrix); a negative value to stop the integration. If `daskr_eval_residual`
   returns another value than 0, return it.
 
-## Writing a linear solver (experimental)
+## Writing a linear solver
 
 A solver that uses the structure of the matrix, or another library, can be written in C too.
 Its table, `daskr_user_solver_functions`, has the same functions, with the iteration matrix

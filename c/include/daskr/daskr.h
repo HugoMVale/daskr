@@ -726,7 +726,7 @@ DASKR_EXTERN daskr_linear_solver *daskr_user_sparse_solver(
     const daskr_user_sparse_functions *functions, void *data);
 
 /**
- * @brief Linear solver of the user (experimental: the interface can still change).
+ * @brief Linear solver of the user.
  *
  * @param functions  Its functions (copied); required (daskr_initialize() reports NULL as
  *                   illegal).
