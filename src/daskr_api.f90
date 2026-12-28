@@ -75,7 +75,9 @@ module daskr_api
          !! All components of the solution must be non-negative, during the
          !! integration: after each converged corrector iteration, negative components
          !! are set to zero if the change is small in the error norm; otherwise the
-         !! step is retried with a smaller step size. It applies to all components.
+         !! step is retried with a smaller step size. It applies to all components. The
+         !! solutions between two steps, which are interpolated, are limited in the same
+         !! way. (`ydot` is not.)
       integer, allocatable :: constraints(:)
          !! If allocated, `neq` sign constraints, one per component: `0` none, `1`
          !! `y >= 0`, `2` `y > 0`, `-1` `y <= 0`, `-2` `y < 0`. They act only on the
@@ -563,6 +565,7 @@ contains
       if (ierr /= 0) return
       call copy_options(self%state%config, self%options)
       self%state%bdf%maxord = self%options%max_order
+      self%state%bdf%nonneg = self%options%nonneg
    end subroutine build_state
 
    impure function daskr_solver_start(self, t0, y0, ydot0) result(status)

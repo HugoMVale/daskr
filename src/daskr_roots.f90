@@ -4,7 +4,7 @@ module daskr_roots
    use daskr_kinds, only: dp, zero, half, one, two, uround
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
-   use daskr_bdf, only: bdf_state, bdf_interpolate
+   use daskr_bdf, only: bdf_solution, bdf_state, limit_to_nonnegative
    implicit none
    private
 
@@ -126,7 +126,7 @@ contains
       h = bdf%psi(1)
 
       ! Evaluate R at the initial T; check for zero values.
-      call bdf_interpolate(tn, root%t0, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+      call bdf_solution(bdf, tn, root%t0, y, yp)
       root%tstart = root%t0
       root%active = .true.
       root%direction = 0
@@ -147,6 +147,7 @@ contains
       do i = 1, problem%neq
          y(i) = y(i) + temp2*bdf%phi(i, 2)
       end do
+      call limit_to_nonnegative(bdf, y)
       call root_evaluate(problem, stats, root%t0, y, yp, root%r0, irt)
       if (irt == -3) then
          ! The point is only a guess: it can be outside of the domain of R, where the
@@ -216,7 +217,7 @@ contains
       if (root%found) then
          ! If a root was found on the previous step, evaluate R(T0). (Also after later
          ! returns, as DASKR does; then R0 is already known)
-         call bdf_interpolate(tn, root%t0, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+         call bdf_solution(bdf, tn, root%t0, y, yp)
          call root_evaluate(problem, stats, root%t0, y, yp, root%rx, irt)
          if (irt /= 0) return
       end if
@@ -230,13 +231,13 @@ contains
             if ((tout - tn)*h < zero .and. (tnext - tout)*h > zero) return
             root%t0 = tnext
             if ((root%t0 - tn)*h < zero) then
-               call bdf_interpolate(tn, root%t0, y, yp, problem%neq, bdf%kold, bdf%phi, &
-                                    bdf%psi)
+               call bdf_solution(bdf, tn, root%t0, y, yp)
             else
                temp2 = temp1/h
                do i = 1, problem%neq
                   y(i) = y(i) + temp2*bdf%phi(i, 2)
                end do
+               call limit_to_nonnegative(bdf, y)
             end if
             call root_evaluate(problem, stats, root%t0, y, yp, root%r0, irt)
             if (irt /= 0) return
@@ -315,7 +316,7 @@ contains
          ! can be so small that its change is lost by rounding) is not searched until it
          ! is nonzero.
          root%t0 = root%tstart + 0.1_dp*(tn - root%tstart)
-         call bdf_interpolate(tn, root%t0, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+         call bdf_solution(bdf, tn, root%t0, y, yp)
          call root_evaluate(problem, stats, root%t0, y, yp, root%r0, irt)
          if (irt /= 0) return
          root%active = abs(root%r0) > zero
@@ -377,7 +378,7 @@ contains
          t1 = tout
          if ((t1 - root%t0)*h <= zero) return
       end if
-      call bdf_interpolate(tn, t1, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+      call bdf_solution(bdf, tn, t1, y, yp)
       call root_evaluate(problem, stats, t1, y, yp, root%r1, irt)
       if (irt /= 0) return
 
@@ -399,7 +400,7 @@ contains
       do
          call root_locate(problem%nrt, hminr, jflag, t1, x, jroot, root)
          if (jflag > 1) exit
-         call bdf_interpolate(tn, x, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+         call bdf_solution(bdf, tn, x, y, yp)
          call root_evaluate(problem, stats, x, y, yp, root%rx, irt)
          if (irt /= 0) return
          do i = 1, problem%nrt
@@ -426,7 +427,7 @@ contains
       end if
 
       ! Found a root. Interpolate to X and return.
-      call bdf_interpolate(tn, x, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+      call bdf_solution(bdf, tn, x, y, yp)
       irt = 1
       root%at_root = .true.
       do i = 1, problem%nrt
@@ -449,7 +450,7 @@ contains
             distance = 10*distance
             if (.not. distance < abs(t1 - root%t0)) exit
             x = root%t0 + sign(distance, h)
-            call bdf_interpolate(tn, x, y, yp, problem%neq, bdf%kold, bdf%phi, bdf%psi)
+            call bdf_solution(bdf, tn, x, y, yp)
             call root_evaluate(problem, stats, x, y, yp, root%rx, irt)
             if (irt /= 0) return
             done = .true.

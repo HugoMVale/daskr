@@ -16,7 +16,7 @@ module daskr_state
       DASKR_ILLEGAL_TOUT_EQUAL_T, DASKR_ILLEGAL_TOUT_TOO_CLOSE, &
       DASKR_ILLEGAL_TSTOP_BEHIND_T, DASKR_ILLEGAL_TSTOP_BEHIND_TOUT, DASKR_ILLEGAL_WEIGHT
    use daskr_norms, only: error_weights, weighted_rms_norm, invert_weights
-   use daskr_bdf, only: bdf_init, bdf_state, bdf_interpolate, bdf_step
+   use daskr_bdf, only: bdf_init, bdf_solution, bdf_state, bdf_step
    use daskr_nonlinear, only: newton_init, newton_state
    use daskr_linear_solver, only: linear_solver
    use daskr_initial, only: ic_options, ic_solve
@@ -755,7 +755,7 @@ contains
 
       call bdf_step(tn, y, ydot, state%neq, problem, state%stats, solver, h, state%wt, &
                     state%vt, first_step, idid, state%bdf, state%newton, hmin, &
-                    state%config%epli, state%config%nonneg)
+                    state%config%epli)
       state%first_step = first_step
    end subroutine take_step
 
@@ -880,8 +880,7 @@ contains
       real(dp), intent(out) :: t
       integer, intent(out) :: idid
 
-      call bdf_interpolate(tn, tt, y, ydot, state%neq, state%bdf%kold, state%bdf%phi, &
-                           state%bdf%psi)
+      call bdf_solution(state%bdf, tn, tt, y, ydot)
       t = tt
       idid = code
    end subroutine interpolate_output
@@ -906,8 +905,7 @@ contains
 
       if (state%bdf%k < 1) return ! no step yet
       if (state%stats%nst > state%nstl .and. state%nrt == 0) return
-      call bdf_interpolate(tn, tn, y, ydot, state%neq, state%bdf%kold, state%bdf%phi, &
-                           state%bdf%psi)
+      call bdf_solution(state%bdf, tn, tn, y, ydot)
    end subroutine solution_at_tn
 
    pure subroutine roots_failed(state, irt, tn, y, ydot, h, t, idid)
@@ -920,8 +918,7 @@ contains
       real(dp), intent(out) :: t
       integer, intent(out) :: idid
 
-      call bdf_interpolate(tn, tn, y, ydot, state%neq, state%bdf%kold, state%bdf%phi, &
-                           state%bdf%psi)
+      call bdf_solution(state%bdf, tn, tn, y, ydot)
       idid = DASKR_ROOTS_FAILED
       if (irt == -4) idid = DASKR_CALLBACK_STOP
       call failure_return(state, tn, h, t)

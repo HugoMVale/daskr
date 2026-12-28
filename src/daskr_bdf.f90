@@ -12,13 +12,15 @@ module daskr_bdf
    implicit none
    private
 
-   public :: bdf_state, bdf_init, bdf_step, bdf_interpolate
+   public :: bdf_state, bdf_init, bdf_step, bdf_solution, limit_to_nonnegative
 
    type :: bdf_state
    !! State of the BDF method that is kept between the steps. The step size `h`, the
    !! independent variable `tn` and the flag `first_step` are arguments of [[bdf_step]].
       integer :: maxord = 5
          !! Maximum order of the method (at most 5).
+      logical :: nonneg = .false.
+         !! Impose nonnegativity constraints on the solution.
       real(dp), allocatable :: phi(:, :)
          !! Divided differences, `neq` by `maxord + 1`.
       real(dp) :: alpha(6) = zero
@@ -78,7 +80,7 @@ contains
    end subroutine bdf_init
 
    impure subroutine bdf_step(t, y, ydot, neq, problem, stats, solver, h, wt, vt, &
-                              first_step, idid, bdf, newton, hmin, epli, nonneg)
+                              first_step, idid, bdf, newton, hmin, epli)
 
    !! This routine solves a system of differential/algebraic equations of the form:
    !!
@@ -128,8 +130,6 @@ contains
       real(dp), intent(in) :: epli ! @note: not the same as 'epslin'!
          !! Convergence test constant for the iterative solution of linear systems
          !! ([[daskr_config]]: `krylov_tolerance`).
-      logical, intent(in) :: nonneg
-         !! Impose nonnegativity constraints on the solution.
 
       integer :: i, iernls, j, kdiff, km1, knew, kp1, kp2, ncf, nef, nsp1
       real(dp) :: alpha0, alphas, cjlast, ck, enorm, erk, erkm1, erkm2, erkp1, err, est, &
@@ -219,7 +219,7 @@ contains
 
          call nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, &
                               first_step, idid, bdf%phi, bdf%gamma, newton, bdf%cj, &
-                              cjlast, epli, kp1, nonneg, iernls)
+                              cjlast, epli, kp1, bdf%nonneg, iernls)
 
          if (iernls == 0) then
 
@@ -324,6 +324,7 @@ contains
             ! Restore `y` to its last value, and interpolate to find `ydot`. The callbacks
             ! could have changed `idid` to a nonnegative value.
             call bdf_interpolate(t, t, y, ydot, neq, bdf%k, bdf%phi, bdf%psi)
+            call limit_to_nonnegative(bdf, y)
             first_step = .false.
             if (idid >= 0) idid = DASKR_CONVERGENCE_FAILED
             return
@@ -422,6 +423,40 @@ contains
       end function vnorm
 
    end subroutine bdf_step
+
+   pure subroutine bdf_solution(bdf, tn, t, y, ydot)
+   !! Solution and derivative at `t`, a point of the last step, which ended at `tn`.
+      type(bdf_state), intent(in) :: bdf
+         !! State of the BDF method.
+      real(dp), intent(in) :: tn
+         !! Current value of the independent variable.
+      real(dp), intent(in) :: t
+         !! Value of the independent variable at which the solution is desired.
+      real(dp), intent(out) :: y(size(bdf%phi, 1))
+         !! Solution at `t`.
+      real(dp), intent(out) :: ydot(size(bdf%phi, 1))
+         !! Derivative at `t`.
+
+      call bdf_interpolate(tn, t, y, ydot, size(bdf%phi, 1), bdf%kold, bdf%phi, bdf%psi)
+      call limit_to_nonnegative(bdf, y)
+   end subroutine bdf_solution
+
+   pure subroutine limit_to_nonnegative(bdf, y)
+   !! If the solution must be nonnegative, sets its negative components to zero. That of a
+   !! step has none, but the polynomial between two steps can have. (DASKR returns it as
+   !! it is.)
+      type(bdf_state), intent(in) :: bdf
+         !! State of the BDF method.
+      real(dp), intent(inout) :: y(:)
+         !! Solution.
+
+      integer :: i
+
+      if (.not. bdf%nonneg) return
+      do i = 1, size(y)
+         if (y(i) < zero) y(i) = zero
+      end do
+   end subroutine limit_to_nonnegative
 
    pure subroutine bdf_interpolate(t, tout, yout, ydotout, neq, kold, phi, psi)
    !! The methods in subroutine [[bdf_step]] use polynomials to approximate the solution.

@@ -8,6 +8,7 @@ tests = [
   'rare_failures',
   'nan_and_roots',
   'after_root',
+  'nonnegative',
   'direct_solver',
   'krylov_solver',
   'preconditioners',
