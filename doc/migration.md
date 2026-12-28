@@ -10,6 +10,8 @@ How to change a program that uses an older version, or the original DASKR (Fortr
 - `set_max_order` (in C, `daskr_set_max_order`) never accepts an order above the `max_order` given to
   `initialize`. With a direct solver, it accepted 3 even if `max_order` was 1 or 2. To raise the
   order later, give the highest one to `initialize`, and lower it with `set_max_order` after `start`.
+- `banded_preconditioner` and `ilu_preconditioner` calculate the matrix with other increments of the
+  finite differences. The numbers of steps and iterations change, and the solution within the tolerances.
 
 ## From 0.3.0, in C
 

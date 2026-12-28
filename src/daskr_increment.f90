@@ -1,18 +1,22 @@
 module daskr_increment
-!! Increments of the finite differences with which [[banded_preconditioner]] and
-!! [[ilu_preconditioner]] approximate the iteration matrix.
+!! Increments of the finite differences with which the linear solvers, and
+!! [[banded_preconditioner]] and [[ilu_preconditioner]], approximate the iteration matrix.
 
    use daskr_kinds, only: dp, one
    implicit none
    private
 
-   public :: perturb_components, restore_components
+   public :: difference_increment, perturb_components, restore_components
 
 contains
 
    pure real(dp) function difference_increment(y, ydot, h, weight) result(del)
    !! Increment of the component `y`, with the derivative `ydot` and the error weight
    !! `weight`. It has the sign of `h*ydot`, and `y + del` is exact.
+   !!
+   !! It is at least `1/weight`, so that the change of the residual is not lost by
+   !! rounding if `y` and `ydot` are zero. In DASKR, this is so in the direct methods; the
+   !! preconditioners multiply `1/weight` by the square root of the unit roundoff.
       real(dp), intent(in) :: y
       real(dp), intent(in) :: ydot
       real(dp), intent(in) :: h
@@ -21,7 +25,7 @@ contains
 
       real(dp), parameter :: sqrt_uround = sqrt(epsilon(one))
 
-      del = sqrt_uround*max(abs(y), abs(h*ydot), abs(1/weight))
+      del = max(sqrt_uround*max(abs(y), abs(h*ydot)), 1/weight)
       del = sign(del, h*ydot)
       del = (y + del) - y
    end function difference_increment
