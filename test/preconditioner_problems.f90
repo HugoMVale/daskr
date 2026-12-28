@@ -8,7 +8,7 @@ module preconditioner_problems
    private
 
    public :: residual_core, res_new, res_zero, make_state, rates, scaled_rates, &
-             reaction_vector, rhs_vector, problem_t
+             failing_rates, reaction_vector, rhs_vector, problem_t
 
    type :: problem_t
       !! Grid `mx` by `neq/mx` and the diffusion coefficient.
@@ -96,40 +96,62 @@ contains
       end if
    end subroutine rhs_vector
 
-   pure subroutine rates(t, jx, jy, uxy, rxy, data)
+   pure subroutine rates(ns, t, jx, jy, uxy, rxy, ierr, data)
    !! Reaction of a food-web-like system with 3 variables per point, the last algebraic.
+      integer, intent(in) :: ns
       real(dp), intent(in) :: t
       integer, intent(in) :: jx, jy
-      real(dp), intent(in) :: uxy(*)
-      real(dp), intent(out) :: rxy(*)
+      real(dp), intent(in) :: uxy(ns)
+      real(dp), intent(out) :: rxy(ns)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
       rxy(1) = uxy(1)*(1.0_dp - 0.5_dp*uxy(2) - 0.1_dp*uxy(3)) + 0.01_dp*jx
       rxy(2) = uxy(2)*(0.3_dp*uxy(1) - 0.7_dp) + 0.01_dp*jy + 0.001_dp*t
       rxy(3) = uxy(1) + uxy(2)*uxy(2) - (1.0_dp + 0.1_dp*jx)*uxy(3)
    end subroutine rates
 
-   impure subroutine scaled_rates(t, jx, jy, uxy, rxy, data)
+   impure subroutine scaled_rates(ns, t, jx, jy, uxy, rxy, ierr, data)
    !! `rates` times the number that `data` points to.
+      integer, intent(in) :: ns
       real(dp), intent(in) :: t
       integer, intent(in) :: jx, jy
-      real(dp), intent(in) :: uxy(*)
-      real(dp), intent(out) :: rxy(*)
+      real(dp), intent(in) :: uxy(ns)
+      real(dp), intent(out) :: rxy(ns)
+      integer, intent(inout) :: ierr
       type(c_ptr), value :: data
       real(dp), pointer :: factor
       call c_f_pointer(data, factor)
-      call rates(t, jx, jy, uxy, rxy, data)
+      call rates(ns, t, jx, jy, uxy, rxy, ierr, data)
       rxy(1:3) = factor*rxy(1:3)
    end subroutine scaled_rates
+
+   impure subroutine failing_rates(ns, t, jx, jy, uxy, rxy, ierr, data)
+   !! `rates`, but `ierr` is `fail(1)` at the call number `fail(2)`, which counts down;
+   !! `data` points to `fail`.
+      integer, intent(in) :: ns
+      real(dp), intent(in) :: t
+      integer, intent(in) :: jx, jy
+      real(dp), intent(in) :: uxy(ns)
+      real(dp), intent(out) :: rxy(ns)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+      integer, pointer :: fail(:)
+      call c_f_pointer(data, fail, [2])
+      call rates(ns, t, jx, jy, uxy, rxy, ierr, data)
+      fail(2) = fail(2) - 1
+      if (fail(2) == 0) ierr = fail(1)
+   end subroutine failing_rates
 
    pure subroutine reaction_vector(mx, my, ns, t, u, r)
       integer, intent(in) :: mx, my, ns
       real(dp), intent(in) :: t, u(*)
       real(dp), intent(out) :: r(*)
-      integer :: jx, jy, j0
+      integer :: ierr, jx, jy, j0
+      ierr = 0
       j0 = 0
       do jy = 1, my
          do jx = 1, mx
-            call rates(t, jx, jy, u(j0 + 1), r(j0 + 1), c_null_ptr)
+            call rates(ns, t, jx, jy, u(j0 + 1), r(j0 + 1), ierr, c_null_ptr)
             j0 = j0 + ns
          end do
       end do

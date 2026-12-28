@@ -223,15 +223,16 @@ contains
       real(dp), intent(out) :: cdot(ns, mx, my)
       real(dp), intent(out) :: r(ns, mx, my)
 
-      integer :: i, jx, jxl, jxu, jy, jyl, jyu
+      integer :: i, ierr, jx, jxl, jxu, jy, jyl, jyu
       real(dp) :: dcxli, dcxui, dcyli, dcyui
 
+      ierr = 0
       do jy = 1, my
          jyu = merge(jy - 1, jy + 1, jy == my)
          jyl = merge(jy + 1, jy - 1, jy == 1)
          do jx = 1, mx
             ! Get interaction rates at one point (x, y).
-            call rates(t, jx, jy, c(:, jx, jy), r(:, jx, jy), c_null_ptr)
+            call rates(ns, t, jx, jy, c(:, jx, jy), r(:, jx, jy), ierr, c_null_ptr)
             jxu = merge(jx - 1, jx + 1, jx == mx)
             jxl = merge(jx + 1, jx - 1, jx == 1)
             do i = 1, ns
@@ -250,16 +251,19 @@ contains
 
    end subroutine f
 
-   pure subroutine rates(t, jx, jy, c, rxy, data)
+   pure subroutine rates(ns, t, jx, jy, c, rxy, ierr, data)
    !! This routine computes one block of the interaction term of the system, namely block
-   !! `(jx, jy)`, for use in the function `f` and in preconditioning. (The dummy arrays
-   !! are assumed-size, as in the interface of the reaction-based preconditioners.)
+   !! `(jx, jy)`, for use in the function `f` and in preconditioning. (The arguments are
+   !! those of the interface of the reaction-based preconditioners.)
 
+      integer, intent(in) :: ns
       real(dp), intent(in) :: t
       integer, intent(in) :: jx
       integer, intent(in) :: jy
-      real(dp), intent(in) :: c(*)
-      real(dp), intent(out) :: rxy(*)
+      real(dp), intent(in) :: c(ns)
+      real(dp), intent(out) :: rxy(ns)
+      integer, intent(inout) :: ierr
+         !! Not changed: the rates are defined for all `c`.
       type(c_ptr), value :: data
          !! User data; not used.
 
