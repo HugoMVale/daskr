@@ -17,9 +17,9 @@ module daskr_state
       DASKR_ILLEGAL_TSTOP_BEHIND_T, DASKR_ILLEGAL_TSTOP_BEHIND_TOUT, DASKR_ILLEGAL_WEIGHT
    use daskr_norms, only: error_weights, weighted_rms_norm, invert_weights
    use daskr_bdf, only: bdf_init, bdf_state, bdf_interpolate, bdf_step
-   use daskr_nonlinear, only: epcon, newton_init, newton_state
+   use daskr_nonlinear, only: newton_init, newton_state
    use daskr_linear_solver, only: linear_solver
-   use daskr_initial, only: ic_solve
+   use daskr_initial, only: ic_options, ic_solve
    use daskr_roots, only: root_check_continuation, root_check_start, root_check_step, &
       root_init, root_state
    implicit none
@@ -53,39 +53,17 @@ module daskr_state
          !! Maximum order of the method (`iwork(3)`).
       logical :: nonneg = .false.
          !! The solution must be non-negative (`info(10) = 2` or `3`).
-      logical :: constrained = .false.
-         !! Constraints are checked in the initial condition calculation
-         !! (`info(10) = 1` or `3`).
-      integer, allocatable :: icnstr(:)
-         !! Types of the constraints of the variables, if `constrained` (`iwork(41:)`).
-      integer :: ic_mode = 0
-         !! Initial condition calculation: `0` none, `1` compute `y` of the algebraic
-         !! variables and `ydot` of the differential ones, `2` compute `y` (`info(11)`).
+      type(ic_options) :: ic
+         !! Options of the calculation of the initial conditions.
       integer, allocatable :: id(:)
          !! `1` for a differential variable and `-1` for an algebraic one, used if
-         !! `ic_mode = 1` or the algebraic variables are excluded from the error test.
+         !! `ic%mode = 1` or the algebraic variables are excluded from the error test.
       logical :: all_differential = .false.
          !! `id` is given and has no algebraic variable (index 0).
       logical :: stop_after_ic = .false.
          !! Return after the initial condition calculation (`info(14)`).
       logical :: exclude_algebraic = .false.
          !! Exclude the algebraic variables from the error test (`info(16)`).
-      integer :: mxnit = 5
-         !! Maximum number of Newton iterations per Jacobian evaluation in the initial
-         !! condition calculation (`iwork(32)`).
-      integer :: mxnj = 6
-         !! Maximum number of Jacobian evaluations in the initial condition calculation
-         !! (`iwork(33)`).
-      integer :: mxnh = 5
-         !! Maximum number of values of the artificial step size in the initial condition
-         !! calculation (`iwork(34)`).
-      logical :: lsoff = .false.
-         !! Turn off the line search in the initial condition calculation (`iwork(35)`).
-      real(dp) :: epin = 0.01_dp
-         !! Convergence test factor of the Newton iteration in the initial condition
-         !! calculation (`rwork(15)`).
-      real(dp) :: stptol = zero
-         !! Tolerance of the step in the initial condition calculation (`rwork(14)`).
       logical :: iterative = .false.
          !! The linear solver is an iterative method (`info(12)`).
       real(dp) :: epli = zero
@@ -182,13 +160,13 @@ contains
 
       self%neq = neq
       self%nrt = nrt
-      allocate (self%config%icnstr(neq), self%config%id(neq), stat=ierr)
+      allocate (self%config%ic%icnstr(neq), self%config%id(neq), stat=ierr)
       if (ierr /= 0) then
          call release_state(self)
          ierr = 1
          return
       end if
-      self%config%icnstr = 0
+      self%config%ic%icnstr = 0
       self%config%id = 1
       call bdf_init(self%bdf, neq, ncphi, ierr)
       if (ierr == 0) call newton_init(self%newton, neq, ierr)
@@ -211,23 +189,23 @@ contains
    pure subroutine copy_options(dst, src)
    !! `dst = src`, without allocating: the intrinsic assignment of a derived type with
    !! allocatable components allocates them again, with no `stat=` (it would stop the
-   !! program, or crash, if memory ran out). The arrays `icnstr` and `id` of `dst` must be
-   !! allocated, with the shape of those of `src`. `src` is not changed.
+   !! program, or crash, if memory ran out). The arrays `ic%icnstr` and `id` of `dst` must
+   !! be allocated, with the shape of those of `src`. `src` is not changed.
       type(solver_options), intent(inout) :: dst
       type(solver_options), intent(inout) :: src
 
       integer, allocatable :: src_icnstr(:), src_id(:), dst_icnstr(:), dst_id(:)
 
-      call move_alloc(src%icnstr, src_icnstr)
+      call move_alloc(src%ic%icnstr, src_icnstr)
       call move_alloc(src%id, src_id)
-      call move_alloc(dst%icnstr, dst_icnstr)
+      call move_alloc(dst%ic%icnstr, dst_icnstr)
       call move_alloc(dst%id, dst_id)
       dst = src
-      call move_alloc(dst_icnstr, dst%icnstr)
+      call move_alloc(dst_icnstr, dst%ic%icnstr)
       call move_alloc(dst_id, dst%id)
-      dst%icnstr = src_icnstr
+      dst%ic%icnstr = src_icnstr
       dst%id = src_id
-      call move_alloc(src_icnstr, src%icnstr)
+      call move_alloc(src_icnstr, src%ic%icnstr)
       call move_alloc(src_id, src%id)
    end subroutine copy_options
 
@@ -341,7 +319,7 @@ contains
       call check_first_stepsize(state, t, tout, tdist, ydot, h0, ierr)
       if (ierr /= 0) return
 
-      if (state%config%ic_mode /= 0) then
+      if (state%config%ic%mode /= 0) then
 
          call compute_initial_conditions(state, solver, problem, tdist, tn, y, ydot, &
                                          rtol, atol, idid, h0)
@@ -356,7 +334,7 @@ contains
          if (state%config%stop_after_ic) then
             idid = DASKR_INITIAL_CONDITIONS
             h = h0
-            if (state%config%ic_mode == 1) state%bdf%hold = h0
+            if (state%config%ic%mode == 1) state%bdf%hold = h0
             call success_return(state, tn, t, h)
             finished = .true.
             return
@@ -410,7 +388,7 @@ contains
 
    pure subroutine check_first_stepsize(state, t, tout, tdist, ydot, h0, ierr)
    !! Sets the initial step size `h0`, to be used by `bdf_step` or `ic_solve`,
-   !! depending on `ic_mode`, and checks it against `hmax` and `tstop`.
+   !! depending on `ic%mode`, and checks it against `hmax` and `tstop`.
       type(solver_state), intent(in) :: state
       real(dp), intent(in) :: t, tout, tdist, ydot(:)
       real(dp), intent(out) :: h0
@@ -542,62 +520,40 @@ contains
    impure subroutine compute_initial_conditions(state, solver, problem, tdist, tn, y, &
                                                 ydot, rtol, atol, idid, h0)
    !! Computes the unknown components of the initial `y` and `ydot` with `ic_solve`,
-   !! depending on `ic_mode`. The first time, the weights are those of the given `y`;
+   !! depending on `ic%mode`. The first time, the weights are those of the given `y`;
    !! then they are updated with the computed `y`, and `ic_solve` is called again.
    !! `idid < 0` if `ic_solve` fails, or if an error weight is then not positive.
       type(solver_state), intent(inout) :: state
       type(linear_solver), intent(inout) :: solver
       class(dae_problem), intent(inout) :: problem
-      real(dp), intent(in) :: tdist
-      real(dp), intent(inout) :: tn, y(:), ydot(:)
+      real(dp), intent(in) :: tdist, tn
+      real(dp), intent(inout) :: y(:), ydot(:)
       real(dp), intent(in) :: rtol(:), atol(:)
       integer, intent(inout) :: idid
       real(dp), intent(inout) :: h0
 
-      integer :: ier, nwt
-      real(dp) :: epconi, tscale
+      integer :: ier, pass
+      real(dp) :: tscale
 
-      nwt = 1
-      epconi = state%config%epin*epcon
       ! For use in stopping tests, pass `tscale = tdist` if `index = 0`.
       tscale = zero
       if (state%config%all_differential) tscale = tdist
-      do
-         call call_ic_solve(state, solver, problem, tn, y, ydot, h0, tscale, nwt, idid, &
-                            epconi)
-         if (idid < 0) return
-
-         ! `ic_solve` was successful. If this was the first call, update the `wt` array
-         ! (with the current `y`) and call it again.
-         if (nwt == 2) exit
-         nwt = 2
-         call set_weights(state, rtol, atol, y, .false., ier)
-         if (ier /= 0) then
-            idid = DASKR_ZERO_WEIGHT
-            return
+      do pass = 1, 2
+         if (pass == 2) then
+            ! `ic_solve` was successful. Update the `wt` array (with the current `y`), and
+            ! call it again.
+            call set_weights(state, rtol, atol, y, .false., ier)
+            if (ier /= 0) then
+               idid = DASKR_ZERO_WEIGHT
+               return
+            end if
          end if
+         call ic_solve(tn, y, ydot, problem, state%stats, solver, state%config%ic, &
+                       state%config%id, state%config%epli, tscale, state%wt, pass == 2, &
+                       h0, state%bdf%phi, state%newton, state%yic, state%ypic, idid)
+         if (idid < 0) return
       end do
    end subroutine compute_initial_conditions
-
-   impure subroutine call_ic_solve(state, solver, problem, tn, y, ydot, h0, tscale, nwt, &
-                                   idid, epconi)
-   !! Calls `ic_solve`.
-      type(solver_state), intent(inout) :: state
-      type(linear_solver), intent(inout) :: solver
-      class(dae_problem), intent(inout) :: problem
-      real(dp), intent(inout) :: tn, y(:), ydot(:), h0
-      real(dp), intent(in) :: tscale, epconi
-      integer, intent(in) :: nwt
-      integer, intent(inout) :: idid
-
-      call ic_solve(tn, y, ydot, state%neq, state%config%ic_mode, state%config%id, &
-                    problem, state%stats, solver, h0, tscale, state%wt, nwt, idid, &
-                    state%bdf%phi, state%newton%savr, state%newton%delta, &
-                    state%newton%e, state%yic, state%ypic, &
-                    state%config%mxnit, state%config%mxnj, state%config%mxnh, &
-                    state%config%lsoff, state%config%epli, epconi, &
-                    state%config%stptol, state%config%constrained, state%config%icnstr)
-   end subroutine call_ic_solve
 
    impure subroutine start_continuation(state, problem, t, tout, y, ydot, idid, jroot, &
                                         tn, h, ierr, finished)
