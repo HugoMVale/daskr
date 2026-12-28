@@ -27,7 +27,6 @@ The options (`meson configure builddir` lists them all):
 | `build_tests`      | `true`, `false`                       | `false` | Build the tests (Fortran and C), and the reference tests. |
 | `build_examples`   | `true`, `false`                       | `false` | Build the examples (Fortran and C), which are also tests, of the suite `example`. |
 | `build_benchmark`  | `true`, `false`                       | `false` | Build the [benchmark](https://github.com/HugoMVale/daskr/tree/main/benchmark) against SUNDIALS IDA and the original DASKR. `sundials_prefix` is the directory of SUNDIALS. |
-| `valgrind_tests`   | `true`, `false`                       | `false` | Run the tests under Valgrind (needs `valgrind`). |
 
 The libraries `daskr_lapack`, `daskr_klu` and `daskr_superlu` are static, and need a static `daskr`.
 
@@ -41,6 +40,9 @@ Installation puts the libraries in the library directory of meson, the header in
 `daskr`, see [`NOTICE.md`](https://github.com/HugoMVale/daskr/blob/main/NOTICE.md)). The library directory is `lib`, `lib64`, or, on Debian and Ubuntu,
 `lib/x86_64-linux-gnu` (with the name of the architecture). `--libdir=lib` in `meson setup` makes it
 `lib` everywhere.
+
+`meson test -C builddir --setup=valgrind` runs the tests under Valgrind, if `valgrind` was found when the
+build directory was configured. Use a debug build.
 
 ### Compiling a program
 

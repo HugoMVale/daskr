@@ -149,13 +149,20 @@ else
   fortran_link = {'link_with': daskr_lib}
 endif
 
-# Valgrind: wrap the tests
-valgrind = find_program('valgrind', required: get_option('valgrind_tests'))
-use_valgrind = get_option('valgrind_tests') and valgrind.found()
-valgrind_args = [
-  '--error-exitcode=1', '--quiet', '--leak-check=full',
-  '--show-leak-kinds=definite,indirect', '--errors-for-leak-kinds=definite,indirect',
-]
+# `meson test --setup=valgrind`: every program under Valgrind. The tests of the exports are
+# Python scripts.
+valgrind = find_program('valgrind', required: false)
+if valgrind.found()
+  add_test_setup(
+    'valgrind',
+    exe_wrapper: [
+      valgrind, '--error-exitcode=1', '--quiet', '--leak-check=full',
+      '--show-leak-kinds=definite,indirect', '--errors-for-leak-kinds=definite,indirect',
+    ],
+    exclude_suites: ['exports'],
+    timeout_multiplier: 10,
+  )
+endif
 
 # Examples
 if get_option('build_examples')

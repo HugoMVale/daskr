@@ -32,14 +32,7 @@ foreach t : tests
     kwargs: fortran_link,
   )
   # From the root of the repository: `test_api` reads `test/api_expected.txt`
-  if use_valgrind
-    test(
-      t, valgrind, args: valgrind_args + [exe], suite: 'unit', timeout: 120,
-      workdir: meson.project_source_root(),
-    )
-  else
-    test(t, exe, suite: 'unit', workdir: meson.project_source_root())
-  endif
+  test(t, exe, suite: 'unit', workdir: meson.project_source_root())
 endforeach
 
 # Reference cases: data generated with the original solver (`scripts/make_reference.sh`).
@@ -55,17 +48,10 @@ reference_exe = executable(
 )
 
 foreach c : reference_cases
-  if use_valgrind
-    test(
-      'ref_' + c, valgrind, args: valgrind_args + [reference_exe, c],
-      suite: 'reference', workdir: meson.project_source_root(), timeout: 300,
-    )
-  else
-    test(
-      'ref_' + c, reference_exe, args: [c],
-      suite: 'reference', workdir: meson.project_source_root(),
-    )
-  endif
+  test(
+    'ref_' + c, reference_exe, args: [c],
+    suite: 'reference', workdir: meson.project_source_root(),
+  )
 endforeach
 
 # C tests of the C API (`c/test`), compiled with -Wall -Wextra -pedantic
@@ -81,14 +67,7 @@ foreach t : c_tests
     link_language: 'fortran',
     link_with: daskr_lib,
   )
-  if use_valgrind
-    test(
-      'c_' + t, valgrind, args: valgrind_args + [exe], suite: 'unit', timeout: 120,
-      workdir: meson.project_source_root(),
-    )
-  else
-    test('c_' + t, exe, suite: 'unit', workdir: meson.project_source_root())
-  endif
+  test('c_' + t, exe, suite: 'unit', workdir: meson.project_source_root())
 endforeach
 
 # Layout of the structures of the header against that of the `bind(C)` types of
@@ -101,14 +80,7 @@ exe = executable(
   link_language: 'fortran',
   kwargs: fortran_link,
 )
-if use_valgrind
-  test(
-    'c_layout', valgrind, args: valgrind_args + [exe], suite: 'unit', timeout: 120,
-    workdir: meson.project_source_root(),
-  )
-else
-  test('c_layout', exe, suite: 'unit', workdir: meson.project_source_root())
-endif
+test('c_layout', exe, suite: 'unit', workdir: meson.project_source_root())
 
 # Concurrent use of independent handles
 threads_dep = dependency('threads', required: false)
@@ -122,14 +94,7 @@ if threads_dep.found() and cc.has_header('pthread.h')
     link_language: 'fortran',
     link_with: daskr_lib,
   )
-  if use_valgrind
-    test(
-      'c_threads', valgrind, args: valgrind_args + [exe], suite: 'unit', timeout: 300,
-      workdir: meson.project_source_root(),
-    )
-  else
-    test('c_threads', exe, suite: 'unit', timeout: 300, workdir: meson.project_source_root())
-  endif
+  test('c_threads', exe, suite: 'unit', timeout: 300, workdir: meson.project_source_root())
 endif
 
 # The shared library exports exactly the functions of the C API
@@ -143,7 +108,7 @@ if python.found()
     'export_def',
     python,
     args: [files('../export/check_exports.py'), '--def'],
-    suite: 'unit',
+    suite: 'exports',
   )
 endif
 if get_option('build_shared') and python.found() and export_tool.found() and os in ['linux', 'darwin', 'windows']
@@ -151,6 +116,6 @@ if get_option('build_shared') and python.found() and export_tool.found() and os 
     'exports',
     python,
     args: [files('../export/check_exports.py'), daskr_lib, export_tool.full_path()],
-    suite: 'unit',
+    suite: 'exports',
   )
 endif
