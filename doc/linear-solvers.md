@@ -96,8 +96,12 @@ Start with these values, which the measurements below used:
 | `ml`, `mu` | the half-bandwidths of the matrix | outside of this band, elements are not calculated |
 | `lenpfac` | nonzero elements in a row, + 1: 6 in 2D, 8 in 3D | space for the matrix |
 | `lenplufac` | 12 | space for the factors |
-| `lfil` | 5 | elements kept in each row of the factors, besides those of the matrix |
+| `lfil` | 5 | largest number of elements in each row of the factors: `lfil` in L, `lfil - 1` in U, and the diagonal |
 | `tolilut` | 0.001 | elements below this relative size are dropped |
+
+`lfil` counts all the elements of a row, not only the fill-in. If it is smaller than the number of
+nonzero elements that the matrix has in a row on one side of the diagonal, some of these are dropped,
+too. Its default value, 0, leaves only the diagonal.
 
 With several unknowns at each point, add the couplings between them to `lenpfac`. If the space is
 too small, the integration ends with `DASKR_PRECONDITIONER_SPACE`, possibly late: increase `lenpfac`

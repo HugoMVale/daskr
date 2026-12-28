@@ -339,20 +339,31 @@ contains
       real(dp), allocatable :: a(:)
       integer, allocatable :: ja(:), ia(:)
       real(dp) :: alu(40*n), w(n), x(n), b(n), xt(n), dd(n, n)
-      integer :: jlu(40*n), ju(n), jw(2*n), iperm(2*n), ierr, i, lfil
+      integer :: jlu(40*n), ju(n), jw(2*n), iperm(2*n), ierr, i, lfil, method
+      integer, allocatable :: jap(:)
 
       call test_matrix(n, 3, a, ja, ia, 5.0_dp)
       call dense_from_csr(n, a, ja, ia, dd)
       xt = one
       call matvec(n, a, ja, ia, xt, b)
 
-      ! At most `lfil` elements per row in L and in U, excluding the diagonal.
-      do lfil = 0, 3
-         call ilut(n, a, ja, ia, lfil, 0.0_dp, alu, jlu, ju, size(alu), w, jw, ierr)
-         call check(ierr == 0, 'ilut lfil: ierr')
-         call check(all([(ju(i) - jlu(i) <= lfil, i=1, n)]), 'ilut: L row length <= lfil')
-         call check(all([(jlu(i + 1) - ju(i) <= lfil, i=1, n)]), &
-                    'ilut: U row length <= lfil')
+      ! At most `lfil` elements per row in L, and `lfil - 1` in U, excluding the diagonal.
+      ! The matrix has 3 on each side of it, which count, too.
+      do method = 1, 2
+         do lfil = 0, 5
+            if (method == 1) then
+               call ilut(n, a, ja, ia, lfil, 0.0_dp, alu, jlu, ju, size(alu), w, jw, ierr)
+            else
+               jap = ja
+               call ilutp(n, a, jap, ia, lfil, 0.0_dp, 0.0_dp, n, alu, jlu, ju, &
+                          size(alu), w, jw, iperm, ierr)
+            end if
+            call check(ierr == 0, 'ilut(p) lfil: ierr')
+            call check(maxval([(ju(i) - jlu(i), i=1, n)]) == min(lfil, 3), &
+                       'ilut(p): longest row of L')
+            call check(maxval([(jlu(i + 1) - ju(i), i=1, n)]) &
+                       == min(max(lfil - 1, 0), 3), 'ilut(p): longest row of U')
+         end do
       end do
       ! With lfil = 0 the factorization is diagonal: x = b/diag.
       call ilut(n, a, ja, ia, 0, 0.0_dp, alu, jlu, ju, size(alu), w, jw, ierr)

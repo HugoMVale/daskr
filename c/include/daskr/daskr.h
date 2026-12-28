@@ -410,8 +410,10 @@ typedef struct {
     int lenplufac;
     /** enum daskr_ilu_method; default DASKR_ILU_ILUT. */
     int method;
-    /** Fill-in parameter, `>= 0`: the largest `lfil` elements per row of the factors are
-     *  kept, besides the original nonzeros. */
+    /** Fill-in parameter, `>= 0`: only the largest elements of each row of the factors are
+     *  kept, `lfil` in L and `lfil - 1` in U, and the diagonal. All the elements count, also
+     *  those that the matrix has in the same place. So 0, the default value, and 1 leave
+     *  (almost) only the diagonal: set it. */
     int lfil;
     /** Boolean: reverse Cuthill-McKee reordering before the factorization. */
     int reorder;

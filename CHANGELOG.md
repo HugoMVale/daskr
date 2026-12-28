@@ -28,6 +28,9 @@ change.
 - The oldest version of gfortran that is tested is 13, instead of 12.
 - `set_max_order` (in C, `daskr_set_max_order`) never accepts an order above the `max_order` of
   `initialize`. With a direct solver, it accepted 3 even if `max_order` was 1 or 2.
+- The documentation of the option `lfil` of `ilu_preconditioner` was wrong. It is the largest number of
+  elements in each row of the factors, not the number of those kept in addition to the elements of the
+  matrix; in U, it is one less. The code has not changed.
 - `meson test --setup=valgrind` runs the tests under Valgrind. It replaces the option `valgrind_tests`.
 
 ### Fixed
