@@ -2,7 +2,7 @@ module daskr_nonlinear
 !! The corrector of the integration step: a modified Newton iteration, with a direct or a
 !! Krylov linear solver (DNEDD/DNSD and DNEDK/DNSK in DASKR).
 
-   use daskr_kinds, only: dp, zero, one
+   use daskr_kinds, only: dp, zero, one, uround
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_norms, only: weighted_rms_norm
@@ -14,6 +14,12 @@ module daskr_nonlinear
    private
 
    public :: newton_state, newton_init, nonlinear_solve
+   public :: epcon
+
+   real(dp), parameter :: epcon = 0.33_dp
+      !! Convergence test constant of the Newton iteration.
+   integer, parameter :: maxit = 4
+      !! Maximum number of Newton iterations in one attempt.
 
    type :: newton_state
    !! State of the Newton iteration that is kept between the steps.
@@ -57,7 +63,7 @@ contains
 
    impure subroutine nonlinear_solve(t, y, ydot, neq, problem, stats, solver, h, wt, &
                                      first_step, idid, phi, gama, newton, cj, cjlast, &
-                                     uround, epli, epscon, kp1, nonneg, iernls)
+                                     epli, kp1, nonneg, iernls)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
@@ -70,7 +76,7 @@ contains
    !! The direct and the Krylov methods differ in these points, as in DASKR:
    !!
    !! * the tolerance of the first iteration: `100*uround*norm(y)` (direct) or
-   !!   `epli*epscon` (Krylov);
+   !!   `epli*epcon` (Krylov);
    !! * on the first step, the Krylov method also sets `s = 100`;
    !! * the Newton step of the direct method is multiplied by `2/(1 + cj/cjold)`, to
    !!   account for the change of `cj` since the matrix was evaluated;
@@ -115,13 +121,9 @@ contains
          !! Scalar used in forming the system Jacobian.
       real(dp), intent(in) :: cjlast
          !! Previous value of `cj`.
-      real(dp), intent(in) :: uround
-         !! Unit roundoff.
       real(dp), intent(in) :: epli
          !! Convergence test constant for the Krylov iterations (not the same as
          !! `epslin`, the tolerance of the linear solver).
-      real(dp), intent(in) :: epscon
-         !! Tolerance for convergence of the Newton iteration.
       logical, intent(in) :: nonneg
          !! Impose nonnegativity constraints on the solution.
       integer, intent(out) :: iernls
@@ -130,7 +132,6 @@ contains
          !! `1`: recoverable error inside the nonlinear solver.
          !! `-1`: unrecoverable error inside the nonlinear solver.
 
-      integer, parameter :: maxit = 4
       real(dp), parameter :: xrate = 0.25_dp
       integer :: ierj, iernew, iersl, ires, j
       real(dp) :: confac, deltanorm, epslin, pnorm, temp1, temp2, tolnew
@@ -178,7 +179,7 @@ contains
 
          ! (`epli` is not set for the direct method.)
          if (solver%iterative) then
-            epslin = epli*epscon
+            epslin = epli*epcon
             tolnew = epslin
          else
             epslin = zero
@@ -215,8 +216,7 @@ contains
          confac = one
          if (.not. solver%iterative) confac = 2/(one + cj/solver%cj_setup)
          call newton_iterate(t, y, ydot, neq, problem, stats, solver, wt, newton, cj, &
-                             epslin, epscon, confac, tolnew, maxit, ires, iersl, &
-                             iernew)
+                             epslin, confac, tolnew, ires, iersl, iernew)
 
          if (.not. (iernew > 0 .and. newton%jcalc /= 0)) exit
 
@@ -238,7 +238,7 @@ contains
       if (nonneg) then
          newton%delta = min(y, zero)
          deltanorm = weighted_rms_norm(neq, newton%delta, wt)
-         if (deltanorm > epscon) then
+         if (deltanorm > epcon) then
             call nonlinear_failure(solver%iterative, ires, ierj, iersl, idid, iernls, &
                                    newton%jcalc)
             return
@@ -292,8 +292,7 @@ contains
    end subroutine nonlinear_failure
 
    impure subroutine newton_iterate(t, y, ydot, neq, problem, stats, solver, wt, newton, &
-                                    cj, epslin, epscon, confac, tolnew, maxit, ires, &
-                                    iersl, iernew)
+                                    cj, epslin, confac, tolnew, ires, iersl, iernew)
    !! This routine solves a nonlinear system of algebraic equations of the form:
    !!
    !!  $$ G(t, y, \dot{y}) = 0 $$
@@ -326,14 +325,10 @@ contains
          !! Scalar used in forming the system Jacobian.
       real(dp), intent(in) :: epslin
          !! Tolerance for linear system solver (Krylov method).
-      real(dp), intent(in) :: epscon
-         !! Tolerance for convergence of the Newton iteration.
       real(dp), intent(in) :: confac
          !! Residual scale factor to improve convergence (direct method).
       real(dp), intent(in) :: tolnew
          !! Tolerance on the norm of the Newton correction in the first iteration.
-      integer, intent(in) :: maxit
-         !! Maximum number of Newton iterations allowed.
       integer, intent(inout) :: ires
          !! Error flag from the residual.
       integer, intent(out) :: iersl
@@ -395,7 +390,7 @@ contains
             newton%s = rate/(one - rate)
          end if
 
-         if (newton%s*deltanorm <= epscon) then
+         if (newton%s*deltanorm <= epcon) then
             converged = .true.
             exit
          end if

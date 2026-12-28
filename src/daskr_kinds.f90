@@ -6,7 +6,7 @@ module daskr_kinds
    private
 
    public :: dp, i8
-   public :: zero, half, one, two
+   public :: zero, half, one, two, uround
 
    integer, parameter :: dp = real64
    integer, parameter :: i8 = int64
@@ -16,5 +16,7 @@ module daskr_kinds
    real(dp), parameter :: half = 0.5_dp
    real(dp), parameter :: one = 1.0_dp
    real(dp), parameter :: two = 2.0_dp
+   real(dp), parameter :: uround = epsilon(one)
+      !! Unit roundoff.
 
 end module daskr_kinds

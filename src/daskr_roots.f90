@@ -1,7 +1,7 @@
 module daskr_roots
 !! Root finding.
 
-   use daskr_kinds, only: dp, zero, half, one, two
+   use daskr_kinds, only: dp, zero, half, one, two, uround
    use daskr_problem, only: dae_problem
    use daskr_stats, only: daskr_statistics
    use daskr_bdf, only: bdf_state, bdf_interpolate
@@ -84,7 +84,7 @@ contains
    end subroutine root_init
 
    impure subroutine root_check(job, problem, stats, nrt, neq, tn, tout, y, yp, bdf, &
-                                root, jroot, irt, uround)
+                                root, jroot, irt)
    !! This routine checks for the presence of a root of \(R(t,y,\dot{y})\) in the vicinity
    !! of the current \(t\), in a manner depending on the input flag `job`. It calls
    !! [[root_locate]] to locate the root as precisely as possible.
@@ -153,8 +153,6 @@ contains
          !!   root location, and `y` is the corresponding solution vector.
          !! * `-3`: a root function is a NaN, or returned `ierr > 0`.
          !! * `-4`: a root function returned `ierr < 0`.
-      real(dp), intent(in) :: uround
-         !! Unit roundoff.
 
       integer :: i, jflag
       real(dp) :: h, hminr, t1, temp1, temp2, tnext, tsearch, x
