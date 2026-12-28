@@ -13,8 +13,7 @@ extern "C" {
 #endif
 
 /**
- * @brief daskr_user_sparse_solver() with the factorization of SuperLU (experimental: the interface
- *        can still change).
+ * @brief daskr_user_sparse_solver() with the factorization of SuperLU.
  *
  * The order of the elimination depends on the pattern and on the pivots: that of a nearly
  * symmetric matrix, or COLAMD.

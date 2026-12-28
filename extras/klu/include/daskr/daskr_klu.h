@@ -11,8 +11,7 @@ extern "C" {
 #endif
 
 /**
- * @brief daskr_user_sparse_solver() with the factorization of KLU (experimental: the interface can
- *        still change).
+ * @brief daskr_user_sparse_solver() with the factorization of KLU.
  *
  * @param neq     Problem size.
  * @param colptr  The pattern, by columns; see daskr_user_sparse_solver().

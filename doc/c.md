@@ -262,11 +262,11 @@ creates and `daskr_initialize` receives:
 | `daskr_banded_solver(ml, mu, jac)` | direct, banded matrix with half-bandwidths `ml` and `mu` |
 | `daskr_krylov_solver(preconditioner, &options)` | preconditioned GMRES |
 | `daskr_lapack_dense_solver(jac)`, `daskr_lapack_banded_solver(ml, mu, jac)` | as above, with LAPACK, in the separate library `daskr_lapack` |
-| `daskr_user_dense_solver(jac, &functions, data)`, `daskr_user_banded_solver(ml, mu, jac, &functions, data)` | as above, with the factorization of another library: see [below](#lapack-and-other-libraries-experimental) |
-| `daskr_user_sparse_solver(neq, colptr, rowind, jac, &functions, data)` | direct, sparse matrix, with the factorization of another library: see [below](#sparse-solvers-experimental) |
+| `daskr_user_dense_solver(jac, &functions, data)`, `daskr_user_banded_solver(ml, mu, jac, &functions, data)` | as above, with the factorization of another library: see [below](#lapack-and-other-libraries) |
+| `daskr_user_sparse_solver(neq, colptr, rowind, jac, &functions, data)` | direct, sparse matrix, with the factorization of another library: see [below](#sparse-solvers) |
 | `daskr_klu_solver(neq, colptr, rowind, jac)` | the same with KLU, in the separate library `daskr_klu` |
 | `daskr_superlu_solver(neq, colptr, rowind, jac)` | the same with SuperLU, in the separate library `daskr_superlu` |
-| `daskr_user_solver(&functions, data)` | your own, see [below](#writing-a-linear-solver-experimental) |
+| `daskr_user_solver(&functions, data)` | your own, see [below](#writing-a-linear-solver) |
 
 `jac` evaluates the matrix; if it is `NULL`, the matrix is approximated by finite differences.
 The options of the Krylov method are a `daskr_krylov_options` (`max_dimension`,
@@ -309,7 +309,7 @@ daskr_preconditioner_destroy(p);
 - The calls of `res` made by a preconditioner are counted separately, in `nre_precond` of
   `daskr_statistics`; the total is `nre + nre_precond`.
 
-## LAPACK and other libraries (experimental)
+## LAPACK and other libraries
 
 The dense and banded solvers use LINPACK, which is part of daskr. For full matrices from about
 100 equations, an optimized LAPACK is faster. `daskr_lapack`, a separate library, uses it. It is
@@ -326,7 +326,7 @@ table of functions, `daskr_user_matrix_functions`, with `factorize` and `solve`,
 `initialize` and `destroy`. daskr evaluates the matrix, and the functions receive it as a
 `daskr_matrix`, in the storage of LAPACK. `factorize` can write the factors over the matrix.
 
-## Sparse solvers (experimental)
+## Sparse solvers
 
 If the matrix has few nonzero elements in each row, but not in a narrow band, as for a
 partial differential equation in two or three dimensions, a sparse solver is the fastest
@@ -415,7 +415,7 @@ daskr_preconditioner *p = daskr_user_preconditioner(&f, &my_diagonal);
   help (a singular matrix); a negative value to stop the integration. If `daskr_eval_residual`
   returns another value than 0, return it.
 
-## Writing a linear solver (experimental)
+## Writing a linear solver
 
 A solver that uses the structure of the matrix, or another library, can be written in C too.
 Its table, `daskr_user_solver_functions`, has the same functions, with the iteration matrix

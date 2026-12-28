@@ -11,8 +11,7 @@ extern "C" {
 #endif
 
 /**
- * @brief daskr_dense_solver() with `dgetrf` and `dgetrs` of LAPACK (experimental: the
- *        interface can still change).
+ * @brief daskr_dense_solver() with `dgetrf` and `dgetrs` of LAPACK.
  *
  * @param jac  Evaluates the matrix; NULL: finite differences.
  * @return The linear solver, or NULL if memory runs out; release it with
@@ -21,7 +20,7 @@ extern "C" {
 daskr_linear_solver *daskr_lapack_dense_solver(daskr_jac_fn jac);
 
 /**
- * @brief daskr_banded_solver() with `dgbtrf` and `dgbtrs` of LAPACK (experimental, as above).
+ * @brief daskr_banded_solver() with `dgbtrf` and `dgbtrs` of LAPACK.
  *
  * @param ml   Lower half-bandwidth, `0 <= ml < neq`.
  * @param mu   Upper half-bandwidth, `0 <= mu < neq`.

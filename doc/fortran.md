@@ -389,10 +389,10 @@ smaller step, or `SOLVER_STOP` to stop. A preconditioner can have others as comp
 `initialize`, `setup` and `solve`: [[example_web]] combines a preconditioner of the library
 with its own.
 
-## Writing a linear solver (experimental)
+## Writing a linear solver
 
 A linear solver is a type that extends `base_linear_solver`. It has the same two procedures,
-with the same arguments; both are required. The interface can still change.
+with the same arguments; both are required.
 
 - To use another library for a dense, banded or sparse matrix, extend `dense_solver`,
   `banded_solver` or `sparse_solver` instead, and override only `factorize` and `backsolve`.
