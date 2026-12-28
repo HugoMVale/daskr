@@ -40,6 +40,11 @@ change.
 - `ilu_preconditioner` with `scale_columns`: the square root of the number of equations was computed
   in single precision. Unless it is an integer, the solution of the preconditioner had a relative error
   of up to 6e-8. The last digits of the results can change, and the counters a little. Inherited from DASKR.
+- `banded_preconditioner` and `ilu_preconditioner`: with a small `atol`, the increment of the finite
+  differences was lost by rounding for a component that is zero, with a zero derivative. The elements of
+  the matrix were zero, and the integration could fail at the start with `DASKR_PRECONDITIONER_FAILED`.
+  Now the increment is that of the direct solvers. The numbers of steps and iterations change. Inherited
+  from DASKR.
 
 ## [0.3.0] - 2026-12-24
 

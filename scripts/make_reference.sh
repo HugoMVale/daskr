@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Generates the data of the tests with the ORIGINAL solver (original/), built with gfortran, no
 # optimization, and its own BLAS routines (dlinpk.f), except `ddot` and `dnrm2`: these use the
-# sums of the library (see reference_sums.f90).
+# sums of the library (see reference_sums.f90). The banded and ILU preconditioners have the
+# finite-difference increment of the library (see preconditioners_with_increment.py).
 #   test/reference/*.txt    the cases of test/reference_cases.f90
 #   test/*_expected.txt     the calls of test_api, test_preconditioners and test_krylov_solver
 # Usage: scripts/make_reference.sh [case ...]   (with cases: only these of test/reference)
@@ -25,7 +26,9 @@ legacy=(-g -O0 -std=legacy -w -fallow-argument-mismatch)
    python3 -I "$root/scripts/dlinpk_without_sums.py" "$root/original/solver/dlinpk.f" \
       dlinpk_without_sums.f
    gfortran "${legacy[@]}" -c "$root"/original/solver/{ddaskr,daux}.f dlinpk_without_sums.f
-   gfortran "${legacy[@]}" -c "$root"/original/preconds/{dbanpre,dilupre,drbdpre,drbgpre,dsparsk}.f
+   python3 -I "$root/scripts/preconditioners_with_increment.py" "$root/original/preconds" .
+   gfortran "${legacy[@]}" -c {dbanpre,dilupre}.f \
+      "$root"/original/preconds/{drbdpre,drbgpre,dsparsk}.f
    gfortran -g -O0 -c "$root"/test/reference_cases.f90 \
       "$root"/scripts/make_reference.f90
    gfortran -g -O0 -o make_reference ./*.o

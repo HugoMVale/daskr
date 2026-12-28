@@ -12,9 +12,10 @@ program test_preconditioners
    use preconditioner_expected, only: banded_expected, ilu_expected, rb_expected
    use preconditioner_problems
    use test_utils, only: check, finish
-   use daskr, only: banded_preconditioner, ilu_options, ilu_preconditioner, &
-                    rbd_preconditioner, rbg_preconditioner, ILU_METHOD_ILUT, &
-                    ILU_METHOD_ILUTP
+   use daskr, only: banded_preconditioner, base_linear_solver, daskr_config, &
+                    daskr_solver, daskr_status, ilu_options, ilu_preconditioner, &
+                    krylov_solver, rbd_preconditioner, rbg_preconditioner, &
+                    ILU_METHOD_ILUT, ILU_METHOD_ILUTP
    implicit none
    integer, parameter :: dp = real64
 
@@ -33,6 +34,7 @@ program test_preconditioners
    call test_banded_sizes()
    call test_rb_sizes()
    call test_rb_setup()
+   call test_zero_component()
 
    call finish('test_preconditioners')
    print '(a)', 'test_preconditioners: all passed'
@@ -1094,5 +1096,33 @@ contains
          call check(all(b1 == b2) .eqv. i == 1, 'rbg setup: rblock receives the data')
       end do
    end subroutine test_rb_setup
+
+   impure subroutine test_zero_component()
+   !! An algebraic variable that is zero, with a zero derivative: the increment of the
+   !! finite differences must not be lost by rounding. (That of DASKR is, with a small
+   !! absolute tolerance. Then the banded matrix is singular.)
+      call zero_component('banded', krylov_solver(banded_preconditioner(1, 1)))
+      call zero_component('ilu', krylov_solver(ilu_preconditioner( &
+         ilu_options(ml=1, mu=1, lenpfac=5, lenplufac=5, lfil=5))))
+   end subroutine test_zero_component
+
+   impure subroutine zero_component(name, linear_solver)
+      character(len=*), intent(in) :: name
+      class(base_linear_solver), intent(in) :: linear_solver
+      type(daskr_config) :: config
+      type(daskr_solver) :: solver
+      type(daskr_status) :: status
+      real(dp) :: t, y(3), ydot(3)
+      config%rtol = [1.0e-6_dp]
+      config%atol = [1.0e-10_dp]
+      y = [1.0_dp, 0.0_dp, 1.0_dp]
+      ydot = [-1.0_dp, 0.0_dp, -1.0_dp]
+      status = solver%initialize(res_zero, 3, config, linear_solver=linear_solver)
+      if (status%ok()) status = solver%start(0.0_dp, y, ydot)
+      if (status%ok()) status = solver%solve(1.0_dp, t, y, ydot)
+      call check(status%ok(), name//', zero component: '//trim(status%message()))
+      call check(all(abs(y - exp(-1.0_dp)*[1, 0, 1]) < 1.0e-5_dp), &
+                 name//', zero component: solution')
+   end subroutine zero_component
 
 end program test_preconditioners

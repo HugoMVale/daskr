@@ -26,6 +26,7 @@ module daskr_solver_types
 
    use iso_c_binding, only: c_null_ptr, c_ptr
    use daskr_kinds, only: dp, i8, zero
+   use daskr_increment, only: difference_increment
    use daskr_linpack, only: dgbfa, dgbsl, dgefa, dgesl
    use daskr_problem, only: dae_problem, jac_t
    use daskr_status_codes, only: DASKR_ILLEGAL_ML, DASKR_ILLEGAL_MU
@@ -429,18 +430,6 @@ contains
       if (ires < -1) ierr = SOLVER_STOP
    end function callback_error
 
-   pure function increment(y, ydot, h, weight) result(del)
-   !! Increment of a variable for the finite differences, as in DASKR.
-      real(dp), intent(in) :: y, ydot, h, weight
-      real(dp) :: del
-
-      real(dp), parameter :: squr = sqrt(epsilon(1.0_dp))
-
-      del = max(squr*max(abs(y), abs(h*ydot)), 1/weight)
-      del = sign(del, h*ydot)
-      del = (y + del) - y
-   end function increment
-
    impure subroutine base_linear_solver_clone(self, copy, ierr)
    !! (`allocate (copy, source=self, stat=ierr)` would do, but gfortran writes to the copy
    !! also if its allocation failed.)
@@ -545,7 +534,8 @@ contains
          self%y = system%y
          self%ydot = system%ydot
          do j = 1, system%neq
-            del = increment(system%y(j), system%ydot(j), system%h, system%weights(j))
+            del = difference_increment(system%y(j), system%ydot(j), system%h, &
+                                       system%weights(j))
             self%y(j) = system%y(j) + del
             self%ydot(j) = system%ydot(j) + system%cj*del
             call system%eval_residual(self%y, self%ydot, self%r, ierr)
@@ -655,14 +645,16 @@ contains
          self%ydot = system%ydot
          do j1 = 1, min(width, system%neq)
             do j = j1, system%neq, width
-               del = increment(system%y(j), system%ydot(j), system%h, system%weights(j))
+               del = difference_increment(system%y(j), system%ydot(j), system%h, &
+                                          system%weights(j))
                self%y(j) = system%y(j) + del
                self%ydot(j) = system%ydot(j) + system%cj*del
             end do
             call system%eval_residual(self%y, self%ydot, self%r, ierr)
             if (ierr /= SOLVER_SUCCESS) return
             do j = j1, system%neq, width
-               del = increment(system%y(j), system%ydot(j), system%h, system%weights(j))
+               del = difference_increment(system%y(j), system%ydot(j), system%h, &
+                                          system%weights(j))
                delinv = 1/del
                i1 = max(1, j - self%mu)
                i2 = min(system%neq, j + self%ml)
@@ -843,7 +835,7 @@ contains
          if (ierr /= SOLVER_SUCCESS) return
       else
          do j = 1, system%neq
-            self%del(j) = increment(system%y(j), system%ydot(j), system%h, &
+            self%del(j) = difference_increment(system%y(j), system%ydot(j), system%h, &
                                     system%weights(j))
          end do
          do g = 1, self%ngroups

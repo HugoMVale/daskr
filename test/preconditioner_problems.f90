@@ -7,7 +7,7 @@ module preconditioner_problems
    integer, parameter :: dp = real64
    private
 
-   public :: residual_core, res_new, make_state, rates, scaled_rates, &
+   public :: residual_core, res_new, res_zero, make_state, rates, scaled_rates, &
              reaction_vector, rhs_vector, problem_t
 
    type :: problem_t
@@ -57,6 +57,18 @@ contains
       if (p%zero_row /= 0) delta(p%zero_row) = 1.0_dp
       if (p%fail /= 0) ierr = p%fail
    end subroutine res_new
+
+   pure subroutine res_zero(neq, t, y, ydot, cj, delta, ierr, data)
+   !! `y(1) = y(3) = exp(-t)`, and the algebraic variable `y(2) = y(3) - y(1)`, zero.
+      integer, intent(in) :: neq
+      real(dp), intent(in) :: t, y(neq), ydot(neq), cj
+      real(dp), intent(out) :: delta(neq)
+      integer, intent(inout) :: ierr
+      type(c_ptr), value :: data
+      delta(1) = ydot(1) + y(1)
+      delta(2) = y(2) + y(1) - y(3)
+      delta(3) = ydot(3) + y(3)
+   end subroutine res_zero
 
    pure subroutine make_state(neq, y, ydot, rewt)
       integer, intent(in) :: neq
