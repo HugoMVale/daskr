@@ -66,19 +66,12 @@ contains
       integer, intent(in) :: nrt
          !! Number of root functions.
       integer, intent(out) :: ierr
-         !! `0` success; `1` out of memory. After an error the arrays are not allocated.
+         !! `0` success; `1` out of memory. After an error, the caller frees the arrays.
 
       allocate (root%r0(nrt), root%r1(nrt), root%rx(nrt), root%active(nrt), &
                 root%rstart(nrt), root%direction(nrt), root%twake(nrt), stat=ierr)
       if (ierr /= 0) then
          ierr = 1
-         if (allocated(root%r0)) deallocate (root%r0)
-         if (allocated(root%r1)) deallocate (root%r1)
-         if (allocated(root%rx)) deallocate (root%rx)
-         if (allocated(root%active)) deallocate (root%active)
-         if (allocated(root%rstart)) deallocate (root%rstart)
-         if (allocated(root%direction)) deallocate (root%direction)
-         if (allocated(root%twake)) deallocate (root%twake)
          return
       end if
       root%r0 = zero

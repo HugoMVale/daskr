@@ -43,14 +43,11 @@ contains
       integer, intent(in) :: neq
          !! Problem size.
       integer, intent(out) :: ierr
-         !! `0` success; `1` out of memory. After an error the arrays are not allocated.
+         !! `0` success; `1` out of memory. After an error, the caller frees the arrays.
 
       allocate (newton%savr(neq), newton%delta(neq), newton%e(neq), stat=ierr)
       if (ierr /= 0) then
          ierr = 1
-         if (allocated(newton%savr)) deallocate (newton%savr)
-         if (allocated(newton%delta)) deallocate (newton%delta)
-         if (allocated(newton%e)) deallocate (newton%e)
          return
       end if
       newton%savr = zero

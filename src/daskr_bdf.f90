@@ -21,17 +21,17 @@ module daskr_bdf
          !! Maximum order of the method (at most 5).
       real(dp), allocatable :: phi(:, :)
          !! Divided differences, `neq` by `maxord + 1`.
-      real(dp), allocatable :: alpha(:)
+      real(dp) :: alpha(6) = zero
          !! Ratios of `h` to the sums of the last step sizes: `h/psi(i)` (6 elements).
-      real(dp), allocatable :: beta(:)
+      real(dp) :: beta(6) = zero
          !! Factors that change `phi` to the differences for the current step size (6
          !! elements).
-      real(dp), allocatable :: gamma(:)
+      real(dp) :: gamma(6) = zero
          !! Coefficients of the predictor of `ydot` (6 elements).
-      real(dp), allocatable :: psi(:)
+      real(dp) :: psi(6) = zero
          !! Sums of the last step sizes: `psi(i)` is the distance from the new `t` to the
          !! `i`-th point before it (6 elements).
-      real(dp), allocatable :: sigma(:)
+      real(dp) :: sigma(6) = zero
          !! Coefficients of the error estimates (6 elements).
       real(dp) :: cj = zero
          !! Scalar used in forming the system Jacobian.
@@ -62,7 +62,7 @@ contains
          !! Number of columns of `phi`: the maximum order + 1.
       integer, intent(out) :: ierr
          !! `0` success; `1` out of memory (or `phi` has more elements than `huge(0)`).
-         !! After an error the arrays are not allocated.
+         !! After an error, the caller frees the arrays.
 
       ierr = 0
       if (int(neq, i8)*ncphi > huge(0)) then
@@ -70,34 +70,12 @@ contains
          return
       end if
       allocate (bdf%phi(neq, ncphi), stat=ierr)
-      if (ierr == 0) then
-         allocate (bdf%alpha(6), bdf%beta(6), bdf%gamma(6), bdf%psi(6), bdf%sigma(6), &
-                   stat=ierr)
-      end if
       if (ierr /= 0) then
          ierr = 1
-         call bdf_free(bdf)
          return
       end if
       bdf%phi = zero
-      bdf%alpha = zero
-      bdf%beta = zero
-      bdf%gamma = zero
-      bdf%psi = zero
-      bdf%sigma = zero
    end subroutine bdf_init
-
-   pure subroutine bdf_free(bdf)
-   !! Deallocates the arrays of `bdf` that are allocated.
-      type(bdf_state), intent(inout) :: bdf
-
-      if (allocated(bdf%phi)) deallocate (bdf%phi)
-      if (allocated(bdf%alpha)) deallocate (bdf%alpha)
-      if (allocated(bdf%beta)) deallocate (bdf%beta)
-      if (allocated(bdf%gamma)) deallocate (bdf%gamma)
-      if (allocated(bdf%psi)) deallocate (bdf%psi)
-      if (allocated(bdf%sigma)) deallocate (bdf%sigma)
-   end subroutine bdf_free
 
    impure subroutine bdf_step(t, y, ydot, neq, problem, stats, solver, h, wt, vt, &
                               first_step, idid, bdf, newton, hmin, uround, epli, &
