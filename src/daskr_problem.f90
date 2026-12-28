@@ -32,7 +32,10 @@ module daskr_problem
          real(dp), intent(in) :: ydot(neq)
             !! Derivative of the solution.
          real(dp), intent(in) :: cj
-            !! Scalar of the iteration matrix (see [[jac_t]]); most residuals ignore it.
+            !! Scalar of the iteration matrix (see [[jac_t]]), about `1/h`. Most residuals
+            !! ignore it. It serves to rescale the constraints of a problem of index 2:
+            !! `cj*g(y)` instead of `g(y)`. Then `jac` has the same factor. While the values
+            !! of `DASKR_IC_Y` are calculated, `cj` is 0: use the factor 1.
          real(dp), intent(out) :: delta(neq)
             !! Residual \(G(t, y, \dot{y})\).
          integer, intent(inout) :: ierr

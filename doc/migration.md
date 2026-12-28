@@ -12,7 +12,10 @@ How to change a program that uses an older version, or the original DASKR (Fortr
   order later, give the highest one to `initialize`, and lower it with `set_max_order` after `start`.
 - `banded_preconditioner` and `ilu_preconditioner` calculate the matrix with other increments of the
   finite differences. The numbers of steps and iterations change, and the solution within the tolerances.
-
+- `ilu_preconditioner` has other default values: `lfil = 0` means `(lenpfac + lenplufac)/2`, `tolilut` is
+  0.001 and `row_norm` is true. They were 0 (only the diagonal), 0 and false.
+- Fortran: the arguments of `rblock`, for `rbd_preconditioner` and `rbg_preconditioner`, are
+  `rblock(ns, t, jx, jy, uxy, rxy, ierr, data)`. `ns` and `ierr` are new; leave `ierr` for success.
 - Fortran: a `daskr_solver` cannot be copied. After `b = a`, the calls of `b` return the reason
   `DASKR_ILLEGAL_COPY`, until `initialize`. Replace a function that returns a solver,
   `solver = new_solver()`, by a subroutine with an `intent(inout)` argument, `call new_solver(solver)`.

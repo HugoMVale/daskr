@@ -168,7 +168,11 @@ subroutine roots(neq, t, y, ydot, nroots, rval, ierr, data)   ! roots_t: root fu
   procedure cannot be evaluated here, for example the logarithm of a negative `y`: the solver
   tries a smaller step. Set it to a **negative** value to stop the integration. In `roots`, a
   positive value stops, too (`DASKR_ROOTS_FAILED`): the step is already accepted.
-- **The matrix** is `dG/dy + cj*dG/dydot`. `cj` is an argument; `res` normally ignores it.
+- **The matrix** is `dG/dy + cj*dG/dydot`. The solver gives `cj`, which is about `1/h`.
+- **`cj` in `res`**: most residuals ignore it. It serves to rescale the constraints of a problem of index 2, whose
+  matrix is badly conditioned if the steps are small: return `cj*g(y)` instead of `g(y)`. This can save
+  some steps. The rows of `jac` then have the same factor, a constant. While the values of
+  `DASKR_IC_Y` are calculated, `cj` is 0, and the constraint would vanish: use the factor 1.
 - **Dense:** `pd(i, j)` is the derivative of equation `i` with respect to unknown `j`. **Banded**, with
   half-bandwidths `ml` and `mu`: it goes to `pd(i - j + ml + mu + 1, j)`. `pd` is zero on entry: set only
   the nonzero elements. **Sparse:** `values(k)` is the element `k` of the pattern.

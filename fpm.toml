@@ -1,9 +1,9 @@
 name = "daskr"
-version = "0.3.0"
+version = "0.4.0"
 license = "MIT AND BSD-3-Clause AND LGPL-2.1-or-later"
 author = "HugoMVale"
 maintainer = "57530119+HugoMVale@users.noreply.github.com"
-copyright = "Copyright 2025, HugoMVale"
+copyright = "Copyright 2025-2026, HugoMVale"
 
 [build]
 auto-executables = false

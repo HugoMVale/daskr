@@ -40,6 +40,9 @@
 #define DASKR_EXTERN extern
 #endif
 
+/** @brief Version of this header, that of the package. daskr_version() is that of the library. */
+#define DASKR_VERSION "0.4.0"
+
 /**
  * @brief Version of the C ABI declared in this header.
  *
@@ -265,7 +268,10 @@ typedef struct daskr_preconditioner daskr_preconditioner;
 /**
  * @brief Residual: `delta = G(t, y, ydot)`. Required.
  *
- * `cj` is the scalar of the iteration matrix (see daskr_jac_fn); most residuals ignore it.
+ * `cj` is the scalar of the iteration matrix (see daskr_jac_fn), about `1/h`. Most residuals
+ * ignore it. It serves to rescale the constraints of a problem of index 2: `cj*g(y)` instead
+ * of `g(y)`. Then `jac` has the same factor. While the values of DASKR_IC_Y are calculated, `cj`
+ * is 0: use the factor 1.
  */
 typedef int (*daskr_res_fn)(int neq, double t, const double *y, const double *ydot,
                             double cj, double *delta, void *data);
@@ -658,6 +664,10 @@ typedef struct {
 
 /** @brief Version of the ABI of the library; compare it with DASKR_ABI_VERSION. */
 DASKR_EXTERN int daskr_abi_version(void);
+
+/** @brief Version of the library, such as "0.4.0". The text is static: do not release it. A
+ *         program works with every version of the library that has the same ABI version. */
+DASKR_EXTERN const char *daskr_version(void);
 
 /** @brief Creates a handle; NULL if memory runs out. */
 DASKR_EXTERN daskr_solver *daskr_create(void);

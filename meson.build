@@ -1,7 +1,7 @@
 project(
   'daskr',
   ['fortran', 'c'],
-  version: '0.3.0',
+  version: '0.4.0',
   meson_version: '>=1.1',
   license: 'MIT AND BSD-3-Clause AND LGPL-2.1-or-later',
   license_files: ['LICENSE', 'original/LICENSE', 'LICENSE-SPARSKIT', 'NOTICE.md'],
@@ -49,6 +49,18 @@ daskr_source = files(
   'src/daskr.f90',
 )
 
+# The version is in several files, which must agree
+fs = import('fs')
+foreach file, text : {
+  'fpm.toml': 'version = "@0@"',
+  'src/daskr_kinds.f90': 'DASKR_VERSION = \'@0@\'',
+  'c/include/daskr/daskr.h': '#define DASKR_VERSION "@0@"',
+}
+  if not fs.read(file).contains(text.format(meson.project_version()))
+    error('The version in @0@ is not @1@'.format(file, meson.project_version()))
+  endif
+endforeach
+
 # Library
 if get_option('build_shared')
   # The shared library exports only the functions of the C API: the Fortran procedures are not
@@ -68,7 +80,7 @@ if get_option('build_shared')
     export_kwargs = {'vs_module_defs': files('export/daskr.def')[0]}
   endif
 
-  abi_version = import('fs').read('c/include/daskr/daskr.h')
+  abi_version = fs.read('c/include/daskr/daskr.h')
   abi_version = abi_version.split('#define DASKR_ABI_VERSION ')[1].split('\n')[0].strip()
 
   daskr_lib = shared_library(
