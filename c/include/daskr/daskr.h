@@ -687,9 +687,9 @@ DASKR_EXTERN daskr_linear_solver *daskr_krylov_solver(
     const daskr_preconditioner *preconditioner, const daskr_krylov_options *options);
 
 /**
- * @brief daskr_dense_solver() with the factorization of another library (experimental: the
- *        interface can still change). daskr_lapack_dense_solver(), of the separate library
- *        `daskr_lapack`, is one ready to use.
+ * @brief daskr_dense_solver() with the factorization of another library.
+ *        daskr_lapack_dense_solver(), of the separate library `daskr_lapack`, is one ready to
+ *        use.
  *
  * @param jac        Evaluates the matrix; NULL: finite differences.
  * @param functions  The factorization (copied); required (daskr_initialize() reports NULL as
@@ -707,10 +707,9 @@ DASKR_EXTERN daskr_linear_solver *daskr_user_banded_solver(
     int ml, int mu, daskr_jac_fn jac, const daskr_user_matrix_functions *functions, void *data);
 
 /**
- * @brief Direct method with a sparse iteration matrix (experimental: the interface can still
- *        change). daskr evaluates the matrix, and `functions` factorizes it, with another
- *        library. daskr_klu_solver(), of the separate library `daskr_klu`, is one ready to
- *        use.
+ * @brief Direct method with a sparse iteration matrix. daskr evaluates the matrix, and
+ *        `functions` factorizes it, with another library. daskr_klu_solver(), of the separate
+ *        library `daskr_klu`, is one ready to use.
  *
  * @param neq        Problem size.
  * @param colptr     The pattern, by columns, as in daskr_sparse_matrix (copied): the elements

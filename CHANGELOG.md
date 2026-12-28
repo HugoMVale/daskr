@@ -21,7 +21,7 @@ change.
   member `size`, and `daskr_krylov_options_defaults` and `daskr_ilu_options_defaults` receive it. So
   new options will not break programs that are already compiled.
 - **Breaking, C API**: `DASKR_ILLEGAL_PRECONDITIONER` is 47, as in Fortran, instead of 53.
-- **Breaking, C API**: the experimental solvers with your own factorization have names with `user`, as
+- **Breaking, C API**: the solvers with your own factorization have names with `user`, as
   `daskr_user_solver`: `daskr_user_dense_solver`, `daskr_user_banded_solver`, `daskr_user_sparse_solver`,
   `daskr_user_matrix_functions` and `daskr_user_sparse_functions`.
   [Migration](https://hugomvale.github.io/daskr/page/migration.html) has the old names.
