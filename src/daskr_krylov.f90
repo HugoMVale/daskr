@@ -14,6 +14,30 @@ module daskr_krylov
 
    public :: krylov_solver, release_linear_solver
 
+   type :: gmres_work
+   !! Work arrays of `gmres`, for a problem of size `neq` and `maxl` Krylov vectors.
+      real(dp), allocatable :: r(:)
+         !! `(neq + 1)`. On entry of `gmres`, the right-hand side of the system; it is
+         !! overwritten.
+      real(dp), allocatable :: z(:)
+         !! `(neq)`. On return of `gmres`, the solution.
+      real(dp), allocatable :: dl(:)
+         !! `(neq)`. On return of `gmres` with `iflag = 1`, the residual, which is the
+         !! right-hand side of the next restart. Also used for the norm of the residual,
+         !! if the orthogonalization is incomplete.
+      real(dp), allocatable :: v(:, :)
+         !! `(neq, maxl + 1)`. Orthonormal basis of the Krylov subspace, one vector per
+         !! column.
+      real(dp), allocatable :: hes(:, :)
+         !! `(maxl + 1, maxl)`. Upper triangular factor of the QR decomposition of the
+         !! Hessenberg matrix, whose elements are the scaled inner products of `A*v(:,i)`
+         !! and `v(:,k)`.
+      real(dp), allocatable :: q(:)
+         !! `(2*maxl)`. Givens rotations of the QR decomposition of `hes`.
+      real(dp), allocatable :: wk(:)
+         !! `(neq)`. Work array of `precond_matvec`.
+   end type gmres_work
+
    type, extends(base_linear_solver) :: krylov_solver
       !! Krylov method: preconditioned GMRES with restarts. It needs no matrix, only
       !! products with it, which it takes from differences of the residual. The inherited
@@ -41,20 +65,8 @@ module daskr_krylov
          !! Square root of `neq`.
       real(dp), private :: rsqrtn = zero
          !! Reciprocal of the square root of `neq`.
-      real(dp), allocatable, private :: v(:, :)
-         !! Orthonormal basis of the Krylov subspace, `(neq, maxl + 1)`.
-      real(dp), allocatable, private :: r(:)
-         !! Right-hand side of the system being solved by GMRES, `(neq + 1)`.
-      real(dp), allocatable, private :: hes(:, :)
-         !! Hessenberg matrix, `(maxl + 1, maxl)`.
-      real(dp), allocatable, private :: q(:)
-         !! Givens rotations, `(2*maxl)`.
-      real(dp), allocatable, private :: wk(:)
-         !! Work array of `precond_matvec`, `(neq)`.
-      real(dp), allocatable, private :: dl(:)
-         !! Residual of the restarts, `(neq)`.
-      real(dp), allocatable, private :: z(:)
-         !! Solution of GMRES for the current restart, `(neq)`.
+      type(gmres_work), private :: work
+         !! Work arrays of `gmres`.
    contains
       procedure :: clone => krylov_solver_clone
       procedure :: initialize => krylov_solver_initialize
@@ -130,7 +142,7 @@ contains
 
       integer :: maxl
 
-      call krylov_solver_free(self)
+      call gmres_work_free(self%work)
       ierr = 1
       if (self%incomplete) return
       self%iterative = .true.
@@ -157,13 +169,15 @@ contains
       ierr = 1
       if (int(neq, i8)*(int(maxl, i8) + 1) > huge(0) .or. int(neq, i8) + 1 > huge(0) &
           .or. (int(maxl, i8) + 1)*maxl > huge(0) .or. 2_i8*maxl > huge(0)) return
-      allocate (self%v(neq, maxl + 1), self%r(neq + 1), self%hes(maxl + 1, maxl), &
-                stat=ierr)
-      if (ierr == 0) allocate (self%q(2*maxl), self%wk(neq), stat=ierr)
-      if (ierr == 0) allocate (self%dl(neq), self%z(neq), stat=ierr)
+      associate (work => self%work)
+         allocate (work%v(neq, maxl + 1), work%r(neq + 1), work%hes(maxl + 1, maxl), &
+                   stat=ierr)
+         if (ierr == 0) allocate (work%q(2*maxl), work%wk(neq), stat=ierr)
+         if (ierr == 0) allocate (work%dl(neq), work%z(neq), stat=ierr)
+      end associate
       if (ierr /= 0) then
          ierr = 1
-         call krylov_solver_free(self)
+         call gmres_work_free(self%work)
          return
       end if
       if (allocated(self%preconditioner)) then
@@ -173,18 +187,10 @@ contains
       end if
    end subroutine krylov_solver_initialize
 
-   pure subroutine krylov_solver_free(self)
-   !! Deallocates the work arrays that are allocated.
-      class(krylov_solver), intent(inout) :: self
-
-      if (allocated(self%v)) deallocate (self%v)
-      if (allocated(self%r)) deallocate (self%r)
-      if (allocated(self%hes)) deallocate (self%hes)
-      if (allocated(self%q)) deallocate (self%q)
-      if (allocated(self%wk)) deallocate (self%wk)
-      if (allocated(self%dl)) deallocate (self%dl)
-      if (allocated(self%z)) deallocate (self%z)
-   end subroutine krylov_solver_free
+   pure subroutine gmres_work_free(work)
+   !! Deallocates the arrays that are allocated.
+      type(gmres_work), intent(out) :: work
+   end subroutine gmres_work_free
 
    impure subroutine release_linear_solver(solver)
    !! Deallocate a linear solver. `deallocate (solver)` is enough by the language, but flang
@@ -222,14 +228,13 @@ contains
       integer, intent(out) :: ierr
 
       integer :: iflag, lgmr, neq, npsol, nrsts
-      real(dp) :: rhok
 
       neq = system%neq
       ierr = SOLVER_SUCCESS
 
       ! Restart strategy for P*X = -F, with zero as initial guess for X.
       system%weights = self%rsqrtn*system%weights
-      self%r(1:neq) = b
+      self%work%r(1:neq) = b
       b = zero
 
       ! The first pass approximates X and sets up a transformed system for the
@@ -239,13 +244,12 @@ contains
       nrsts = -1
       do while ((iflag == 1) .and. (nrsts < self%max_restarts) .and. (ierr == 0))
          nrsts = nrsts + 1
-         if (nrsts > 0) self%r(1:neq) = self%dl(1:neq)
-         call gmres(neq, system, self%preconditioner, self%r, system%weights, self%maxl, &
-                    self%kmp, system%tolerance, ierr, npsol, self%z, self%v, self%hes, &
-                    self%q, lgmr, self%wk, self%dl, rhok, iflag, nrsts)
+         if (nrsts > 0) self%work%r(1:neq) = self%work%dl(1:neq)
+         call gmres(system, self%preconditioner, self%work, system%weights, self%maxl, &
+                    self%kmp, nrsts, lgmr, npsol, iflag, ierr)
          system%iterations = system%iterations + lgmr
          system%preconditioner_solves = system%preconditioner_solves + npsol
-         b = b + self%z
+         b = b + self%work%z
       end do
 
       ! A failure of the residual (`ierr`), or of GMRES
@@ -270,75 +274,54 @@ contains
 
    end subroutine krylov_solver_precondition
 
-   impure subroutine gmres(neq, system, preconditioner, r, wght, maxl, kmp, epslin, ires, &
-                           npsol, z, v, hes, q, lgmr, wk, dl, rhok, iflag, nrsts)
+   impure subroutine gmres(system, preconditioner, work, wght, maxl, kmp, nrsts, lgmr, &
+                           npsol, iflag, ires)
    !! This routine solves the linear system \(A z = r\) using a scaled preconditioned
    !! version of the generalized minimum residual method. An initial guess of \(z=0\) is
-   !! assumed.
+   !! assumed. The tolerance on the residual \(Az - r\), in the weighted rms norm, is
+   !! `system%tolerance`.
    !!
    !! In DASKR: `DSPIGM`.
 
-
-
-      integer, intent(in) :: neq
-         !! Problem size.
       type(newton_system), intent(inout) :: system
-         !! Current point, and evaluation of the residual.
+         !! Current point, tolerance, and evaluation of the residual.
       class(base_preconditioner), allocatable, intent(inout) :: preconditioner
          !! Left preconditioner.
-      real(dp), intent(inout) :: r(neq + 1)
-         !! On entry, the right hand side vector. Also used as workspace when computing
-         !! the final approximation and will therefore be destroyed. `r` is the same as
-         !! `v(:,maxl+1)` in the call to this routine.
-      real(dp), intent(in) :: wght(neq)
+      type(gmres_work), intent(inout) :: work
+         !! Work arrays. On entry, `r` is the right-hand side \(r\); it is overwritten. On
+         !! return, `z` is the solution, and with `iflag = 1`, `dl` is the residual for
+         !! the next restart.
+      real(dp), intent(in) :: wght(system%neq)
          !! Nonzero elements of the diagonal scaling matrix.
       integer, intent(in) :: maxl
          !! Maximum allowable order of the matrix `hes`.
       integer, intent(in) :: kmp
          !! Number of previous vectors the new vector `vnew` must be made orthogonal to
          !! (`kmp <= maxl`).
-      real(dp), intent(in) :: epslin
-         !! Tolerance on residuals \(Az - r\) in weighted rms norm.
-      integer, intent(inout) :: ires
-         !! Error flag of the residual, nonzero if it failed.
-      integer, intent(inout) :: npsol
-         !! Number of calls of the preconditioner.
-      real(dp), intent(out) :: z(neq)
-         !! Final computed approximation to the solution of the system \(Az = r\).
-      real(dp), intent(inout) :: v(neq, *)
-         !! Matrix of shape `(neq,lgmr+1)` containing the `lgmr` orthogonal vectors
-         !! `v(:,1)` to `v(:,lgmr)`.
-      real(dp), intent(out) :: hes(maxl + 1, maxl)
-         !! Upper triangular factor of the QR decomposition of the upper Hessenberg matrix
-         !! whose entries are the scaled inner-products of `A*v(:,i)` and `v(:,k)`.
-      real(dp), intent(inout) :: q(2*maxl)
-         !! Components of the Givens rotations used in the QR decomposition of `hes`. It
-         !! is loaded in `hessenberg_qr` and used in `hessenberg_solve`.
+      integer, intent(in) :: nrsts
+         !! Number of restarts done before this call. If `nrsts > 0`, then the right-hand
+         !! side is already preconditioned and scaled.
       integer, intent(out) :: lgmr
          !! The number of iterations performed and the current order of the upper
          !! Hessenberg matrix `hes`.
-      real(dp), intent(inout) :: wk(*)
-         !! Real work array used by `precond_matvec`.
-      real(dp), intent(inout) :: dl(*)
-         !! Real work array used for calculation of the residual norm `rhok` when the
-         !! method is incomplete (`kmp < maxl`) and/or when using restarting.
-      real(dp), intent(out) :: rhok
-         !! Weighted norm of the final preconditioned residual.
+      integer, intent(out) :: npsol
+         !! Number of calls of the preconditioner.
       integer, intent(out) :: iflag
          !! Error flag. `0`: convergence in `lgmr` iterations, `lgmr <= maxl`. `1`:
          !! convergence test did not pass in `maxl` iterations, but the new residual norm
          !! (`rho`) is less than the old residual norm (`rnrm`), and so `z` is computed.
          !! `2`: convergence test did not pass in `maxl` iterations, new residual norm
          !! (`rho`) is greater than or equal to old residual norm (`rnrm`), and the
-         !! initial guess, `z = 0`, is returned. `3`: recoverable error in the preconditioner caused
-         !! by the preconditioner being out of date. `-1`: unrecoverable error in the preconditioner.
-      integer, intent(in) :: nrsts
-         !! Number of restarts on the current call to `gmres`. If `nrsts > 0`, then the
-         !! residual `r` is already scaled, and so scaling of `r` is not necessary.
+         !! initial guess, `z = 0`, is returned. `3`: recoverable error in the
+         !! preconditioner, caused by the preconditioner being out of date. `-1`:
+         !! unrecoverable error in the preconditioner.
+      integer, intent(inout) :: ires
+         !! Error flag of the residual, nonzero if it failed.
 
-      integer :: info, ierr, k, ll, maxlp1
+      integer :: info, ierr, k, ll, maxlp1, neq
       real(dp) :: c, dlnorm, prod, rho, rnorm, s, snormw, tem
 
+      neq = system%neq
       ierr = 0
       iflag = 0
       lgmr = 0
@@ -348,134 +331,135 @@ contains
       rho = zero
       snormw = zero
 
-      ! The initial guess for Z is 0. The initial residual is therefore
-      ! the vector R. Initialize Z to 0.
-      z = zero
+      associate (r => work%r, z => work%z, dl => work%dl, v => work%v, &
+                 hes => work%hes, q => work%q, wk => work%wk)
 
-      ! Apply inverse of left preconditioner to vector R if NRSTS == 0.
-      ! Form V(:,1), the scaled preconditioned right hand side.
-      if (nrsts == 0) then
-         call apply_preconditioner(preconditioner, system, r(1:neq), ierr)
-         npsol = 1
-         if (ierr /= 0) then
-            iflag = psol_iflag(ierr)
-            return
-         end if
-         v(:, 1) = r(1:neq)*wght
-      else
-         v(:, 1) = r(1:neq)
-      end if
+         ! The initial guess for Z is 0. The initial residual is therefore
+         ! the vector R. Initialize Z to 0.
+         z = zero
 
-      ! Calculate norm of scaled vector V(:,1) and normalize it
-      ! If, however, the norm of V(:,1) (i.e. the norm of the preconditioned
-      ! residual) is <= EPSLIN, then return with Z=0.
-      rnorm = norm(neq, v)
-      if (rnorm <= epslin) then
-         rhok = rnorm
-         return
-      end if
-      tem = one/rnorm
-      v(1:neq, 1) = tem*v(1:neq, 1)
-
-      ! Zero out the HES array.
-      hes = zero
-
-      ! Main loop to compute the vectors V(:,2) to V(:,MAXL).
-      ! The running product PROD is needed for the convergence test.
-      prod = one
-      maxlp1 = maxl + 1
-      do ll = 1, maxl
-         lgmr = ll
-
-         ! Call routine precond_matvec to compute VNEW = ABAR*V(LL), where ABAR is
-         ! the matrix A with scaling and inverse preconditioner factors applied.
-         call precond_matvec(neq, system, preconditioner, v(1, ll), wght, z, ires, &
-                             v(1, ll + 1), wk, ierr, npsol)
-         if (ires /= 0) return
-         if (ierr /= 0) then
-            iflag = psol_iflag(ierr)
-            return
+         ! Apply inverse of left preconditioner to vector R if NRSTS == 0.
+         ! Form V(:,1), the scaled preconditioned right hand side.
+         if (nrsts == 0) then
+            call apply_preconditioner(preconditioner, system, r(1:neq), ierr)
+            npsol = 1
+            if (ierr /= 0) then
+               iflag = psol_iflag(ierr)
+               return
+            end if
+            v(:, 1) = r(1:neq)*wght
+         else
+            v(:, 1) = r(1:neq)
          end if
 
-         ! Call routine orthogonalize to orthogonalize the new vector VNEW = V(:,LL+1).
-         call orthogonalize(v(1, ll + 1), v, hes, neq, ll, maxlp1, kmp, snormw)
-         hes(ll + 1, ll) = snormw
+         ! Calculate norm of scaled vector V(:,1) and normalize it
+         ! If, however, the norm of V(:,1) (i.e. the norm of the preconditioned
+         ! residual) is <= EPSLIN, then return with Z=0.
+         rnorm = norm(neq, v)
+         if (rnorm <= system%tolerance) then
+            return
+         end if
+         tem = one/rnorm
+         v(1:neq, 1) = tem*v(1:neq, 1)
 
-         ! Call routine hessenberg_qr to update the factors of HES.
-         call hessenberg_qr(hes, maxlp1, ll, q, info)
-         if (info == ll) then
+         ! Zero out the HES array.
+         hes = zero
+
+         ! Main loop to compute the vectors V(:,2) to V(:,MAXL).
+         ! The running product PROD is needed for the convergence test.
+         prod = one
+         maxlp1 = maxl + 1
+         do ll = 1, maxl
+            lgmr = ll
+
+            ! Call routine precond_matvec to compute VNEW = ABAR*V(LL), where ABAR is
+            ! the matrix A with scaling and inverse preconditioner factors applied.
+            call precond_matvec(neq, system, preconditioner, v(1, ll), wght, z, ires, &
+                                v(1, ll + 1), wk, ierr, npsol)
+            if (ires /= 0) return
+            if (ierr /= 0) then
+               iflag = psol_iflag(ierr)
+               return
+            end if
+
+            ! Call routine orthogonalize to orthogonalize the new vector VNEW = V(:,LL+1).
+            call orthogonalize(v(1, ll + 1), v, hes, neq, ll, maxlp1, kmp, snormw)
+            hes(ll + 1, ll) = snormw
+
+            ! Call routine hessenberg_qr to update the factors of HES.
+            call hessenberg_qr(hes, maxlp1, ll, q, info)
+            if (info == ll) then
+               iflag = 2
+               z = zero
+               return
+            end if
+
+            ! Update RHO, the estimate of the norm of the residual R - A*ZL.
+            ! If KMP < MAXL, then the vectors V(:,1),...,V(:,LL+1) are not
+            ! necessarily orthogonal for LL > KMP.  The vector DL must then
+            ! be computed, and its norm used in the calculation of RHO.
+            prod = prod*q(2*ll)
+            rho = abs(prod*rnorm)
+            if ((ll > kmp) .and. (kmp < maxl)) then
+               if (ll == kmp + 1) then
+                  dl(1:neq) = v(1:neq, 1)
+                  call dl_rotate(neq, kmp, q, v, dl)
+               end if
+               s = q(2*ll)
+               c = q(2*ll - 1)/snormw
+               do k = 1, neq
+                  dl(k) = s*dl(k) + c*v(k, ll + 1)
+               end do
+               dlnorm = norm(neq, dl)
+               rho = rho*dlnorm
+            end if
+
+            ! Test for convergence. If passed, compute approximation ZL.
+            ! If failed and LL < MAXL, then continue iterating.
+            if (rho <= system%tolerance) then
+               call gmres_solution(neq, lgmr, maxlp1, rnorm, hes, q, r, v, wght, z)
+               return
+            end if
+            if (ll == maxl) exit
+
+            ! Rescale so that the norm of V(1,LL+1) is one.
+            tem = one/snormw
+            v(1:neq, ll + 1) = tem*v(1:neq, ll + 1)
+
+         end do
+
+         ! The maximum number of iterations was done without meeting the tolerance. If the
+         ! residual norm was not reduced, return Z = 0.
+         if (.not. (rho < rnorm)) then
             iflag = 2
             z = zero
             return
          end if
 
-         ! Update RHO, the estimate of the norm of the residual R - A*ZL.
-         ! If KMP < MAXL, then the vectors V(:,1),...,V(:,LL+1) are not
-         ! necessarily orthogonal for LL > KMP.  The vector DL must then
-         ! be computed, and its norm used in the calculation of RHO.
-         prod = prod*q(2*ll)
-         rho = abs(prod*rnorm)
-         if ((ll > kmp) .and. (kmp < maxl)) then
-            if (ll == kmp + 1) then
-               dl(1:neq) = v(1:neq, 1)
-               call dl_rotate(neq, kmp, q, v, dl)
-            end if
-            s = q(2*ll)
-            c = q(2*ll - 1)/snormw
+         ! The tolerance was not met, but the residual norm was reduced.
+         ! Calculate the residual vector RL for a restart, and store it in the DL
+         ! array.  If the incomplete version is being used (KMP < MAXL) then DL has
+         ! already been calculated.
+         iflag = 1
+         if (kmp == maxl) then
+            !  Calculate DL from the V(I)'s.
+            dl(1:neq) = v(1:neq, 1)
+            call dl_rotate(neq, maxl - 1, q, v, dl)
+            s = q(2*maxl)
+            c = q(2*maxl - 1)/snormw
             do k = 1, neq
-               dl(k) = s*dl(k) + c*v(k, ll + 1)
+               dl(k) = s*dl(k) + c*v(k, maxlp1)
             end do
-            dlnorm = norm(neq, dl)
-            rho = rho*dlnorm
          end if
 
-         ! Test for convergence. If passed, compute approximation ZL.
-         ! If failed and LL < MAXL, then continue iterating.
-         if (rho <= epslin) then
-            call gmres_solution(neq, lgmr, maxlp1, rnorm, hes, q, r, v, wght, z)
-            rhok = rho
-            return
-         end if
-         if (ll == maxl) exit
+         ! Scale DL by RNRM*PROD to obtain the residual RL.
+         tem = rnorm*prod
+         dl(1:neq) = tem*dl(1:neq)
 
-         ! Rescale so that the norm of V(1,LL+1) is one.
-         tem = one/snormw
-         v(1:neq, ll + 1) = tem*v(1:neq, ll + 1)
+         ! Compute the approximation ZL to the solution.
+         call gmres_solution(neq, lgmr, maxlp1, rnorm, hes, q, r, v, wght, z)
 
-      end do
-
-      ! The maximum number of iterations was done without meeting the tolerance. If the
-      ! residual norm was not reduced, return Z = 0.
-      if (.not. (rho < rnorm)) then
-         iflag = 2
-         z = zero
-         return
-      end if
-
-      ! The tolerance was not met, but the residual norm was reduced.
-      ! Calculate the residual vector RL for a restart, and store it in the DL
-      ! array.  If the incomplete version is being used (KMP < MAXL) then DL has
-      ! already been calculated.
-      iflag = 1
-      if (kmp == maxl) then
-         !  Calculate DL from the V(I)'s.
-         dl(1:neq) = v(1:neq, 1)
-         call dl_rotate(neq, maxl - 1, q, v, dl)
-         s = q(2*maxl)
-         c = q(2*maxl - 1)/snormw
-         do k = 1, neq
-            dl(k) = s*dl(k) + c*v(k, maxlp1)
-         end do
-      end if
-
-      ! Scale DL by RNRM*PROD to obtain the residual RL.
-      tem = rnorm*prod
-      dl(1:neq) = tem*dl(1:neq)
-
-      ! Compute the approximation ZL to the solution.
-      call gmres_solution(neq, lgmr, maxlp1, rnorm, hes, q, r, v, wght, z)
-      ! Load RHO into RHOK.
-      rhok = rho
+      end associate
 
    end subroutine gmres
 
