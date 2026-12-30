@@ -16,7 +16,7 @@ benchmark/scripts/build_sundials.sh          # SUNDIALS 7.9.0 (IDA) into build/s
 meson setup build/bench --buildtype=release -Dbuild_benchmark=true
 meson compile -C build/bench
 meson test -C build/bench --suite benchmark  # validation of problems and backends
-python -I benchmark/scripts/sweep.py reference all   # about 15 minutes
+python -I benchmark/scripts/sweep.py reference all   # about 8 minutes
 python -I benchmark/scripts/plots.py
 ```
 
@@ -70,9 +70,7 @@ Differences from the Test Set are described in the header of each problem file. 
 general, the Test Set driver restarts the integration at the discontinuities of `medakzo`,
 `emep`, `pump`, `tba` and `nand`; this benchmark integrates across them.
 
-The committed results (`results/`, `REPORT.md`) are those of the version just before 0.2.0. They lack
-`hires` ... `wheel` (the last 17 names of `bench_run --list`), and the times have changed since then.
-[Reproduce](#reproduce) says how to compute all of them again.
+The committed results (`results/`, `REPORT.md`) are of 30 December 2026 and contain all the problems.
 
 ## Layout
 
