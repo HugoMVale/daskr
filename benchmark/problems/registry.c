@@ -21,7 +21,24 @@
    X(andrews_i2) \
    X(caraxis) \
    X(heat) \
-   X(foodweb)
+   X(foodweb) \
+   X(hires) \
+   X(pollu) \
+   X(ringmod) \
+   X(medakzo) \
+   X(emep) \
+   X(plei) \
+   X(beam) \
+   X(vdpol) \
+   X(orego) \
+   X(e5) \
+   X(pump) \
+   X(tba) \
+   X(fekete) \
+   X(crank) \
+   X(water) \
+   X(nand) \
+   X(wheel)
 
 #define X(name) extern const bench_problem bench_problem_##name;
 BENCH_PROBLEMS(X)

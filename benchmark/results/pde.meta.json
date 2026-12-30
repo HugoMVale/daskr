@@ -1,7 +1,7 @@
 {
   "experiment": "pde",
-  "date": "2026-12-21T16:37:11",
-  "git_commit": "85fed26693ca59818058d7d2670d65204545f98e",
+  "date": "2026-12-30T22:50:14",
+  "git_commit": "590383e5f5afe669668ef60189487b85e01af288",
   "git_dirty_src_or_benchmark": true,
   "runner": "/home/hugom/projects/daskr/build/bench/benchmark/bench_run",
   "machine": {
@@ -16,7 +16,7 @@
   },
   "runs": 126,
   "nonzero_status_rows": 0,
-  "elapsed_s": 56.5,
+  "elapsed_s": 50.9,
   "jobs": 1,
   "pinned_cpu": 5
 }
