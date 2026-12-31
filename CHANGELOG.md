@@ -12,6 +12,8 @@ change.
 
 ### Added
 
+- `benchmark/`: the 17 missing problems of the Test Set for IVP Solvers (release 2.4), so that
+  all 22 are included; table in `benchmark/README.md`.
 - Optional library `daskr_superlu`, a sparse solver with SuperLU, for Fortran and C. For large grids
   it is faster than KLU.
 - The reasons of `DASKR_ILLEGAL_INPUT` have names in Fortran, too: the constants `DASKR_ILLEGAL_*`, for
