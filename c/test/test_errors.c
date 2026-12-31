@@ -154,6 +154,7 @@ int main(void)
 
     CHECK(s != NULL);
     CHECK(daskr_abi_version() == DASKR_ABI_VERSION);
+    CHECK(strcmp(daskr_version(), DASKR_VERSION) == 0);
 
     /* Texts of the codes */
     for (i = 0; i < sizeof codes / sizeof codes[0]; i++)

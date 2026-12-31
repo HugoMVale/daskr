@@ -1,5 +1,5 @@
 module daskr_kinds
-!! Real kinds and common numeric constants.
+!! Real kinds, common numeric constants, and the version of the library.
 
    use iso_fortran_env, only: int64, real64
    implicit none
@@ -7,6 +7,10 @@ module daskr_kinds
 
    public :: dp, i8
    public :: zero, half, one, two, uround
+   public :: DASKR_VERSION
+
+   character(len=*), parameter :: DASKR_VERSION = '0.4.0'
+      !! Version of the library.
 
    integer, parameter :: dp = real64
    integer, parameter :: i8 = int64

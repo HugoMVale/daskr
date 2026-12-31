@@ -2,6 +2,7 @@
 ; function of the C API. The test 'export_def' checks it.
 EXPORTS
     daskr_abi_version
+    daskr_version
     daskr_create
     daskr_destroy
     daskr_config_defaults

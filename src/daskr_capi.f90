@@ -17,7 +17,7 @@ module daskr_capi
    use iso_c_binding, only: c_associated, c_char, c_double, c_f_pointer, &
       c_f_procpointer, c_funptr, c_int, c_int64_t, c_loc, c_null_char, c_null_funptr, &
       c_null_ptr, c_ptr, c_size_t, c_sizeof
-   use daskr_kinds, only: dp
+   use daskr_kinds, only: DASKR_VERSION, dp
    use daskr_stats, only: daskr_statistics
    use daskr_status_codes, only: daskr_status, DASKR_MESSAGE_LEN, DASKR_SUCCESS, &
       DASKR_STEP_TAKEN, DASKR_TSTOP_REACHED, DASKR_TOUT_REACHED, &
@@ -526,6 +526,7 @@ module daskr_capi
        'DASKR_ILLEGAL_INPUT'//c_null_char, 'DASKR_OUT_OF_MEMORY'//c_null_char]
    character(kind=c_char, len=8), target :: unknown_name = 'unknown'//c_null_char
       !! Result of `daskr_status_string` for a value that is not a code. Read-only.
+   character(kind=c_char, len=20), target :: version_text = DASKR_VERSION//c_null_char
    character(kind=c_char, len=40), target :: null_handle_message = &
       'illegal input: the handle is NULL'//c_null_char
       !! Result of `daskr_message` for a NULL handle. Read-only.
@@ -1188,6 +1189,13 @@ contains
 
       version = ABI_VERSION
    end function daskr_abi_version
+
+   impure function daskr_version_c() result(text) bind(C, name='daskr_version')
+   !! `daskr_version`.
+      type(c_ptr) :: text
+
+      text = c_loc(version_text)
+   end function daskr_version_c
 
    impure function daskr_create() result(s) bind(C, name='daskr_create')
    !! `daskr_create`: NULL if memory runs out.

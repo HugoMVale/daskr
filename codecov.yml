@@ -12,7 +12,7 @@ coverage:
   status:
     patch:
       default:
-        target: 20%
+        target: 90%
     project:
       default:
-        target: 60%
+        target: 90%

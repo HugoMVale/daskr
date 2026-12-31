@@ -8,6 +8,8 @@ change.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
 ### Added
 
 - `benchmark/`: the 17 missing problems of the Test Set for IVP Solvers (release 2.4), so that
@@ -16,6 +18,7 @@ change.
   it is faster than KLU.
 - The reasons of `DASKR_ILLEGAL_INPUT` have names in Fortran, too: the constants `DASKR_ILLEGAL_*`, for
   `detail` of `daskr_status`.
+- The version of the library: `DASKR_VERSION` in Fortran and in C, and the C function `daskr_version`.
 
 ### Changed
 
@@ -344,6 +347,7 @@ were never set up (it now begins again, as DASKR does). None of these is in DASK
 - The checks of the input are in a different order, so that for input with several errors
   the reported reason can differ.
 
-[Unreleased]: https://github.com/HugoMVale/daskr/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/HugoMVale/daskr/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/HugoMVale/daskr/releases/tag/v0.4.0
 [0.3.0]: https://github.com/HugoMVale/daskr/releases/tag/v0.3.0
 [0.2.0]: https://github.com/HugoMVale/daskr/releases/tag/v0.2.0

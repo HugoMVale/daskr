@@ -207,7 +207,11 @@ the calls are refused with the reason `DASKR_ILLEGAL_AFTER_FAILURE`.
   a banded matrix, with half-bandwidths `ml` and `mu`, `ldpd = 2*ml + mu + 1` and the element
   of the band (`-mu <= i - j <= ml`) is `pd[(i - j + ml + mu) + j*ldpd]`: the band storage of
   LINPACK, whose first `ml` rows are work space. `pd` is zero on entry; set only the nonzero
-  elements. The matrix is `dG/dy + cj*dG/dydot`, with `cj` given to the callback.
+  elements. The matrix is `dG/dy + cj*dG/dydot`, with `cj`, about `1/h`, given to the callback.
+- **`cj` in `res`**: most residuals ignore it. It serves to rescale the constraints of a problem of index 2, whose
+  matrix is badly conditioned if the steps are small: return `cj*g(y)` instead of `g(y)`. This can save
+  some steps. The rows of `jac` then have the same factor, a constant. While the values of
+  `DASKR_IC_Y` are calculated, `cj` is 0, and the constraint would vanish: use the factor 1.
 - **Booleans** are `int`: 0 is false, any other value true.
 - **Copies.** The solver copies the configuration, with the arrays that it points to, the
   linear solver, and the initial values. The arrays passed to a callback are valid only during that call.
@@ -245,6 +249,8 @@ the calls are refused with the reason `DASKR_ILLEGAL_AFTER_FAILURE`.
   (`daskr_user_*_functions`) and `daskr_statistics`. The sizes that the program gives (to the
   functions for the default values, in the tables, and to `daskr_get_statistics`) tell the library
   which members it knows.
+  `DASKR_VERSION` and `daskr_version()` give the version of the package, such as `"0.4.0"`, for the
+  header and for the library.
 - **Counters** have the type `int64_t`. To print one: `printf("%ld", (long)stats.nst)`, or `PRId64` of
   `<inttypes.h>`.
 

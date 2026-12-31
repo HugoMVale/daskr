@@ -65,7 +65,7 @@ or with [fpm](https://fpm.fortran-lang.org), adding to the `fpm.toml` of your pr
 
 ```toml
 [dependencies]
-daskr = { git = "https://github.com/HugoMVale/daskr", tag = "v0.3.0" }
+daskr = { git = "https://github.com/HugoMVale/daskr", tag = "v0.4.0" }
 ```
 
 The library has no dependencies: not even BLAS.

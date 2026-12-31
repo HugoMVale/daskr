@@ -2,7 +2,8 @@ module daskr
 !! Public interface of the library: the only module that programs need to use.
 !!
 !! All reals are `real(real64)`, with `real64` from `iso_fortran_env` (double precision);
-!! programs define their own kind parameter. It offers:
+!! programs define their own kind parameter. `DASKR_VERSION` is the version of the library, a
+!! character constant. The module offers:
 !!
 !! * the solver [[daskr_solver]], configured with [[daskr_config]], to integrate systems
 !!   of differential-algebraic equations \(G(t, y, \dot{y}) = 0\) with variable-order
@@ -19,6 +20,7 @@ module daskr
 !!   ([[rbd_preconditioner]], [[rbg_preconditioner]], with the interface [[rblock_t]] of
 !!   the reaction routine), and [[base_preconditioner]] to write others.
 
+   use daskr_kinds, only: DASKR_VERSION
    use daskr_problem, only: res_t, jac_t, roots_t
    use daskr_status_codes, only: daskr_status, DASKR_MESSAGE_LEN, DASKR_SUCCESS, &
       DASKR_STEP_TAKEN, &
@@ -60,6 +62,7 @@ module daskr
    implicit none
    private
 
+   public :: DASKR_VERSION
    public :: daskr_solver, daskr_config, daskr_statistics
    public :: DASKR_IC_NONE, DASKR_IC_ALGEBRAIC, DASKR_IC_Y
    public :: base_linear_solver, newton_system, dense_solver, banded_solver, &
